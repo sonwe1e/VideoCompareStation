@@ -82,6 +82,14 @@
 
 void initializeQmlResources() {
     Q_INIT_RESOURCE(dvs_ui_qml_resources);
+    // C2 (qt_add_qml_module migration): force-link the QML shell's resources into the exe.
+    // Without these the linker discards the qmlcachegen payload and the engine silently falls
+    // back to runtime source compilation (Step 2's zero-benefit trap: the exe grew only ~3 KB).
+    // qmlcache_dvs_ui_qml_shell carries the precompiled bytecode (the startup win - the engine
+    // reads it through the QmlUnitCache hook instead of compiling source);
+    // dvs_ui_qml_shell_raw_qml_0 keeps the source available as a compatibility fallback.
+    Q_INIT_RESOURCE(qmlcache_dvs_ui_qml_shell);
+    Q_INIT_RESOURCE(dvs_ui_qml_shell_raw_qml_0);
 }
 
 namespace dvs::ui {
