@@ -109,7 +109,7 @@ worker 降 BELOW_NORMAL；软解 sws 色彩配置按需重设；悬停缩略图�
 | P1-A / P1-C / P1-D / P2-A / P2-B（10-05 审查） | 导出时间原点、阈值高亮背景、事务发布、VFR 导出入口和坏点占比已修；`ClipExportWriterTests`、`ClipExportControllerTests`、`ComparisonSurfaceTests`，相关 clip-export 专题保留 |
 | P1-B / P2-C / P2-D（10-05 审查） | 指标/显示口径和 ACK 边界已有说明；图片 ICC 已实现，物理显示和视频完整色管仍见 COLOR5/V-05 |
 | UX-01–12 / UX-14–20 / EX-03–04 / EX-06–08 | 相关菜单/键盘/文案、模式入口、令牌与导出反馈已实现；UX-15 手柄键盘路径、UX-17 字号令牌均已收口，UX-19 交付选择保留 D-019 |
-| E-01 / E01 / E02 | 构建依赖修复、启动测量/首帧前 splash、诊断可关闭已有。构建环境以 [构建指南](../building.md) 为准；[启动专题](startup-performance-v2.md)只证明其标注版本 |
+| E-01 / E01 / E02 | 构建依赖修复、启动测量/首帧前 splash、诊断可关闭已有。构建环境以 [构建指南](../building.md) 为准；[启动专题](startup-performance-v2.md)只证明其标注版本。**2026-11-03 启动优化轮**：基线重绑 `bb9ae4f`（spawn→窗口 477.3 / exec 791.0 / 带文件首帧 866.1 ms），C4-a 设备 worker 预创建+show 前注入落地保留（sg-init −169~−177 ms、exec −164~−203、首帧 −171~−203，release 全量 1554/1554）；qmlcachegen（字节码被消费但 QML 段成本是每引擎类型构建，省 ~0）与 Controls 风格链预热（净 +4~8 ms）已回退；懒加载候选遇交互回归受阻未落地。详见启动专题 Step 11 与 [设计文档](../plans/startup-optimization-2026-11.md) |
 | 五工作区布局 | `9640b52` 合入，`377cb2a` 收敛背景选择器/同名标签，`d3ce2a9` 收敛图片来源 pill；弹窗轻阴影仍为推迟项，DPI-01 未修复 |
 
 ## 后续能力与更新规则
