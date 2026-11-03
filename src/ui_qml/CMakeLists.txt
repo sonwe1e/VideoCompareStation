@@ -82,6 +82,7 @@ if(DVS_BUILD_ADAPTERS)
             include/dvs/ui/JogKeyHandler.h
             include/dvs/ui/MainWindowDependencies.h
             include/dvs/ui/Module.h
+            include/dvs/ui/PrecreatedGraphicsDevice.h
             include/dvs/ui/QmlTypeRegistration.h
             include/dvs/ui/RenderAckRelay.h
             include/dvs/ui/ReviewImageProvider.h

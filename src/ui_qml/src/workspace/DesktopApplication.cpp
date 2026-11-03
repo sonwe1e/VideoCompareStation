@@ -17,6 +17,7 @@
 #include "dvs/ui/IssueLogController.h"
 #include "dvs/ui/MainWindowDependencies.h"
 #include "dvs/ui/PairMetricsController.h"
+#include "dvs/ui/PrecreatedGraphicsDevice.h"
 #include "dvs/ui/QmlTypeRegistration.h"
 #include "dvs/ui/ReviewController.h"
 #include "dvs/ui/ReviewImageProvider.h"
@@ -46,6 +47,7 @@
 #include <QQmlEngine>
 #include <QQmlError>
 #include <QQuickGraphicsConfiguration>
+#include <QQuickGraphicsDevice>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QResource>
@@ -57,11 +59,15 @@
 #include <QtQml/qqml.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -78,6 +84,9 @@
 #include <windows.h>
 #include <dwmapi.h>
 // clang-format on
+#include <d3d11.h>
+#include <dxgi.h>
+#include <wrl/client.h>
 #endif
 
 void initializeQmlResources() {
@@ -143,6 +152,54 @@ void registerQmlTypes() {
     return true;
 }
 
+#if defined(_WIN32)
+// C4-a: pre-create the D3D11 device + immediate context on a worker thread so the ~175 ms
+// hardware device creation overlaps the QML load, then inject it into Qt via
+// QQuickWindow::setGraphicsDevice before show(). Returns false on any failure so the caller can
+// silently fall back to Qt creating its own device.
+//
+// The device uses the default hardware adapter with BGRA + VIDEO support (D3D11VA needs video
+// support) at feature level 11.0+. Parameter matching with Qt Quick's QRhi D3D11 backend was
+// validated by the C4-a spike: the engine accepted the injected device (RTX 4090, FL 11.0) with
+// no d3d11va -> software fallback (out/verification/c4a-spike/findings.md).
+[[nodiscard]] bool
+createPrecreatedD3d11Device(Microsoft::WRL::ComPtr<ID3D11Device>& outDevice,
+                            Microsoft::WRL::ComPtr<ID3D11DeviceContext>& outContext) {
+    static constexpr D3D_FEATURE_LEVEL kFeatureLevels[] = {
+        D3D_FEATURE_LEVEL_11_1,
+        D3D_FEATURE_LEVEL_11_0,
+    };
+    constexpr UINT kFeatureLevelCount = 2U;
+    constexpr UINT kCreateFlags =
+        D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+    Microsoft::WRL::ComPtr<ID3D11Device> device;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+    const HRESULT hr = D3D11CreateDevice(nullptr,
+                                         D3D_DRIVER_TYPE_HARDWARE,
+                                         nullptr,
+                                         kCreateFlags,
+                                         kFeatureLevels,
+                                         kFeatureLevelCount,
+                                         D3D11_SDK_VERSION,
+                                         &device,
+                                         nullptr,
+                                         &context);
+    if (FAILED(hr) || device == nullptr || context == nullptr) {
+        return false;
+    }
+    outDevice = device;
+    outContext = context;
+    return true;
+}
+
+// C4-a failure / timeout / not-ready traces are off by default and gated on this env var,
+// following the DVS_STARTUP_TIMING zero-overhead pattern (one static load + a branch when off).
+[[nodiscard]] bool c4aDiagnosticsEnabled() {
+    static const bool enabled = qEnvironmentVariableIsSet("DVS_C4A_TRACE");
+    return enabled;
+}
+#endif
+
 } // namespace
 
 class DesktopApplication::Impl final {
@@ -177,6 +234,15 @@ public:
     }
 
     ~Impl() {
+#if defined(_WIN32)
+        // C4-a: reap the device-precreation worker before releasing the scene graph. The worker
+        // normally finished long ago (device ~175 ms vs QML load ~398 ms, within its 2 s budget);
+        // a late join only waits out an in-flight D3D11CreateDevice and never blocks startup.
+        if (precreatedDeviceWorker_.joinable()) {
+            precreatedDeviceWorker_.request_stop();
+            precreatedDeviceWorker_.join();
+        }
+#endif
         releaseSceneGraph();
     }
 
@@ -457,6 +523,37 @@ public:
                 qmlWarnings_.insert(qmlWarnings_.end(), warnings.cbegin(), warnings.cend());
             });
         markStartupMilestone("context-ready");
+        // C4-a: start pre-creating the D3D11 device on a worker thread now, so the ~175 ms
+        // hardware device creation overlaps the QML load below. Real sessions only (smoke never
+        // injects). The worker has a 2 s budget: a device produced after that is treated as a
+        // timeout and discarded (fallback). If ready in time, the device is injected just before
+        // show().
+#if defined(_WIN32)
+        if (!options_.smokeMode) {
+            precreatedDeviceWorker_ = std::jthread([this](const std::stop_token& stopToken) {
+                if (stopToken.stop_requested()) {
+                    return;
+                }
+                Microsoft::WRL::ComPtr<ID3D11Device> device;
+                Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+                const auto started = std::chrono::steady_clock::now();
+                const bool created = createPrecreatedD3d11Device(device, context);
+                constexpr auto kPrecreateBudget = std::chrono::seconds{2};
+                const bool withinBudget =
+                    std::chrono::steady_clock::now() - started <= kPrecreateBudget;
+                if (created && withinBudget) {
+                    std::lock_guard<std::mutex> lock(precreatedDeviceMutex_);
+                    precreatedDevice_ = std::move(device);
+                    precreatedContext_ = std::move(context);
+                    precreatedDeviceReady_ = true;
+                } else if (c4aDiagnosticsEnabled()) {
+                    std::fprintf(stderr,
+                                 created ? "DVS_C4A_PRECREATE_TIMEOUT\n"
+                                         : "DVS_C4A_PRECREATE_FAILED\n");
+                }
+            });
+        }
+#endif
         // The root declares its pilot services as required typed properties; the
         // composition root supplies them as initial properties, so a missing service
         // fails creation instead of degrading an unseen workspace.
@@ -627,6 +724,24 @@ public:
             window->setOpacity(0.0);
         }
         markStartupMilestone("show-enter");
+        // C4-a: inject the worker-pre-created D3D11 device so Qt Quick's QRhi skips its own
+        // ~175 ms device creation. Must run before show() (the scene graph initialises inside
+        // show()). Silent no-op when the worker has not produced a device in time (failure or
+        // timeout) - Qt then creates its own device, exactly as before. The decision is
+        // shouldInjectPrecreatedGraphicsDevice (unit-tested).
+#if defined(_WIN32)
+        if (!options_.smokeMode) {
+            std::lock_guard<std::mutex> lock(precreatedDeviceMutex_);
+            if (shouldInjectPrecreatedGraphicsDevice(
+                    precreatedDeviceReady_, precreatedDevice_.Get(), precreatedContext_.Get())) {
+                window_->setGraphicsDevice(QQuickGraphicsDevice::fromDeviceAndContext(
+                    static_cast<void*>(precreatedDevice_.Get()),
+                    static_cast<void*>(precreatedContext_.Get())));
+            } else if (c4aDiagnosticsEnabled()) {
+                std::fprintf(stderr, "DVS_C4A_PRECREATE_NOT_READY_AT_SHOW\n");
+            }
+        }
+#endif
         window_->show();
         markStartupMilestone("post-show");
         window_->raise();
@@ -1324,6 +1439,21 @@ private:
     QQuickWindow* window_ = nullptr;
     ComparisonSurface* surface_ = nullptr;
     double activeScreenRefreshRate_ = 0.0;
+
+    // C4-a: worker-pre-created D3D11 device injected into Qt before show() to overlap the ~175 ms
+    // hardware device creation with the QML load. OWNERSHIP: these ComPtrs are Impl members,
+    // destroyed only after ~Impl's body has run releaseSceneGraph(), so the injected device
+    // outlives the scene graph (Qt's render thread may still reference it during
+    // releaseSceneGraph). Real sessions only (smoke never injects); any failure, timeout or
+    // absence silently falls back to Qt creating its own device. See createPrecreatedD3d11Device
+    // and shouldInjectPrecreatedGraphicsDevice.
+#if defined(_WIN32)
+    std::mutex precreatedDeviceMutex_;
+    Microsoft::WRL::ComPtr<ID3D11Device> precreatedDevice_;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> precreatedContext_;
+    bool precreatedDeviceReady_ = false;
+    std::jthread precreatedDeviceWorker_;
+#endif
     QMetaObject::Connection windowDestroyedConnection_;
     QMetaObject::Connection surfaceDestroyedConnection_;
     std::vector<QQmlError> qmlWarnings_;

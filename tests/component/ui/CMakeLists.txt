@@ -310,6 +310,29 @@ dvs_add_gtest(
     ENVIRONMENT QSG_RENDER_LOOP=basic QT_QUICK_CONTROLS_STYLE=Basic
 )
 
+# C4-a: unit test for the pre-created-device injection decision (failure / timeout / absence ->
+# fallback). Header-only, so it needs no live D3D11 device; behind the adapters guard because the
+# header ships in the bridge's public include dir.
+add_executable(
+    dvs_precreated_graphics_device_tests
+    PrecreatedGraphicsDeviceTests.cpp
+)
+target_link_libraries(
+    dvs_precreated_graphics_device_tests
+    PRIVATE
+        dvs_ui_qml
+        dvs::test_dependencies
+)
+dvs_apply_project_warnings(dvs_precreated_graphics_device_tests)
+set_target_properties(dvs_precreated_graphics_device_tests PROPERTIES FOLDER "Tests/Component/UI")
+dvs_add_gtest(
+    TARGET dvs_precreated_graphics_device_tests
+    TEST_PREFIX "ui."
+    LAYER component
+    MODULE ui_qml
+    TIMEOUT 10
+)
+
 # DPI scale factors covered by the per-test QT_SCALE_FACTOR loops below (100/125/150/200%). Kept
 # in one variable so the four loops cannot drift apart when a factor is added or removed.
 set(dvs_dpi_scale_factors 1 1.25 1.5 2)
