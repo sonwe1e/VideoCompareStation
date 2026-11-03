@@ -39,7 +39,6 @@
 #include <QIcon>
 #include <QImage>
 #include <QKeyEvent>
-#include <QLibrary>
 #include <QMetaObject>
 #include <QMouseEvent>
 #include <QObject>
@@ -242,11 +241,6 @@ public:
         if (precreatedDeviceWorker_.joinable()) {
             precreatedDeviceWorker_.request_stop();
             precreatedDeviceWorker_.join();
-        }
-        // C1: reap the Controls style preload worker before its QLibrary members are destroyed.
-        if (controlsPreloadWorker_.joinable()) {
-            controlsPreloadWorker_.request_stop();
-            controlsPreloadWorker_.join();
         }
 #endif
         releaseSceneGraph();
@@ -556,38 +550,6 @@ public:
                     std::fprintf(stderr,
                                  created ? "DVS_C4A_PRECREATE_TIMEOUT\n"
                                          : "DVS_C4A_PRECREATE_FAILED\n");
-                }
-            });
-        }
-#endif
-        // C1: pre-load the Qt Quick Controls 2 base + Basic style library chain on a worker thread
-        // so its ~6.6 ms DLL load overlaps the QML load below; the QML engine then hits the OS
-        // module cache when Main.qml first instantiates a Controls-derived type. Real sessions
-        // only (smoke never pays the style chain on the critical path). Best-effort: a load
-        // failure is ignored (the engine loads the library itself), so this cannot break startup.
-#if defined(_WIN32)
-        if (!options_.smokeMode) {
-            controlsPreloadWorker_ = std::jthread([this](const std::stop_token& stopToken) {
-                static constexpr const char* kControlsLibraries[] = {
-                    "Qt6QuickControls2",
-                    "Qt6QuickControls2Impl",
-                    "Qt6QuickTemplates2",
-                    "Qt6QuickControls2Basic",
-                    "Qt6QuickControls2BasicStyleImpl",
-                };
-                const bool trace = qEnvironmentVariableIsSet("DVS_C1_TRACE");
-                for (const char* name : kControlsLibraries) {
-                    if (stopToken.stop_requested()) {
-                        return;
-                    }
-                    auto library = std::make_unique<QLibrary>(QString::fromLatin1(name));
-                    const bool loaded = library->load();
-                    if (trace) {
-                        std::fprintf(stderr, "DVS_C1_PRELOAD %s loaded=%d\n", name, loaded ? 1 : 0);
-                    }
-                    // Keep the library resident: a destroyed QLibrary unloads the module, which
-                    // would defeat the pre-load. The engine's own load then hits the OS cache.
-                    preloadedControlsLibraries_.push_back(std::move(library));
                 }
             });
         }
@@ -1491,11 +1453,6 @@ private:
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> precreatedContext_;
     bool precreatedDeviceReady_ = false;
     std::jthread precreatedDeviceWorker_;
-    // C1: worker + resident QLibrary handles for the pre-loaded Controls style chain. The handles
-    // keep the modules loaded (a destroyed QLibrary unloads), so the engine's own load hits the
-    // OS cache. Accessed only by the preload worker and read after it is joined in ~Impl.
-    std::jthread controlsPreloadWorker_;
-    std::vector<std::unique_ptr<QLibrary>> preloadedControlsLibraries_;
 #endif
     QMetaObject::Connection windowDestroyedConnection_;
     QMetaObject::Connection surfaceDestroyedConnection_;
