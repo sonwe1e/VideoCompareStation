@@ -34,17 +34,11 @@ function(_dvs_allowed_dependencies target outputVariable)
             dvs_ui_models
             dvs_graphics_d3d11
             dvs_presentation_contract
-            dvs_ui_qml_shell
         )
     elseif(target STREQUAL "dvs_ui_qml_types")
         # Tooling-only module: the QML_FOREIGN wrappers describe the bridge's types, so the
         # only project edge is the bridge itself. Nothing links this leaf.
         set(allowed dvs_ui_d3d11_bridge)
-    elseif(target STREQUAL "dvs_ui_qml_shell")
-        # C2 qmlcachegen QML/JS bytecode resource library: pure data, no project-internal
-        # dependencies. It is linked into dvs_ui_d3d11_bridge only to pull the cache resource
-        # into the exe (the reverse edge is the one that is allow-listed above).
-        set(allowed)
     elseif(target STREQUAL "dvs_ui_qml")
         set(allowed dvs_ui_models dvs_ui_d3d11_bridge)
     elseif(target STREQUAL "dvs_media_ffmpeg")

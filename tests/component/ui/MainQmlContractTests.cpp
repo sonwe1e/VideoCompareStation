@@ -85,11 +85,6 @@
 
 void initializeMainQmlContractResources() {
     Q_INIT_RESOURCE(dvs_ui_qml_resources);
-    // C2: mirror the production composition root so the contract suite links the same
-    // precompiled QML shell resources (qmlcachegen bytecode + raw source fallback) that the
-    // application uses; otherwise the qrc:/qml/ URLs this suite loads would be absent.
-    Q_INIT_RESOURCE(qmlcache_dvs_ui_qml_shell);
-    Q_INIT_RESOURCE(dvs_ui_qml_shell_raw_qml_0);
 }
 
 namespace {
