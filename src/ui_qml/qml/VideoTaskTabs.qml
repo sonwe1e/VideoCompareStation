@@ -157,8 +157,17 @@ Item {
 
                 anchors.fill: parent
                 hoverEnabled: true
-                acceptedButtons: Qt.LeftButton
-                onClicked: root.tabActivated(tabItem.index)
+                // IMG-11: the middle button closes the tab like a browser tab - the same
+                // route the image strip uses, and the same tab cap of 12 applies here. It
+                // goes through tabCloseRequested like the × and Delete, so the host's
+                // close guard still owns the decision.
+                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                onClicked: mouse => {
+                    if (mouse.button === Qt.MiddleButton)
+                        root.tabCloseRequested(tabItem.index);
+                    else
+                        root.tabActivated(tabItem.index);
+                }
             }
 
             Text {

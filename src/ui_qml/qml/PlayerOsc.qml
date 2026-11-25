@@ -93,6 +93,10 @@ Item {
     // (the timeline thumb strip, a transport chip, the metric lane) and no matter how the reveal
     // was triggered.
     readonly property bool pointerInsidePanel: panelHover.hovered || tracks.pointerInside
+    // VP-01: the timeline is being scrubbed right now. The transport bridges it so the shell
+    // can drive the playhead, the frame counter and the timecode from the preview frame
+    // instead of the last committed one while the pointer is down.
+    readonly property bool scrubbing: tracks.dragging
     readonly property bool controlsEnabled: control.docked || control.controllerState === 0 || control.revealActive
     // UX-13 S1 compact-chrome tier (docs/plans/ux13-narrow-window-redesign.md §2 D1): the
     // small-window tier sheds every non-essential layout line. 680, not 640: Main.qml's
@@ -812,7 +816,7 @@ Item {
     Timer {
         id: hideTimer
 
-        interval: 1200
+        interval: Theme.oscHideTimeout
         repeat: false
         onTriggered: {
             // The countdown may only fire once the cursor is off the controls. A countdown that

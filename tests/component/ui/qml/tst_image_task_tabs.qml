@@ -154,6 +154,26 @@ Item {
             compare(activatedSpy.count, 0);
         }
 
+        // IMG-11: the middle button closes like a browser tab, and closing never activates.
+        // The image and video strips share the route by design (CQ-04 tracks the file-level
+        // merge); both are pinned here so the two cannot drift apart again.
+        function test_middleClickClosesWithoutActivating() {
+            activatedSpy.clear();
+            closeSpy.clear();
+            const second = findChild(tabs, "imageTaskTab-1");
+            verify(second !== null);
+            mouseClick(second, second.width / 2, second.height / 2, Qt.MiddleButton);
+            compare(closeSpy.count, 1);
+            compare(closeSpy.signalArguments[0][0], 1);
+            compare(activatedSpy.count, 0);
+
+            // A left click still activates and does not close.
+            mouseClick(second, second.width / 2, second.height / 2, Qt.LeftButton);
+            compare(activatedSpy.count, 1);
+            compare(activatedSpy.signalArguments[0][0], 1);
+            compare(closeSpy.count, 1);
+        }
+
         function test_dirtyMarkerFollowsItsTab() {
             const dirtyOne = findChild(tabs, "imageTaskTabDirty-1");
             const dirtyZero = findChild(tabs, "imageTaskTabDirty-0");

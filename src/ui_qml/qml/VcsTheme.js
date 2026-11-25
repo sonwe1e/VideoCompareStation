@@ -197,6 +197,13 @@ var animationSlow = 260
 var animationEasing = "easeOutCubic"
 var animationEasingSpring = "easeOutBack"
 
+// Behavioural hide timeouts, not animation durations: how long the transport OSC and the
+// immersive HUD stay up after the last pointer activity before they fade. VP-04 moved these
+// two literals next to the animation tokens so a feel adjustment has one home. The hover
+// gate (pointerInsidePanel) still outranks both - a bar under the cursor never fades.
+var oscHideTimeout = 1200
+var immersiveHideTimeout = 2500
+
 // Typography tokens (Qt logical pixels, never source pixels). Body copy is 14; 12 is the
 // secondary size for muted captions, status readouts and diagnostics; 16 leads groups.
 // fontMono sizes the compact monospaced numeric readouts (timecode, frame counters).

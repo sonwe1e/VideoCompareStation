@@ -30,6 +30,24 @@
 | ENG-04（2026-11-01 复核） | 源码已修 | `application::IRenderChannel::clear` 改为 `[[nodiscard]] bool`：`graphics/D3d11RenderChannel.cpp` 原样返回 actor 的 `clear`（无 actor 时为 false），协调层六处调用显式 `static_cast<void>` 并注明「拒绝即无 scope 可作废」，三个测试假通道与 `DirectCompare` 的 `CapturingRenderChannel` 同步返回 true。`platform.D3d11RenderChannelTests.KeepsTheActorReasonInsteadOfCollapsingEveryFailure` 断言同一 scope 只能装一次墓碑（先 true 后 false）。**仍缺**：协调层目前不消费该结果；若将来需要在 UI 提示「陈旧画面仍被保留」，可直接使用这个返回值而无需再改端口 |
 | ACK-01（2026-11-01 复核） | 源码已修，缺针对性反例 | `retryPendingAcknowledgement`（`graphics/D3d11ComparisonRenderer.cpp`）在重试仍遇 `Full` 时重新调用 `notifyAckBackpressured()`：此前只有首次路径通知，重试那次留着 pending 却不重排重绘，暂停或逐帧时没有新帧触发下一次重试，协调层要等满五秒的呈现超时。已修但**没有**新增用例——它需要「ACK 队列保持满 + 暂停态重绘」的夹具，`ComparisonSurfaceTests` 的 `CountingActivitySink` 已能计数背压通知，可作为下一次补测的接缝；本轮只以 `platform.` 187 例回归通过为准 |
 
+### 2026-11-25 全面体验审计新增缺口
+
+五路并行只读审计（视频交互/图片交互/设计语言/代码质量/流程测量）发现，组织者已抽样复核。
+执行计划与分批见 [ux-polish-2026-11-25](../plans/ux-polish-2026-11-25.md)；下表只登记 P0/P1，
+P2 打磨项在该计划内跟踪，不逐条展开。
+
+| ID | 状态 | 问题、下一步与退出依据 |
+|---|---|---|
+| IMG-01 | 已修复，待真机走查（P0） | 2026-11-25 修复：Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y 键盘入口+门控+步骤名提示+帮助表；验证 `ui.ImageWorkspaceManual`（50 例）、`ui.MainQmlContractTests`、`ui.player_osc` 全绿（184/184，日志 out/verification/2026-11-25-batchA/）。原缺口：图片撤销/重做无键盘入口：`src` 下 `StandardKey.Undo/Redo`/`Ctrl+Z`/`Ctrl+Y` 零命中；`ImageEditController` 的 `undo()/redo()` 与 `undoLabel/redoLabel`（`ImageEditController.h:45`）早已就绪但 QML 零消费。下一步：补快捷键+门控（仿 `wipeKeysActive`/`popupInputContext`）+进 ShortcutCatalog；验证 `tst_image_workspace_manual` 三例（撤销/重做/文字框聚焦不吞键）|
+| VP-01 | 已修复，待真机走查（P1） | 2026-11-25 修复：`TimelineTracks.dragging` 经 `PlayerOsc.scrubbing` 透出，`Main.timelineDragging` 改绑定；拖动态播放头/帧读数/时间码/「松开跳转」恢复跟随；验证 `ui.player_osc` 真实鼠标按下/释放用例 + `ui.MainQmlContractTests.TimelineScrubDrivesThePlayheadAndTheReadouts`，184/184 全绿。原缺口：`Main.qml:706` `timelineDragging` 全仓无赋值点（死属性），`TimelineTracks.dragging`（:15）未透出：拖动 scrub 期间主播放头/时间码/帧读数/「松开跳转」冻结。下一步：透出 scrubbing 信号并绑定预览帧；验证 `tst_player_osc`/主窗契约+人工拖动 |
+| IMG-02 | 已修复，待真机走查（P1） | 2026-11-25 修复：分割线/淡化浮层 `onExited` 改调 `control.clearImageHover()`（与槽位视口同路径）；验证 `ui.ImageWorkspaceManual.test_overlay_exit_hides_the_crosshair`（wipe+fade 两模式）。原缺口：分割线（`ImageWorkspace.qml:6073`）与淡化（:6294）浮层 `onExited` 不清 `hoverPoint`，十字线离画布后冻结，违反产品 §4 明文（visual-review.md:89）。一行修复：改调 `control.clearImageHover()`；验证两种模式离画布用例 |
+| IMG-03 | 待修复（P1） | JPEG 另存无质量控制：`output.save(&file,"JPEG")` 不传 quality（Qt 默认约 75），白色合成底与质量均不可见不可控。下一步：保存前 Popup 暴露格式/质量/底色/预估体积；验证 `ImageEditControllerTests` quality 往返 |
+| DS-01 | 待修复（P1） | 焦点环触发机制不统一：约 10 处用 `activeFocus`（鼠标点击留环），可编辑 SpinBox（`ImageEditDialogs.qml:128`）的环按 Qt 6.11 行为永不亮；正确范式 `ReviewOffsetSpinBox.qml:28` `keyboardFocusRing`。下一步：逐控件移植+补 tst |
+| DS-02 | 待修复（P1） | 焦点色/环宽三套标准：`IssueNoteDialog.qml:89`/`SampleExportDialog.qml:348` 用 `Theme.accent`+1px，`TabbedInspector.qml:734` 4/3/2.5 变宽，全局为 2px+`Theme.focus`。下一步：统一 |
+| DS-03 | 待修复（P1，需产品决策） | 高对比度/系统主题适配为零：QML 无 `SystemPalette`/`highContrast` 命中（已复核），`DesktopApplication.cpp:117-141` 强制深色 DWM 标题栏。把 A11Y-01 的「待实现」升级为源码确证；需 HC 配色方案决策后实施 |
+| CQ-01/02/03 | 待修复（P0，分批授权） | God 文件：`Main.cpp` 4354 行（GUI+约2800行证据harness 编入发布二进制）、`Main.qml` 7062 行（状态机在 QML JS）、`ImageWorkspace.qml` 8706 行。逐项抽离，保持 `--ui-*` flag/JSON 键/objectName/CTest 名不变 |
+| BP-01/02 | 待修复（P0，流程） | CTest 默认串行（`CTEST_PARALLEL_LEVEL=1`，实测全套 1050-1420s，MainQmlContractTests 单套件 426.6s 占 30%）；sccache 本机未安装致 478MB 死缓存、切换场景全冷编译。下一步：选择器测试默认 `-TestJobs 2`；安装并 `-Configure` 采纳 sccache |
+
 ### 2026-11-01 复核记录
 
 复核基线：目录重组提交 `315ac65` 之前的 `c0dba16` 工作树，加上当天新增的测试与文档。方法为只读

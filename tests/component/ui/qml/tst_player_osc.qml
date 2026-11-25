@@ -535,6 +535,28 @@ Item {
             verify(thumbRect.bottom <= transport.y, "thumb bottom " + thumbRect.bottom + " must clear transport top " + transport.y);
         }
 
+        // VP-01: the transport exposes the timeline's live drag state so the shell can drive
+        // the playhead and the readouts from the preview frame while the pointer is down. The
+        // shell-side property used to exist with nothing ever assigning it.
+        function test_scrubbing_bridges_the_timeline_drag_state() {
+            const timeline = findChild(osc, "timelineSlider");
+            verify(timeline !== null);
+            osc.revealActive = true;
+            compare(osc.scrubbing, false);
+
+            const x = timeline.width / 2;
+            const y = timeline.height / 2;
+            mouseMove(timeline, x, y);
+            mousePress(timeline, x, y, Qt.LeftButton);
+            tryCompare(osc, "scrubbing", true);
+            // A live scrub counts as the cursor being on the controls: the auto-hide gate
+            // already reads the same state through pointerInside.
+            verify(osc.pointerInsidePanel);
+
+            mouseRelease(timeline, x, y, Qt.LeftButton);
+            tryCompare(osc, "scrubbing", false);
+        }
+
         function test_preview_is_forwarded_as_a_signal() {
             previewSpy.clear();
             const timeline = findChild(osc, "timelineSlider");
@@ -1201,6 +1223,38 @@ Item {
         // Phase-3 inline range cluster: no endpoints means the row is exactly the two compact
         // mark chips; endpoints expand the working face (capsule + loop/export/clear) while
         // every contract objectName and the range label wording stay intact.
+        // VP-05: a disabled mark chip explains itself on hover instead of going silent -
+        // the same contract the export chip uses. The hover text carries the gate before the
+        // click is spent on it.
+        function test_disabled_mark_chips_state_the_reason() {
+            osc.revealActive = true;
+            osc.playing = false;
+            osc.currentFrame = 10;
+            osc.inFrame = -1;
+            osc.outFrame = -1;
+            wait(0);
+            const markIn = findChild(osc, "transportMarkInButton");
+            const markOut = findChild(osc, "transportMarkOutButton");
+            verify(markIn !== null && markOut !== null);
+            verify(markIn.chipEnabled);
+            verify(markIn.chipHelp.indexOf(qsTr("快捷键：I")) >= 0,
+                   "the enabled chip documents the shortcut");
+
+            // No current frame: the chips stay visible but disabled, and the hover text names
+            // the gate so the state is never a silent dead end.
+            osc.currentFrame = -1;
+            tryCompare(markIn, "chipEnabled", false);
+            verify(markIn.explainWhenDisabled, "a disabled chip must stay hoverable to explain itself");
+            verify(markIn.chipHelp.indexOf(qsTr("暂不可设点")) >= 0,
+                   "the disabled chip must state the reason");
+            verify(markOut.chipHelp.indexOf(qsTr("暂不可设点")) >= 0);
+
+            // This suite has no init(): the fixture's declared state is the contract, so the
+            // disabled probe restores the frame it borrowed (QtQuick Test runs cases in
+            // alphabetical order, and the range-chip keyboard case needs canMarkRange true).
+            osc.currentFrame = 10;
+        }
+
         function test_range_controls_remain_reachable_after_marking_endpoints() {
             osc.revealActive = true;
             osc.playing = false;

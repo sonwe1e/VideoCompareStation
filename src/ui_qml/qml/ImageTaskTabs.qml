@@ -154,8 +154,17 @@ Item {
 
                 anchors.fill: parent
                 hoverEnabled: true
-                acceptedButtons: Qt.LeftButton
-                onClicked: root.tabActivated(tabItem.index)
+                // IMG-11: the middle button closes the tab - the browser/mpv muscle memory,
+                // and the tab cap of 12 makes bulk cleanup a real chore without it. It routes
+                // through the same tabCloseRequested path as the × and Delete, so the
+                // dirty-edit guard still applies; a left click keeps activating.
+                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                onClicked: mouse => {
+                    if (mouse.button === Qt.MiddleButton)
+                        root.tabCloseRequested(tabItem.index);
+                    else
+                        root.tabActivated(tabItem.index);
+                }
             }
 
             Text {

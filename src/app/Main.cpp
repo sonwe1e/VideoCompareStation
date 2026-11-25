@@ -4085,8 +4085,6 @@ int main(int argc, char* argv[]) {
     dvs::ui::ImageReviewController::setProcessStillImageLoader(
         // Matches the fixed StillImageLoader signature; the adjacent QImage pointers are
         // the interface itself, not a caller-side mistake.
-        // Matches the fixed StillImageLoader signature; the adjacent QImage pointers are
-        // the interface itself, not a caller-side mistake.
         [](const QByteArray& bytes,
            QImage* image,
            QImage* nativeImage,

@@ -11932,6 +11932,65 @@ TEST(MainQmlContractTests, TimelineUncachedHoverShowsTimecodePillAndGuide) {
     EXPECT_FALSE(hoverGuide->isVisible());
 }
 
+// VP-01: the timeline's live drag state must reach the shell. timelineDragging used to be a
+// property nothing ever assigned, so while the pointer scrubbed the timeline the playhead, the
+// frame counter and the "release to seek" hint all stayed frozen on the last committed frame.
+TEST(MainQmlContractTests, TimelineScrubDrivesThePlayheadAndTheReadouts) {
+    QTemporaryDir temporaryDirectory;
+    ASSERT_TRUE(temporaryDirectory.isValid());
+    const QString pathA = temporaryDirectory.filePath(QStringLiteral("scrub-a.mp4"));
+    {
+        QFile file{pathA};
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_GT(file.write("key-source", 10), 0);
+    }
+    WorkspaceHarness harness;
+    const auto rate = domain::RationalRate::create(30, 1);
+    ASSERT_TRUE(rate);
+    ASSERT_TRUE(installValidatedVideoSet(harness.snapshot,
+                                         {std::filesystem::path{pathA.toStdWString()}},
+                                         rate.value(),
+                                         120,
+                                         400'000));
+    harness.snapshot->displayedFrame = domain::FrameId{41};
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    harness.settle();
+
+    auto* const tracks = harness.root->findChild<QQuickItem*>(QStringLiteral("timelineSlider"));
+    ASSERT_NE(tracks, nullptr);
+    EXPECT_FALSE(harness.root->property("timelineDragging").toBool());
+
+    // The transport bridges the timeline's own drag state (the real pointer path is covered by
+    // ui.player_osc's press/release cases); the shell binding is what was missing.
+    tracks->setProperty("dragging", true);
+    harness.settle();
+    EXPECT_TRUE(harness.root->property("timelineDragging").toBool())
+        << "a live scrub must reach the shell";
+
+    // A preview request while scrubbing moves the playhead and arms the release hint.
+    ASSERT_TRUE(QMetaObject::invokeMethod(tracks, "previewRequested", Q_ARG(int, 40)));
+    harness.settle();
+    const int totalFrames = harness.root->property("totalFrames").toInt();
+    ASSERT_GT(totalFrames, 1);
+    EXPECT_NEAR(harness.root->property("timelineProgress").toReal(),
+                40.0 / static_cast<double>(totalFrames - 1), 1e-6)
+        << "the playhead must follow the preview frame while scrubbing";
+    EXPECT_TRUE(harness.root->property("frameText").toString().contains(QStringLiteral("松开跳转")))
+        << "the release-to-seek hint must show while scrubbing";
+
+    // The transport reads the preview frame and its timecode during the drag...
+    auto* const transport = harness.root->findChild<QQuickItem*>(QStringLiteral("transport"));
+    ASSERT_NE(transport, nullptr);
+    EXPECT_EQ(transport->property("currentFrame").toInt(), 40);
+
+    // ...and the release hands everything back to the committed frame.
+    tracks->setProperty("dragging", false);
+    harness.settle();
+    EXPECT_FALSE(harness.root->property("timelineDragging").toBool());
+    EXPECT_EQ(transport->property("currentFrame").toInt(), 41);
+}
+
 TEST(MainQmlContractTests, ImmersiveModeBottomEdgeWakesOverlayOsc) {
     WorkspaceHarness harness;
     ASSERT_TRUE(harness.create()) << harness.error;
@@ -12262,6 +12321,11 @@ TEST(MainQmlContractTests, ImageShortcutHelpDescribesTheRealEntries) {
               QStringLiteral("只改显示与复制格式，不改像素与统计"));
     EXPECT_EQ(descriptionFor(model, QStringLiteral("Alpha 过滤")),
               QStringLiteral("仅显示 A > T；未通过区域显示中性棋盘格"));
+    // IMG-01: the editor-first chord must be discoverable from the image help table, the
+    // same surface that documents every other image key.
+    EXPECT_EQ(descriptionFor(model, QStringLiteral("Ctrl+Z")), QStringLiteral("撤销"));
+    EXPECT_EQ(descriptionFor(model, QStringLiteral("Ctrl+Shift+Z / Ctrl+Y")),
+              QStringLiteral("重做"));
     // The removed duplicate must not be documented as if it still existed.
     for (const QVariant& entry : model) {
         const QVariantList pair = entry.toList();

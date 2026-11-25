@@ -1629,6 +1629,7 @@ Rectangle {
             text: qsTr("撤销")
             visible: control.editModeActive
             enabled: control.imageEdit && control.imageEdit.canUndo
+            shortcutText: "Ctrl+Z"
             onTriggered: {
                 if (control.imageEdit)
                     control.imageEdit.undo();
@@ -1638,6 +1639,7 @@ Rectangle {
             text: qsTr("重做")
             visible: control.editModeActive
             enabled: control.imageEdit && control.imageEdit.canRedo
+            shortcutText: "Ctrl+Shift+Z / Ctrl+Y"
             onTriggered: {
                 if (control.imageEdit)
                     control.imageEdit.redo();
@@ -4772,6 +4774,10 @@ Rectangle {
                             visible: control.editModeActive && !control.compactChrome
                             text: qsTr("撤销")
                             enabled: control.imageEdit && control.imageEdit.canUndo
+                            // The step name comes from the controller's own history label, and the
+                            // chord is advertised here so the keyboard path is discoverable without
+                            // opening the help table.
+                            helpText: control.imageEdit && control.imageEdit.canUndo ? qsTr("撤销：%1（Ctrl+Z）").arg(control.imageEdit.undoLabel) : qsTr("撤销（Ctrl+Z）")
                             onClicked: {
                                 if (control.imageEdit)
                                     control.imageEdit.undo();
@@ -4782,6 +4788,7 @@ Rectangle {
                             visible: control.editModeActive && !control.compactChrome
                             text: qsTr("重做")
                             enabled: control.imageEdit && control.imageEdit.canRedo
+                            helpText: control.imageEdit && control.imageEdit.canRedo ? qsTr("重做：%1（Ctrl+Shift+Z / Ctrl+Y）").arg(control.imageEdit.redoLabel) : qsTr("重做（Ctrl+Shift+Z / Ctrl+Y）")
                             onClicked: {
                                 if (control.imageEdit)
                                     control.imageEdit.redo();
@@ -5194,6 +5201,28 @@ Rectangle {
         } else if ((event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier) && event.key === Qt.Key_P) {
             if (control.hasPrimary && !event.isAutoRepeat) {
                 control.crosshairVerbose = !control.crosshairVerbose;
+                event.accepted = true;
+            }
+        } else if ((event.key === Qt.Key_Z || event.key === Qt.Key_Y) && (event.modifiers & Qt.ControlModifier)) {
+            // Editor-first chord: Ctrl+Z undoes, Ctrl+Shift+Z and Ctrl+Y redo - the
+            // shortcut every professional image editor binds first (the controller has
+            // owned undo()/redo() and their step labels since day one; only the keyboard
+            // path was missing). The branch is gated on Ctrl so the plain Z below keeps
+            // its canvas verb (an else-if chain never re-tests later branches once one
+            // matches); the keypad's Ctrl works through the same mask while Ctrl+Alt+Z
+            // and friends keep their platform meanings. Only while editing: a modal edit
+            // dialog or a focused text field keeps its own Ctrl+Z because those owners
+            // accept the event before it can bubble here, and the anyEditDialogOpen gate
+            // mirrors wipeKeysActive instead of trusting focus alone.
+            var chord = event.modifiers & ~Qt.KeypadModifier;
+            var undoChord = event.key === Qt.Key_Z && chord === Qt.ControlModifier;
+            var redoChord = (event.key === Qt.Key_Y && chord === Qt.ControlModifier) || (event.key === Qt.Key_Z && chord === (Qt.ControlModifier | Qt.ShiftModifier));
+            if ((undoChord || redoChord) && !event.isAutoRepeat && control.editModeActive && control.imageEdit && !control.anyEditDialogOpen) {
+                if (redoChord) {
+                    control.imageEdit.redo();
+                } else {
+                    control.imageEdit.undo();
+                }
                 event.accepted = true;
             }
         } else if ((event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier) && event.key === Qt.Key_Z) {
@@ -6071,8 +6100,12 @@ Rectangle {
                             }, mouse.x, mouse.y, firstSide ? 3 : 2);
                         }
                         onExited: {
-                            if (control.imageReview)
-                                control.imageReview.clearCursorPixel();
+                            // Product §4: the pointer may leave the canvas with the readout
+                            // intact, but the crosshair must hide. clearImageHover() drops
+                            // hoverPoint (what the crosshair binds) and the transient sample;
+                            // the frozen probe keeps the last value with its generation guard,
+                            // exactly like the slot viewports' exit path.
+                            control.clearImageHover();
                         }
                         onPressed: mouse => {
                             if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.ShiftModifier)) {
@@ -6122,7 +6155,12 @@ Rectangle {
                         onWheel: wheel => {
                             if (!control.imageReview)
                                 return;
-                            const img = wheel.x < wipeOverlay.splitX ? wipeSecondaryImage : wipePrimaryImage;
+                            // The split axis decides which half the pointer is in: a
+                            // horizontal line travels on Y, a vertical one on X. Using the
+                            // wrong axis anchors the zoom to the other half's pixel when the
+                            // two sides differ in size.
+                            const firstSide = wipeOverlay.wipeHorizontal ? wheel.y < wipeOverlay.splitY : wheel.x < wipeOverlay.splitX;
+                            const img = firstSide ? wipeSecondaryImage : wipePrimaryImage;
                             const mapped = control.mapToImage({
                                 "image": img
                             }, wheel.x, wheel.y);
@@ -6292,8 +6330,10 @@ Rectangle {
                             }, mouse.x, mouse.y, 2);
                         }
                         onExited: {
-                            if (control.imageReview)
-                                control.imageReview.clearCursorPixel();
+                            // Same rule as the wipe overlay and the slot viewports: the
+                            // crosshair hides when the pointer leaves, the frozen probe keeps
+                            // the last sample (product §4).
+                            control.clearImageHover();
                         }
                         onPressed: mouse => {
                             if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.ShiftModifier)) {

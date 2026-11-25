@@ -750,16 +750,21 @@ Item {
                     // Task language on the chip, the editing term in the tooltip: "in point" is
                     // what the I key is called, "range start" is what the user is doing.
                     chipText: qsTr("设区间起点 I")
-                    chipHelp: qsTr("把当前帧设为区间起点（入点）\n快捷键：I")
+                    // VP-05: the hover text carries the gate before the click is spent on it,
+                    // the same contract the export chip below uses - a disabled chip that
+                    // explains itself instead of going silent.
+                    chipHelp: control.canMarkRange ? qsTr("把当前帧设为区间起点（入点）\n快捷键：I") : qsTr("暂不可设点：请先打开视频并定位到某一帧")
                     chipEnabled: control.canMarkRange
+                    explainWhenDisabled: true
                     onClicked: control.markInRequested()
                 }
 
                 RangeChip {
                     objectName: "transportMarkOutButton"
                     chipText: qsTr("设区间终点 O")
-                    chipHelp: qsTr("把当前帧设为区间终点（出点）\n快捷键：O")
+                    chipHelp: control.canMarkRange ? qsTr("把当前帧设为区间终点（出点）\n快捷键：O") : qsTr("暂不可设点：请先打开视频并定位到某一帧")
                     chipEnabled: control.canMarkRange
+                    explainWhenDisabled: true
                     onClicked: control.markOutRequested()
                 }
 

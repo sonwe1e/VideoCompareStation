@@ -66,6 +66,9 @@ Item {
         property bool strokeActive: false
         property bool canUndo: false
         property bool canRedo: false
+        // Call counters so the keyboard chords can be observed without a real history.
+        property int undoCalls: 0
+        property int redoCalls: 0
         property int selectedAnnotation: -1
         property int annotationCount: 0
         property bool smartSegmentAvailable: false
@@ -83,8 +86,10 @@ Item {
             sourceSlot = -1;
         }
         function undo() {
+            undoCalls += 1;
         }
         function redo() {
+            redoCalls += 1;
         }
         function cropToImageRect(x, y, w, h) {
             return true;
@@ -760,6 +765,100 @@ Item {
             workspace.editTool = "crop";
             imageEditMock.endSession();
             workspace.imageEdit = null;
+        }
+
+        // IMG-01: the editor-first chord. The controller has owned undo()/redo() and their
+        // step labels since day one; only the keyboard path was missing. Ctrl+Z undoes,
+        // Ctrl+Shift+Z and Ctrl+Y redo, plain Z keeps its view-size meaning, and a focused
+        // text field keeps its own Ctrl+Z because the field accepts the event first.
+        function test_ctrl_z_and_ctrl_y_drive_the_edit_history() {
+            workspace.forceActiveFocus();
+            imageEditMock.undoCalls = 0;
+            imageEditMock.redoCalls = 0;
+
+            // Outside an edit session the chords stay inert - same gate as the W key.
+            keyClick(Qt.Key_Z, Qt.ControlModifier);
+            keyClick(Qt.Key_Y, Qt.ControlModifier);
+            compare(imageEditMock.undoCalls, 0, "no edit session: no undo");
+            compare(imageEditMock.redoCalls, 0, "no edit session: no redo");
+
+            workspace.imageEdit = imageEditMock;
+            imageEditMock.beginSession(2, "mock", "mock");
+            imageEditMock.canUndo = true;
+            imageEditMock.canRedo = true;
+
+            keyClick(Qt.Key_Z, Qt.ControlModifier);
+            compare(imageEditMock.undoCalls, 1, "Ctrl+Z undoes");
+            compare(imageEditMock.redoCalls, 0);
+            keyClick(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier);
+            compare(imageEditMock.redoCalls, 1, "Ctrl+Shift+Z redoes");
+            compare(imageEditMock.undoCalls, 1);
+            keyClick(Qt.Key_Y, Qt.ControlModifier);
+            compare(imageEditMock.redoCalls, 2, "Ctrl+Y redoes");
+            compare(imageEditMock.undoCalls, 1);
+
+            // Plain Z keeps the canvas verb, and Ctrl+Alt+Z keeps its platform meaning.
+            workspace.trueSize = false;
+            keyClick(Qt.Key_Z);
+            compare(workspace.trueSize, true, "plain Z still flips the view size");
+            keyClick(Qt.Key_Z, Qt.ControlModifier | Qt.AltModifier);
+            compare(imageEditMock.undoCalls, 1, "Ctrl+Alt+Z is not an undo chord");
+
+            // A focused text field consumes the chord entirely: the workspace never sees it.
+            workspace.editTool = "text";
+            const field = findChild(workspace, "imageEditAnnotationTextField");
+            verify(field !== null);
+            field.forceActiveFocus();
+            keyClick(Qt.Key_Z, Qt.ControlModifier);
+            compare(imageEditMock.undoCalls, 1, "the field keeps its own Ctrl+Z");
+            verify(field.activeFocus);
+            workspace.editTool = "crop";
+
+            imageEditMock.canUndo = false;
+            imageEditMock.canRedo = false;
+            imageEditMock.endSession();
+            workspace.imageEdit = null;
+        }
+
+        // IMG-02: product §4 - the pointer may leave the canvas with the readout intact,
+        // but the crosshair must hide. The wipe and fade overlays used to clear only the
+        // cursor pixel and left hoverPoint (what the crosshair binds) frozen at the last
+        // position, which reads as a live sample in exactly the two pixel-checking modes.
+        function test_overlay_exit_hides_the_crosshair() {
+            const button = findChild(workspace, "imageCopyColorButton");
+            verify(button !== null);
+            for (const mode of [5, 7]) {
+                const overlay = findChild(workspace, mode === 5 ? "wipeOverlay" : "fadeOverlay");
+                verify(overlay !== null);
+                imageReview.compareMode = mode;
+                tryCompare(overlay, "visible", true, 5000, "mode " + mode + " must show its overlay");
+                // The overlay's hover MouseArea is its only hoverEnabled child.
+                var area = null;
+                for (var i = 0; i < overlay.children.length; ++i) {
+                    if (overlay.children[i].hoverEnabled === true) {
+                        area = overlay.children[i];
+                        break;
+                    }
+                }
+                verify(area !== null, "mode " + mode + " needs a hover area");
+                // Hover a quarter into the DRAWN IMAGE, not the overlay centre: the wipe
+                // handle owns the split line (the centre in the default layout) and would
+                // eat the synthetic move, and the letterbox around a fit-zoomed image
+                // clears the hover instead of establishing one.
+                const hoverImage = findChild(overlay, mode === 5 ? "wipePrimaryImage" : "fadePrimaryImage");
+                verify(hoverImage !== null);
+                tryVerify(() => hoverImage.status === Image.Ready);
+                const hoverAt = hoverImage.mapToItem(area, hoverImage.width * 0.25, hoverImage.height * 0.5);
+                mouseMove(area, hoverAt.x, hoverAt.y);
+                tryVerify(() => workspace.hoverPoint !== null, 5000,
+                    "hover must establish in mode " + mode);
+                // Leaving to a control outside the canvas hides the crosshair; the frozen
+                // probe keeps the last sample, exactly like the slot viewports' exit path.
+                mouseMove(button, button.width / 2, button.height / 2);
+                tryCompare(workspace, "hoverPoint", null, 5000,
+                    "mode " + mode + " must hide the crosshair when the pointer leaves");
+            }
+            imageReview.compareMode = 0;
         }
 
         // ---- FLOW3 single-directory stepping ------------------------------------------

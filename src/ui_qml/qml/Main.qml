@@ -703,7 +703,10 @@ ApplicationWindow {
         return false;
     }
     readonly property bool anyManualAlignmentActive: manualAnchorActive || manualOffsetActive
-    property bool timelineDragging: false
+    // VP-01: the timeline's own drag state, bridged through PlayerOsc. It used to be a dead
+    // property nothing ever assigned, so the scrub feedback below (playhead, frame text and
+    // the "release to seek" hint) could never fire while the pointer was down.
+    readonly property bool timelineDragging: transport.scrubbing
     property int timelinePreviewFrame: -1
     readonly property string frameText: timelineDragging && timelinePreviewFrame >= 0 ? qsTr("第 %1 / %2 帧（松开跳转）").arg(timelinePreviewFrame + 1).arg(totalFrames) : (currentFrame >= 0 && totalFrames > 0 ? qsTr("第 %1 / %2 帧").arg(currentFrame + 1).arg(totalFrames) : qsTr("当前无帧"))
 
@@ -1098,7 +1101,9 @@ ApplicationWindow {
     Timer {
         id: immersiveOscTimer
 
-        interval: 2500
+        // VP-04: same token home as the OSC's own countdown (VcsTheme.js); the cursor gate
+        // below still outranks the timeout.
+        interval: Theme.immersiveHideTimeout
         repeat: false
         onTriggered: {
             // Immersive chrome hides on a timer too, and that timer has to respect the cursor the
@@ -6510,10 +6515,13 @@ ApplicationWindow {
         sourceDuplicateCount: root.sourceDuplicateCount
         sourceRateText: root.sourceRateText
         timelineEnabled: root.timelineEnabled
-        currentFrame: Number(root.currentFrame)
+        // VP-01: while the pointer scrubs the timeline, the transport reads the preview
+        // frame - the playhead, the frame counter and the timecode all follow the cursor and
+        // the release commits. Outside a drag these are the committed frame and its timecode.
+        currentFrame: root.timelineDragging && root.timelinePreviewFrame >= 0 ? root.timelinePreviewFrame : Number(root.currentFrame)
         totalFrames: Number(root.totalFrames)
         progress: root.timelineProgress
-        timecodeText: root.currentTimecode
+        timecodeText: root.timelineDragging && root.timelinePreviewFrame >= 0 ? root.previewTimecode : root.currentTimecode
         // Plan §8 layer 1 right flank: the whole-timeline duration, evaluated at the last
         // frame so it shares the current timecode's vocabulary and drop-frame setting.
         durationText: root.totalTimecode
