@@ -185,6 +185,23 @@ function(dvs_add_quality_targets)
     )
     add_dependencies(lint-changed dvs_check_msvc_dependencies)
 
+    # Targeted format check for the development loop (BP-04): format-check-changed runs
+    # clang-format on exactly the formattable C++ files touched by the working tree
+    # (modified plus untracked), so a QML-only or docs-only iteration stops paying the
+    # whole-repository scan. The full dvs_format_check_cpp stays the hand-off gate.
+    add_custom_target(
+        format-check-changed
+        COMMAND
+            "${CMAKE_COMMAND}"
+            "-DCLANG_FORMAT_EXECUTABLE=${CLANG_FORMAT_EXECUTABLE}"
+            "-DBINARY_DIR=${CMAKE_BINARY_DIR}"
+            "-DFILE_LIST=${cppFormatFileList}"
+            "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+            "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            -P "${PROJECT_SOURCE_DIR}/cmake/CheckCppFormatChanged.cmake"
+        VERBATIM
+    )
+
     add_custom_target(format DEPENDS dvs_format_cpp)
     add_custom_target(format-check DEPENDS dvs_format_check_cpp)
     add_dependencies(format-check dvs_check_no_playback_qimage)

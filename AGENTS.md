@@ -40,6 +40,8 @@ Generated compile/link pools are additional protection, not a substitute for the
 pwsh tools/build/build.ps1 -Preset dev
 pwsh tools/build/build.ps1 -Preset release -Test
 pwsh tools/build/build.ps1 -Preset dev -Target format-check
+pwsh tools/build/build.ps1 -Preset dev -Target @('dvs_format_check_qml', 'dvs_lint_qml')
+pwsh tools/build/build.ps1 -Preset dev -Target format-check-changed
 pwsh tools/build/build.ps1 -Preset dev -Target lint
 pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex 'ui.ImageReviewControllerTests'
 pwsh tools/build/build.ps1 -Preset dev -Test -TestJobs 2

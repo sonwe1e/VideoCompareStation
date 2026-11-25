@@ -36,6 +36,8 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestGroup Sidebar -TestJobs 2
 pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex '^ui[.]ImageReviewControllerTests[.]'
 pwsh tools/build/build.ps1 -Preset dev -Test -TestJobs 2
 pwsh tools/build/build.ps1 -Preset dev -Target format-check
+pwsh tools/build/build.ps1 -Preset dev -Target format-check-changed
+pwsh tools/build/build.ps1 -Preset dev -Target @('dvs_format_check_qml', 'dvs_lint_qml')
 pwsh tools/build/build.ps1 -Preset dev -Target lint
 pwsh tools/quality/check-build-scripts.ps1
 pwsh tools/quality/check-script-integrity.ps1
@@ -102,7 +104,9 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestGroup Sidebar -FullMatrix -Tes
 
 - 格式整理和资源释放／类型转换自查在昂贵 lint 前完成；代码稳定后再启动收尾检查。
 - 按语言选择已有目标。纯 QML 不需要触发 C++ 分析；纯 C++ 不需要附带无关 QML 检查。
-  `dvs_format_check_cpp`／`dvs_format_check_qml` 仍扫描该语言的全仓文件，并非按 diff 增量。
+  `dvs_format_check_cpp`／`dvs_format_check_qml` 仍扫描该语言的全仓文件；不想付全仓扫描时
+  用 `format-check-changed`（与 `lint-changed` 同模式：按工作区 diff 自计数，空选择合法通过），
+  交付前仍以全量 `format-check` 为准。
 - 当前 `lint` 在 `cmake/Quality.cmake` 中是一个 custom target，依次执行全部纳入范围的生产
   C++ 翻译单元，且依赖生产构建和 QML lint；每次调用都会重新分析。增大 `-TestJobs` 不会
   加速它。开发循环可用 `lint-changed`（见下节）只分析工作区改动的 C++ 文件；全量 `lint`

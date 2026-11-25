@@ -112,12 +112,97 @@ function Invoke-BuildTool {
     }
 }
 
+function Get-ProcessEnvironmentSnapshot {
+    $snapshot = @{}
+    foreach ($name in [Environment]::GetEnvironmentVariables('Process').Keys) {
+        $snapshot[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+    }
+    return $snapshot
+}
+
+# What the vcvarsall environment is a function of: the batch file itself, the MSVC toolset
+# version directory and the Windows SDK version directory it selects, and the vcpkg root
+# whose paths land in the result. A toolchain update moves one of these; nothing else does.
+function Get-VcEnvironmentFingerprint {
+    $parts = @("vcvarsall=$env:VCVARSALL_PATH")
+    try {
+        $parts += "vcvarsallMtime=$((Get-Item -LiteralPath $env:VCVARSALL_PATH).LastWriteTimeUtc.Ticks)"
+    } catch {
+        return $null
+    }
+    $msvcRoot = Join-Path $buildVcRoot 'Tools/MSVC'
+    if (Test-Path -LiteralPath $msvcRoot -PathType Container) {
+        $newest = Get-ChildItem -LiteralPath $msvcRoot -Directory -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending | Select-Object -First 1
+        if ($newest) { $parts += "msvcTools=$($newest.Name)@$($newest.LastWriteTimeUtc.Ticks)" }
+    }
+    $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+    $sdkInclude = Join-Path $programFilesX86 'Windows Kits/10/Include'
+    if (Test-Path -LiteralPath $sdkInclude -PathType Container) {
+        $newest = Get-ChildItem -LiteralPath $sdkInclude -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^10\.' } | Sort-Object Name -Descending | Select-Object -First 1
+        if ($newest) { $parts += "winSdk=$($newest.Name)@$($newest.LastWriteTimeUtc.Ticks)" }
+    }
+    $parts += "vcpkg=$env:VCPKG_ROOT"
+    # The cached environment is also a function of the script that produced it: a mutated
+    # or updated wrapper must never read a cache written by a different one. This is what
+    # keeps the build-scripts contract test's PATH-repair mutation observable - with a
+    # stale cache the restored PATH would mask the missing repair.
+    try {
+        $scriptHash = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
+        $parts += "script=$scriptHash"
+    } catch {
+        return $null
+    }
+    return ($parts -join '|')
+}
+
+# Shared tail of the vcvarsall import: the language pin, the vcpkg-root preservation and
+# the post-vcvars PATH repair. Both the fresh-import path and the cache-restore path go
+# through here, so Set-ResolvedBuildPath keeps exactly one call site (the build-scripts
+# contract test anchors on that uniqueness to prove the PATH repair cannot be dropped).
+function Complete-VcEnvironmentImport {
+    param([string]$SelectedVcpkgRoot)
+    $env:VSLANG = '1033'
+    # VS may inject its own bundled vcpkg; preserve the resolver/user selection.
+    $env:VCPKG_ROOT = $SelectedVcpkgRoot
+    Set-ResolvedBuildPath
+}
+
 function Import-VcEnvironment {
     # Only vcvarsall runs in cmd. Build arguments and test regex go directly to native argv.
     $selectedVcpkgRoot = $env:VCPKG_ROOT
     if ($env:VCVARSALL_PATH -match '[%"\r\n]') {
         throw 'vcvarsall.bat path cannot contain %, quotes, or newlines.'
     }
+    # BP-03: the vcvarsall environment is a pure function of the toolchain files, so it is
+    # cached beside the build directory and restored while the fingerprint holds. This is
+    # the single largest fixed cost of every wrapper invocation (about 1.6 s of the 1.8 s
+    # the audit measured). The environment checks still run on every invocation and the
+    # fingerprint covers the toolchain files, so an update re-runs vcvarsall instead of
+    # silently building with a stale environment. DVS_DISABLE_VC_CACHE=1 opts out.
+    $vcCacheFile = Join-Path $binaryDir 'toolchain-env.cache'
+    $vcFingerprint = Get-VcEnvironmentFingerprint
+    if (-not $env:DVS_DISABLE_VC_CACHE -and $vcFingerprint -and (Test-Path -LiteralPath $vcCacheFile)) {
+        $restored = $false
+        try {
+            $cached = Get-Content -LiteralPath $vcCacheFile -Raw | ConvertFrom-Json
+            if ($cached.fingerprint -eq $vcFingerprint -and $cached.environment) {
+                foreach ($entry in $cached.environment.PSObject.Properties) {
+                    [Environment]::SetEnvironmentVariable($entry.Name, [string]$entry.Value, 'Process')
+                }
+                $restored = $true
+            }
+        } catch {
+            $restored = $false
+        }
+        if ($restored) {
+            Write-Host 'build env: vcvarsall restored from cache (fingerprint match)'
+            Complete-VcEnvironmentImport $selectedVcpkgRoot
+            return
+        }
+    }
+    $vcBefore = Get-ProcessEnvironmentSnapshot
     $vcStart = [System.Diagnostics.ProcessStartInfo]::new()
     $vcStart.FileName = $env:ComSpec
     $vcStart.UseShellExecute = $false
@@ -143,10 +228,26 @@ function Import-VcEnvironment {
     } finally {
         $vcProcess.Dispose()
     }
-    $env:VSLANG = '1033'
-    # VS may inject its own bundled vcpkg; preserve the resolver/user selection.
-    $env:VCPKG_ROOT = $selectedVcpkgRoot
-    Set-ResolvedBuildPath
+    Complete-VcEnvironmentImport $selectedVcpkgRoot
+    # BP-03: persist what vcvarsall produced, as the diff against the pre-call environment.
+    # The fingerprint is stored with it so a restore can prove the toolchain is unchanged.
+    if (-not $env:DVS_DISABLE_VC_CACHE -and $vcFingerprint) {
+        $vcDiff = @{}
+        $vcAfter = Get-ProcessEnvironmentSnapshot
+        foreach ($name in $vcAfter.Keys) {
+            if (-not $vcBefore.ContainsKey($name) -or $vcBefore[$name] -ne $vcAfter[$name]) {
+                $vcDiff[$name] = $vcAfter[$name]
+            }
+        }
+        try {
+            $payload = @{ fingerprint = $vcFingerprint; environment = $vcDiff }
+            $payload | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $vcCacheFile -Encoding utf8
+            Write-Host 'build env: vcvarsall environment cached for this build directory'
+        } catch {
+            # A cache that cannot be written is never a build failure; the next call just
+            # pays the vcvarsall cost again.
+        }
+    }
 }
 
 function Get-CacheProblems {
