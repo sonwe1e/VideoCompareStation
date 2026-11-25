@@ -194,14 +194,20 @@ Item {
         border.color: !chip.chipEnabled ? "transparent" : (chip.chipActive ? Theme.accent : (chip.prominent ? (chipMouse.containsMouse ? Theme.successBorder : Theme.successFill) : "transparent"))
         border.width: 1
 
+        Motion {
+            id: motion
+        }
+
         Behavior on color {
             ColorAnimation {
-                duration: Theme.animationFast
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationFast)
             }
         }
         Behavior on border.color {
             ColorAnimation {
-                duration: Theme.animationFast
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationFast)
             }
         }
 
@@ -269,7 +275,8 @@ Item {
 
         Behavior on color {
             ColorAnimation {
-                duration: Theme.animationFast
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationFast)
             }
         }
 

@@ -37,16 +37,20 @@ ToolButton {
             opacity: !control.enabled ? 0.32 : (control.prominent || control.hovered ? 1.0 : 0.82)
             scale: control.down ? 0.9 : 1.0
 
+            Motion {
+                id: motion
+            }
+
             Behavior on scale {
                 NumberAnimation {
-                    duration: Theme.animationFast
-                    easing.type: Easing.OutCubic
+                    easing.type: motion.settle
+                    duration: motion.duration(Theme.animationFast)
                 }
             }
             Behavior on opacity {
                 NumberAnimation {
-                    duration: Theme.animationBase
-                    easing.type: Easing.OutCubic
+                    easing.type: motion.settle
+                    duration: motion.duration(Theme.animationBase)
                 }
             }
         }
@@ -88,13 +92,14 @@ ToolButton {
 
         Behavior on color {
             ColorAnimation {
-                duration: Theme.animationBase
-                easing.type: Easing.OutCubic
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationBase)
             }
         }
         Behavior on border.color {
             ColorAnimation {
-                duration: Theme.animationFast
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationFast)
             }
         }
     }

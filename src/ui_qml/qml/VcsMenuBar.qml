@@ -53,10 +53,14 @@ MenuBar {
                 return "transparent";
             }
 
+            Motion {
+                id: motion
+            }
+
             Behavior on color {
                 ColorAnimation {
                     duration: Theme.animationBase
-                    easing.type: Easing.OutCubic
+                    easing.type: motion.settle
                 }
             }
         }

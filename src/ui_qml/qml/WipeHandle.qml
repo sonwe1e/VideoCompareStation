@@ -103,9 +103,14 @@ Item {
         opacity: drag.active || hover.hovered ? 1.0 : 0.8
         anchors.centerIn: parent
 
+        Motion {
+            id: motion
+        }
+
         Behavior on color {
             ColorAnimation {
-                duration: Theme.animationFast
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationFast)
             }
         }
     }
@@ -127,12 +132,14 @@ Item {
 
         Behavior on color {
             ColorAnimation {
-                duration: Theme.animationFast
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationFast)
             }
         }
         Behavior on border.color {
             ColorAnimation {
-                duration: Theme.animationFast
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationFast)
             }
         }
 

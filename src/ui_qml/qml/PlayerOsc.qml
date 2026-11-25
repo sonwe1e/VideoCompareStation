@@ -287,9 +287,14 @@ Item {
         color: control.docked ? Theme.panel : Theme.oscGlass
         border.color: control.docked ? Theme.border : Theme.oscBorder
 
+        Motion {
+            id: motion
+        }
+
         Behavior on opacity {
             NumberAnimation {
-                duration: Theme.animationFast
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationFast)
             }
         }
 

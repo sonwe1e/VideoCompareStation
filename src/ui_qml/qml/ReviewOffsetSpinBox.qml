@@ -114,9 +114,14 @@ SpinBox {
         border.width: control.keyboardFocusRing ? 2 : 1
         border.color: control.keyboardFocusRing ? Theme.focus : "transparent"
 
+        Motion {
+            id: motion
+        }
+
         Behavior on color {
             ColorAnimation {
-                duration: Theme.animationFast
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationFast)
             }
         }
     }

@@ -6955,9 +6955,14 @@ ApplicationWindow {
             horizontalCenter: parent.horizontalCenter
         }
 
+        Motion {
+            id: motion
+        }
+
         Behavior on opacity {
             NumberAnimation {
-                duration: Theme.animationFast
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationFast)
             }
         }
 

@@ -199,8 +199,9 @@ var radiusPill = 999
 var animationFast = 120
 var animationBase = 180
 var animationSlow = 260
-var animationEasing = "easeOutCubic"
-var animationEasingSpring = "easeOutBack"
+// The easing curves live in Motion.qml as named ints the Easing enum can take; the two
+// string tokens that used to sit here (animationEasing / animationEasingSpring) were dead
+// because a Behavior needs an Easing.Type, not a string. Durations stay here, curves there.
 
 // Behavioural hide timeouts, not animation durations: how long the transport OSC and the
 // immersive HUD stay up after the last pointer activity before they fade. VP-04 moved these

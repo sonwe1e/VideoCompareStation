@@ -190,9 +190,14 @@ Rectangle {
     border.color: "transparent"
     opacity: singleMode && !sourceHover.hovered ? 0.68 : 1.0
 
+    Motion {
+        id: motion
+    }
+
     Behavior on opacity {
         NumberAnimation {
-            duration: Theme.animationBase
+            easing.type: motion.settle
+            duration: motion.duration(Theme.animationBase)
         }
     }
 

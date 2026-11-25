@@ -803,9 +803,14 @@ Rectangle {
             horizontalCenter: parent.horizontalCenter
         }
 
+        Motion {
+            id: motion
+        }
+
         Behavior on opacity {
             NumberAnimation {
-                duration: Theme.animationFast
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationFast)
             }
         }
 
@@ -986,7 +991,8 @@ Rectangle {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: Theme.animationBase
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationBase)
             }
         }
         width: Math.min(Math.max(0, parent.width - 24), analysisStatus.implicitWidth + 18)
@@ -1057,7 +1063,8 @@ Rectangle {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: Theme.animationBase
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationBase)
             }
         }
         height: 32
@@ -1162,7 +1169,8 @@ Rectangle {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: Theme.animationBase
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationBase)
             }
         }
         height: 32
@@ -1221,7 +1229,8 @@ Rectangle {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: Theme.animationBase
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationBase)
             }
         }
         radius: 5
@@ -1423,7 +1432,8 @@ Rectangle {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: Theme.animationBase
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationBase)
             }
         }
 
@@ -1453,7 +1463,8 @@ Rectangle {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: Theme.animationBase
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationBase)
             }
         }
         spacing: 6

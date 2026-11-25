@@ -1781,9 +1781,14 @@ Rectangle {
             border.width: chip.visualFocus ? 2 : 0
             border.color: Theme.focus
 
+            Motion {
+                id: motion
+            }
+
             Behavior on color {
                 ColorAnimation {
-                    duration: Theme.animationFast
+                    easing.type: motion.settle
+                    duration: motion.duration(Theme.animationFast)
                 }
             }
         }
@@ -5001,7 +5006,8 @@ Rectangle {
 
         Behavior on color {
             ColorAnimation {
-                duration: Theme.animationFast
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationFast)
             }
         }
 
@@ -5094,8 +5100,8 @@ Rectangle {
 
             Behavior on color {
                 ColorAnimation {
-                    duration: Theme.animationBase
-                    easing.type: Easing.OutCubic
+                    easing.type: motion.settle
+                    duration: motion.duration(Theme.animationBase)
                 }
             }
         }

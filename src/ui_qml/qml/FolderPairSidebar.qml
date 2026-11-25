@@ -250,9 +250,14 @@ Rectangle {
                         color: pairRow.hasBoth ? (pairRow.index === control.currentRow ? Theme.controlChecked : (rowHover.hovered ? Theme.fluentHover : "transparent")) : "transparent"
                         opacity: pairRow.hasBoth ? 1.0 : 0.55
 
+                        Motion {
+                            id: motion
+                        }
+
                         Behavior on color {
                             ColorAnimation {
-                                duration: Theme.animationFast
+                                easing.type: motion.settle
+                                duration: motion.duration(Theme.animationFast)
                             }
                         }
 

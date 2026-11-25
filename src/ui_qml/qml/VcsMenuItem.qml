@@ -130,9 +130,14 @@ MenuItem {
         radius: Theme.radiusSmall
         color: control.hovered || control.highlighted ? control.hoverColor : "transparent"
 
+        Motion {
+            id: motion
+        }
+
         Behavior on color {
             ColorAnimation {
-                duration: Theme.animationFast
+                easing.type: motion.settle
+                duration: motion.duration(Theme.animationFast)
             }
         }
     }

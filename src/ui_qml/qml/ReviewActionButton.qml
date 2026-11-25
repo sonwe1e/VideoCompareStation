@@ -46,10 +46,14 @@ Button {
         }
     }
 
+    Motion {
+        id: motion
+    }
+
     Behavior on scale {
         NumberAnimation {
             duration: Theme.animationFast
-            easing.type: Easing.OutCubic
+            easing.type: motion.settle
         }
     }
 
@@ -89,7 +93,7 @@ Button {
         Behavior on color {
             ColorAnimation {
                 duration: Theme.animationBase
-                easing.type: Easing.OutCubic
+                easing.type: motion.settle
             }
         }
     }
