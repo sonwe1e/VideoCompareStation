@@ -46,9 +46,10 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestJobs 2
 pwsh tools/build/build.ps1 -Preset dev -Test -TestGroup Sidebar -TestJobs 2
 ```
 
-The preset keeps `CTEST_PARALLEL_LEVEL=1` for CI's low CPU impact; `-TestJobs N` is the local
-opt-in (`RUN_SERIAL` UI tests still run one at a time). Targeted `-TestRegex` runs remain the
-default dev loop. `-TestGroup Core|Media|Images|Playback|Sidebar|Ui|Build|Shell` provides named
+A selector run (`-TestRegex` / `-TestGroup`) defaults to two CTest jobs on the already-bounded
+CPU set; `-TestJobs 0` restores the preset's serial value and an unfiltered `-Test` keeps it
+(CI stays at `CTEST_PARALLEL_LEVEL=1` for low CPU impact, and `RUN_SERIAL` UI tests still run
+one at a time). Targeted `-TestRegex` runs remain the default dev loop. `-TestGroup Core|Media|Images|Playback|Sidebar|Ui|Build|Shell` provides named
 development routes and runs one representative UI style/DPI per suite; add `-FullMatrix` for
 style, popup, layout or DPI changes. Groups are starting points, not automatic impact analysis:
 use `-TestRegex` for a narrower case or additional affected suites. Do not combine both selectors.

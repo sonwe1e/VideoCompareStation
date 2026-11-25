@@ -26,11 +26,14 @@ param(
     [ValidateSet('Core', 'Media', 'Images', 'Playback', 'Sidebar', 'Ui', 'Build', 'Shell')]
     [string]$TestGroup = '',
     [switch]$FullMatrix,
-    # 0 keeps the preset's CTEST_PARALLEL_LEVEL (CI stays at 1 for low CPU impact);
-    # CTest still runs real-window RUN_SERIAL suites alone; independent unit and
-    # component tests can overlap under this local override.
-    [ValidateRange(0, 64)]
-    [int]$TestJobs = 0,
+    # -1 (the default) is "auto": a SELECTOR run (-TestRegex or -TestGroup) gets
+    # min(2, bounded CPUs) jobs, because the affected-suite loop is where the wall time
+    # goes; an unfiltered -Test keeps the preset's CTEST_PARALLEL_LEVEL (CI stays at 1
+    # for low CPU impact). 0 forces the preset value, N forces N. CTest still runs
+    # real-window RUN_SERIAL suites alone; independent unit and component tests can
+    # overlap under this local override.
+    [ValidateRange(-1, 64)]
+    [int]$TestJobs = -1,
     [switch]$TestOnly,
     [string]$VcpkgRoot = '',
     [string]$VcvarsAll = '',
@@ -53,7 +56,7 @@ if (-not $configurePreset -or
 if ($TestGroup -and $TestRegex) {
     throw 'Use either -TestGroup or -TestRegex, not both.'
 }
-if (($TestGroup -or $FullMatrix -or $TestJobs -gt 0) -and -not ($Test -or $TestOnly)) {
+if (($TestGroup -or $FullMatrix -or $PSBoundParameters.ContainsKey('TestJobs')) -and -not ($Test -or $TestOnly)) {
     throw 'Test selection and parallelism options require -Test or -TestOnly.'
 }
 if ($FullMatrix -and -not $TestGroup) {
@@ -373,7 +376,18 @@ try {
             $testArgs += @('-E', '^ui[.].*([.]Windows([.]|$)|[.]scale-(1_25|1_5|2)$)')
             Write-Host "Development group: $TestGroup; UI matrix: representative (use -FullMatrix for all variants)."
         }
-        if ($TestJobs -gt 0) { $testArgs += @('-j', $TestJobs) }
+        # BP-01: auto parallelism. A selector run is the daily loop and used to pay
+        # the preset's serial price; two jobs on the already-bounded CPU set cut that wall
+        # time without touching CI (which never passes a selector through this wrapper's
+        # auto path) or the unfiltered full-suite run.
+        $effectiveTestJobs = $TestJobs
+        if ($effectiveTestJobs -lt 0) {
+            $effectiveTestJobs = if ($TestRegex -or $TestGroup) { [math]::Min(2, $resourceState.CpuCount) } else { 0 }
+        }
+        if ($effectiveTestJobs -gt 0) {
+            $testArgs += @('-j', $effectiveTestJobs)
+            Write-Host "test parallelism: -j $effectiveTestJobs (selector auto; -TestJobs 0 keeps the preset value)"
+        }
         # Keep timed UI/shutdown tests schedulable without releasing the CPU budget.
         # BelowNormal is useful for compilers but can consume an application's deadline
         # through scheduler starvation rather than expose a product defect.

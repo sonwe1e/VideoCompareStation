@@ -107,7 +107,11 @@ $spacingBaseline = [ordered]@{
     '5'  = 2
     '6'  = 23
     '7'  = 5
-    '10' = 12
+    # 2026-11-25 (IMG-03): the JPEG save-options dialog's main column uses 10, the same
+    # off-ladder value SampleExportDialog and ClipExportDialog already use for theirs;
+    # 10 is not a token value, so the house dialog spacing stays 10 and the ceiling
+    # moves 12 -> 13 with it. A future dialog should keep using 10, not invent a fourth.
+    '10' = 13
     '12' = 22
     '14' = 4
 }
