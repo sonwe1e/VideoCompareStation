@@ -25,6 +25,25 @@ Item {
     property real playbackRate: 1
     // E04 long-press walk rate, mirrored from the controller by Main.qml like `playbackRate`.
     property real jogRate: 1
+    // VP-03: whether a long-press walk is running and which way it walks. The rate alone
+    // (jogRate) is the setting; these two are the live state, and together they are what the
+    // jog HUD reads.
+    property bool jogActive: false
+    property int jogDirection: 0
+    // VP-03 jog HUD text: "◀◀ 2.0×" / "▶▶ 0.5×". One decimal always, so the pill keeps its
+    // width while the rate changes and the readout does not shuffle the row (UX-18).
+    readonly property string jogHudText: {
+        if (!control.jogActive || control.jogDirection === 0)
+            return "";
+        const arrow = control.jogDirection < 0 ? "\u25C0\u25C0 " : "\u25B6\u25B6 ";
+        return arrow + Number(control.jogRate).toFixed(1) + "\u00D7";
+    }
+    readonly property string jogHudAccessibleText: {
+        if (!control.jogActive || control.jogDirection === 0)
+            return "";
+        const direction = control.jogDirection < 0 ? qsTr("反向") : qsTr("正向");
+        return qsTr("%1 %2 倍").arg(direction).arg(Number(control.jogRate).toFixed(1));
+    }
     // C-07 playback status rail. Bound by Main.qml; defaults keep standalone QML tests working.
     property string playbackModeLabel: ""
     property string playbackModeDetail: ""
@@ -385,6 +404,27 @@ Item {
                 // Stepping re-writes these digits in place; tabular figures keep the row from
                 // shuffling sideways on every frame (UX-18).
                 font.features: Theme.fontFeaturesNumeric
+            }
+            // VP-03: the jog HUD. A held walk (E04) shows its direction and rate here, on the
+            // same row as the frame counter it is stepping, so "which way, how fast" is one
+            // glance away without opening anything. One decimal always, so switching 1.0x to
+            // 2.0x does not reshuffle the row. Hidden outside a walk: the rate selector in the
+            // transport stays the place to *set* the rate, this is only the live readout.
+            Text {
+                id: jogHud
+
+                objectName: "jogHud"
+                visible: control.jogHudText.length > 0
+                text: control.jogHudText
+                color: Theme.primaryText
+                font.family: Theme.fontFamilyMono
+                font.pixelSize: Theme.fontSecondary
+                font.weight: Font.DemiBold
+                // Tabular figures: the digits change on every rate step and the row must not
+                // shuffle sideways while a walk is running (UX-18).
+                font.features: Theme.fontFeaturesNumeric
+                Accessible.name: control.jogHudAccessibleText
+                anchors.verticalCenter: parent.verticalCenter
             }
             // The in/out range readout moved into the transport's range row
             // (`transportRangeLabel`): endpoints, their buttons and the frame count now sit in one

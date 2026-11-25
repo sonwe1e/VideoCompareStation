@@ -6497,6 +6497,10 @@ ApplicationWindow {
         playing: root.playing
         playbackRate: root.controller ? Number(root.controller.playbackRate) : 1
         jogRate: root.controller ? Number(root.controller.jogRate) : 1
+        // VP-03: the live walk state for the jog HUD. ReviewActions owns the projection (it
+        // already covers the 250 ms press window), so the transport does not re-derive it.
+        jogActive: reviewShortcuts.actions.jogActive
+        jogDirection: reviewShortcuts.actions.jogDirection
         // I8: the transport tooltips tell the truth about the ±1 s buttons - the player
         // preset makes them ±30 s, and the preset comes from the same preference the
         // bindings read.

@@ -606,6 +606,39 @@ Item {
             compare(actions.jogPressCalls.length, 1);
         }
 
+        // VP-03: the jog HUD is the live direction x rate readout during a held walk. It must
+        // name both halves, keep one decimal so the row does not reshuffle on a rate change,
+        // stay hidden outside a walk (the transport's rate selector remains the setter), and
+        // read its direction in words for a screen reader instead of relying on the arrows.
+        function test_jog_hud_names_direction_and_rate_during_a_walk() {
+            osc.revealActive = true;
+            const hud = findChild(osc, "jogHud");
+            verify(hud !== null);
+
+            osc.jogActive = false;
+            osc.jogDirection = 0;
+            compare(hud.visible, false);
+
+            osc.jogActive = true;
+            osc.jogDirection = 1;
+            osc.jogRate = 2;
+            compare(hud.text, "\u25B6\u25B6 2.0\u00D7");
+            verify(hud.visible);
+
+            osc.jogRate = 0.5;
+            compare(hud.text, "\u25B6\u25B6 0.5\u00D7");
+
+            osc.jogDirection = -1;
+            compare(hud.text, "\u25C0\u25C0 0.5\u00D7");
+
+            // Releasing the walk hides the readout again; direction alone is not a walk.
+            osc.jogActive = false;
+            compare(hud.visible, false);
+            osc.jogActive = true;
+            osc.jogDirection = 0;
+            compare(hud.visible, false);
+        }
+
         // A press that ends in canceled (released off-button or stolen by a grab) emits no
         // clicked, so nothing clears the mouse-pressed marker. The next keyboard activation must
         // still step once instead of silently swallowing the frame.
