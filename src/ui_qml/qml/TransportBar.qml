@@ -137,7 +137,7 @@ Item {
         controlRadius: control.compact ? 6 : 8
         // One tooltip delay for the whole transport: the chips below use the same 500 ms as
         // this default instead of a slower second feel.
-        toolTipDelay: 500
+        toolTipDelay: Theme.toolTipDelay
         // Centred on the taller play button so every icon in the row shares one centre line.
         anchors.verticalCenter: parent.verticalCenter
     }
@@ -247,7 +247,7 @@ Item {
 
         ToolTip.visible: chip.chipHelp.length > 0 && chipMouse.containsMouse
         ToolTip.text: chip.chipHelp
-        ToolTip.delay: 500
+        ToolTip.delay: Theme.toolTipDelay
     }
 
     // One segment of the playback continuity switch. Same toggle language as the compare mode
@@ -325,7 +325,7 @@ Item {
 
         ToolTip.visible: option.optionHelp.length > 0 && optionMouse.containsMouse
         ToolTip.text: option.optionHelp
-        ToolTip.delay: 500
+        ToolTip.delay: Theme.toolTipDelay
     }
 
     Column {

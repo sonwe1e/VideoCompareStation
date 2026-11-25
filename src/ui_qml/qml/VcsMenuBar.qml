@@ -9,7 +9,9 @@ MenuBar {
 
     property color menuBarColor: Theme.headerBackground
     property color textColor: Theme.primaryText
-    property color mutedTextColor: Theme.mutedText
+    // DS-09: same split as VcsMenuItem - disabled rows take disabledText, which is
+    // the darker of the two greys and reads as "off" rather than "secondary".
+    property color disabledTextColor: Theme.disabledText
     // Fill behind the top-level item whose menu is open (or held down). A neutral veil, not a
     // saturated accent: the open title is a position marker, not a selected action.
     property color accentColor: "#2bffffff"
@@ -27,7 +29,7 @@ MenuBar {
 
         contentItem: Text {
             text: topLevelItem.text
-            color: topLevelItem.enabled ? control.textColor : control.mutedTextColor
+            color: topLevelItem.enabled ? control.textColor : control.disabledTextColor
             // Body size, not the mono readout size: the menu is an entry point, and it used to
             // render one pixel smaller than the copy it opens.
             font.pixelSize: Theme.fontBody

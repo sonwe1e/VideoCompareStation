@@ -12,7 +12,9 @@ T.ComboBox {
     property color panelColor: Theme.raisedPanel
     property color disabledPanelColor: Theme.disabledPanel
     property color textColor: Theme.primaryText
-    property color disabledTextColor: Theme.mutedText
+    // DS-09: a disabled row is not explanatory text - VcsTheme.js assigns disabled
+    // rows disabledText and explanations mutedText, and VcsMenuItem already follows that.
+    property color disabledTextColor: Theme.disabledText
     property color borderColor: Theme.border
     property color focusColor: Theme.focus
     property color highlightColor: Theme.raisedPanelHover

@@ -921,6 +921,68 @@ Item {
             workspace.imageEdit = null;
         }
 
+        // IMG-05: the floating card's coordinates must come from the grid of the side that
+        // was sampled. A hover point is normalised against its own image, so an A-grid card
+        // next to a B sample names pixels that do not exist when the pair sizes differ.
+        function test_overlay_card_coordinates_use_the_sampled_sides_grid() {
+            verify(fixture.openPair(64, 64, [120, 130, 140, 255], 32, 32, [122, 128, 140, 255]));
+            imageReview.compareMode = 5;
+            const overlay = findChild(workspace, "wipeOverlay");
+            verify(overlay !== null);
+            tryCompare(overlay, "visible", true);
+            var area = null;
+            for (var i = 0; i < overlay.children.length; ++i) {
+                if (overlay.children[i].hoverEnabled === true) {
+                    area = overlay.children[i];
+                    break;
+                }
+            }
+            verify(area !== null);
+            const secondary = findChild(overlay, "wipeSecondaryImage");
+            verify(secondary !== null);
+            tryVerify(() => secondary.status === Image.Ready);
+            // The left of the default split samples the secondary (32x32).
+            const at = secondary.mapToItem(area, secondary.width * 0.25, secondary.height * 0.5);
+            mouseMove(area, at.x, at.y);
+            tryVerify(() => workspace.hoverPoint !== null, 5000);
+            compare(workspace.hoverPoint.sourceSlot, 3, "the left half samples B");
+
+            const card = findChild(workspace, "imageCrosshairCoordinateText-wipe");
+            verify(card !== null);
+            tryVerify(() => card.text.length > 0);
+            const parsed = card.text.match(/^\((\d+), (\d+)\)/);
+            verify(parsed !== null, "coordinate format: " + card.text);
+            verify(Number(parsed[1]) < 32 && Number(parsed[2]) < 32,
+                   "B's own 32x32 grid, not A's 64x64: " + card.text);
+
+            verify(fixture.openStandardPair());
+            imageReview.compareMode = 0;
+        }
+
+        // IMG-06: the transient compact details panel never swallows the canvas - it is
+        // capped at half the stage and scrolls inside - and it dismisses on Esc.
+        function test_compact_details_panel_caps_height_and_esc_dismisses_it() {
+            workspace.compactChrome = true;
+            workspace.compactDetailsOpen = true;
+            const panel = findChild(workspace, "imageCompactDetailsPanel");
+            verify(panel !== null);
+            tryCompare(panel, "visible", true);
+            // The canvas area fills the stage, so its height is the ceiling the panel's
+            // half-stage cap is computed from (ids are component-scoped and unreadable here).
+            const canvas = findChild(workspace, "imageCanvasMouseArea-2");
+            verify(canvas !== null);
+            verify(panel.height <= canvas.height * 0.5 + 0.01,
+                   "the panel may not cover more than half the stage: " + panel.height);
+            verify(panel.clip, "overflow is cut, not painted over the image");
+
+            workspace.forceActiveFocus();
+            keyClick(Qt.Key_Escape);
+            compare(workspace.compactDetailsOpen, false, "Esc dismisses the panel");
+
+            workspace.compactChrome = false;
+            workspace.compactDetailsOpen = false;
+        }
+
         // ---- FLOW3 single-directory stepping ------------------------------------------
 
         function test_arrows_step_the_single_directory_only_while_a_cursor_is_active() {

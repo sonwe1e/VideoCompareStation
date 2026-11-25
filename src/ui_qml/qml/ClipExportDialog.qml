@@ -408,7 +408,7 @@ Item {
                                     text: qsTr("• 无损流拷贝保持原始编码、分辨率与帧率。\n• 起点会对齐到前一个关键帧，片段可能比入点稍早开始；B 帧素材的结尾可能多出几帧参考帧。要精确成帧需要重新编码，尚未提供。")
                                     color: Theme.mutedText
                                     font.pixelSize: Theme.fontCaption
-                                    lineHeight: 1.35
+                                    lineHeight: Theme.lineHeightBody
                                     wrapMode: Text.WordWrap
                                 }
                             }

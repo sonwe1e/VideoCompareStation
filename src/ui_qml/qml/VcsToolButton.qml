@@ -13,7 +13,7 @@ ToolButton {
     property int labelPixelSize: Theme.fontGroupTitle
     property real controlRadius: Theme.radiusMedium
     property bool prominent: false
-    property int toolTipDelay: 500
+    property int toolTipDelay: Theme.toolTipDelay
 
     implicitWidth: 34
     implicitHeight: 34

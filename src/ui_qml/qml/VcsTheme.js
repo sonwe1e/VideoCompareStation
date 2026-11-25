@@ -267,6 +267,10 @@ var fontFeaturesNumeric = { "tnum": 1 }
 var lineHeightBody = 1.35
 var lineHeightCompact = 1.25
 
+// Tooltip hover delay (ms). One home for the value that six sites carried as a literal
+// (DS-10); the hover itself still decides whether a tooltip is offered at all.
+var toolTipDelay = 500
+
 // Spacing ladder, from the inside of a control outwards:
 //   none    (0)  deliberately flush elements - segmented rows whose neighbours touch
 //   micro   (4)  gap between the icons or key labels of one group

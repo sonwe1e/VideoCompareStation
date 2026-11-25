@@ -468,6 +468,20 @@ Rectangle {
         return null;
     }
 
+    // IMG-05: the floating card's coordinates must come from the grid of the side that
+    // was sampled. A hover point is normalised against ITS OWN image, so multiplying it by
+    // the other side's dimensions names a pixel that does not exist whenever the pair sizes
+    // differ - the overlay card used to print A's grid next to a B sample. The viewport cards
+    // already read their own sourceSize; this is the same rule as one helper.
+    function crosshairCardCoordinates(slot) {
+        if (!control.hoverPoint || !control.imageReview)
+            return "";
+        const useSecondary = slot === 3 && control.imageReview.secondaryWidth > 0;
+        const gridWidth = useSecondary ? control.imageReview.secondaryWidth : control.imageReview.primaryWidth;
+        const gridHeight = useSecondary ? control.imageReview.secondaryHeight : control.imageReview.primaryHeight;
+        return "(%1, %2)".arg(Math.floor(control.hoverPoint.normX * gridWidth)).arg(Math.floor(control.hoverPoint.normY * gridHeight));
+    }
+
     // Identity label for the detailed floating card. Original samples name their side;
     // a sample that passed a derived channel view is labelled as an observation and never
     // presented as original RGBA (the source/channelView semantics from the controller).
@@ -2127,7 +2141,8 @@ Rectangle {
                     text: {
                         if (!control.hoverPoint)
                             return "";
-                        const coords = "(%1, %2)".arg(Math.floor(control.hoverPoint.normX * (control.imageReview ? control.imageReview.primaryWidth : 0))).arg(Math.floor(control.hoverPoint.normY * (control.imageReview ? control.imageReview.primaryHeight : 0)));
+                        // IMG-05: the sampled side's own grid (see crosshairCardCoordinates).
+                        const coords = control.crosshairCardCoordinates(control.hoverPoint.sourceSlot);
                         if (!control.crosshairVerbose || !overlayCross.cardSample)
                             return coords;
                         const s = overlayCross.cardSample;
@@ -5244,6 +5259,11 @@ Rectangle {
         } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && control.editModeActive && control.cropSelection !== null && (control.editTool === "crop" || control.editTool === "mosaic" || control.editTool === "smart_select")) {
             control.applyCropSelection();
             event.accepted = true;
+        } else if (event.key === Qt.Key_Escape && control.compactDetailsOpen) {
+            // IMG-06: the transient details panel dismisses on Esc like every other
+            // overlay; a second Esc then clears a crop selection if one is active.
+            control.compactDetailsOpen = false;
+            event.accepted = true;
         } else if (event.key === Qt.Key_Escape && control.editModeActive && control.cropSelection !== null) {
             control.cropSelection = null;
             event.accepted = true;
@@ -7655,7 +7675,7 @@ Rectangle {
             // imageCompactDetailsPanel) while expanded, and hide when folded. The bar's own
             // height binding never reads this block in the compact tier - the S3 gate caught
             // the expanded geometry riding the bar's polish pass (62 vs 40).
-            parent: control.compactChrome && control.compactDetailsOpen ? compactDetailsOverlayHost : statusBar
+            parent: control.compactChrome && control.compactDetailsOpen ? compactDetailsOverlayHost.contentItem : statusBar
             visible: !control.compactChrome || control.compactDetailsOpen
             spacing: 12
             anchors {
@@ -8579,6 +8599,20 @@ Rectangle {
     // canvas's bottom edge: the image keeps its size and the panel grows upward as the
     // sample fills in. statusDetails re-parents in on expand and back to the bar on collapse
     // or at the wide window; the panel positions itself one-way from the bar's geometry.
+    // IMG-06: a press anywhere on the canvas dismisses the transient panel. The area is
+    // gesture-transparent (accepted = false) so the pan or scrub the user started still
+    // reaches the canvas underneath.
+    MouseArea {
+        id: compactDetailsDismissArea
+
+        anchors.fill: stage
+        visible: control.compactChrome && control.compactDetailsOpen
+        onPressed: mouse => {
+            control.compactDetailsOpen = false;
+            mouse.accepted = false;
+        }
+    }
+
     Rectangle {
         objectName: "imageCompactDetailsPanel"
         visible: control.compactChrome && control.compactDetailsOpen
@@ -8589,16 +8623,30 @@ Rectangle {
         anchors.leftMargin: 12
         anchors.rightMargin: 12
         y: statusBar.y - height - 6
-        height: statusDetails.implicitHeight + 24
+        // IMG-06: the panel may never swallow the canvas: half the stage is the ceiling,
+        // and the tables scroll inside instead of growing over the image.
+        height: Math.min(statusDetails.implicitHeight + 24, stage.height * 0.5)
+        clip: true
         radius: Theme.radiusSmall
         color: Theme.menu
         border.color: Theme.menuBorder
 
-        Item {
+        MouseArea {
+            anchors.fill: parent
+            // The frame swallows presses so a click inside the panel never reaches the
+            // dismiss area below it; the flickable child above keeps its own scrolling.
+            onPressed: mouse => mouse.accepted = true
+        }
+
+        Flickable {
             id: compactDetailsOverlayHost
 
             anchors.fill: parent
             anchors.margins: 12
+            clip: true
+            contentWidth: width
+            contentHeight: statusDetails.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
         }
     }
 

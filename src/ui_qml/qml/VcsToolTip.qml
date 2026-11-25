@@ -8,7 +8,7 @@ ToolTip {
     id: control
 
     objectName: "vcsToolTip"
-    delay: 500
+    delay: Theme.toolTipDelay
     timeout: 6000
     padding: 10
     margins: 8
