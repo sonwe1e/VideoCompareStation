@@ -8695,6 +8695,17 @@ Rectangle {
         }
     }
 
+    // IMG-07: a zoom the range clamp absorbed. The wheel keeps arriving, so the view
+    // stopping with no explanation reads as a freeze; name the end that was reached in
+    // the same notice line the marquee rejections use.
+    Connections {
+        target: control.imageReview
+
+        function onZoomLimitReached(atMaximum) {
+            control.showMarqueeNotice(atMaximum ? qsTr("已是最大缩放 6400%") : qsTr("已是最小缩放 10%"));
+        }
+    }
+
     Connections {
         target: control.imageEdit
 

@@ -39,10 +39,20 @@ std::atomic<quint64> g_loaderRevision{1U};
 }
 
 [[nodiscard]] qreal clampZoom(const qreal value) noexcept {
-    if (!std::isfinite(value)) {
+    // A non-finite request is a saturated one, not "no request": +inf is a zoom-out
+    // demand past the ceiling and -inf one past the floor, so they clamp to the
+    // respective end instead of collapsing to 1.0 (which made an enormous wheel step
+    // indistinguishable from no change at all, and swallowed the limit notice).
+    if (std::isnan(value)) {
         return 1.0;
     }
-    return std::clamp(value, kMinZoom, kMaxZoom);
+    if (value > kMaxZoom) {
+        return kMaxZoom;
+    }
+    if (value < kMinZoom) {
+        return kMinZoom;
+    }
+    return value;
 }
 
 [[nodiscard]] int channel8(const int value) noexcept {
@@ -1339,8 +1349,17 @@ void ImageReviewController::zoomBy(const qreal factor,
     if (!std::isfinite(factor) || factor <= 0.0) {
         return;
     }
-    const qreal next = clampZoom(zoom_ * factor);
+    const qreal requested = zoom_ * factor;
+    const qreal next = clampZoom(requested);
+    // The clamp absorbed the request when the answer differs from what was asked for.
+    // That is the moment to say so: the wheel keeps arriving after a limit is reached,
+    // and silence reads as a frozen view. (Comparing against the *request* rather than
+    // the previous zoom is what makes the first saturated step speak up too - a jump
+    // from 1.0 straight to the 64x ceiling is a limit event, not an ordinary step.)
+    const bool clamped = !qFuzzyCompare(next, requested);
     if (qFuzzyCompare(next, zoom_)) {
+        if (clamped)
+            emit zoomLimitReached(next >= kMaxZoom);
         return;
     }
     // Keep the anchor point under the cursor stable while scaling.
@@ -1349,6 +1368,8 @@ void ImageReviewController::zoomBy(const qreal factor,
     zoom_ = next;
     panX_ = std::clamp(panX_, 0.0, 1.0);
     panY_ = std::clamp(panY_, 0.0, 1.0);
+    if (clamped)
+        emit zoomLimitReached(next >= kMaxZoom);
     emit viewChanged();
 }
 

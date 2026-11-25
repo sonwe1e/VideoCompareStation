@@ -7,6 +7,8 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QImage>
+#include <QList>
+#include <QObject>
 #include <QSemaphore>
 #include <QTemporaryDir>
 #include <QThread>
@@ -84,6 +86,39 @@ TEST(ImageReviewControllerTests, LoadsPrimaryAndSamplesChannels) {
     EXPECT_EQ(pixel.value(QStringLiteral("b")).toInt(), 60);
     EXPECT_EQ(pixel.value(QStringLiteral("x")).toInt(), 1);
     EXPECT_EQ(pixel.value(QStringLiteral("y")).toInt(), 2);
+}
+// IMG-07: a wheel gesture the zoom range clamp absorbs must say so. Without this the
+// view simply stops moving while the wheel keeps arriving, which reads as a freeze.
+// QtTest/QSignalSpy is not linked to this suite, so the emissions are captured with a
+// plain connection (the pattern ViewportPixelScaleTests documents for roiRejected).
+TEST(ImageReviewControllerTests, ZoomLimitReportsWhichEndWasReached) {
+    ImageReviewController controller;
+    ASSERT_TRUE(
+        controller.openPrimaryImage(solidImage(QColor(20, 40, 60)), QStringLiteral("left")));
+
+    QList<bool> limitFlags;
+    QObject::connect(&controller,
+                     &ImageReviewController::zoomLimitReached,
+                     &controller,
+                     [&limitFlags](bool atMaximum) { limitFlags.append(atMaximum); });
+    controller.setZoom(1.0);
+    ASSERT_DOUBLE_EQ(controller.zoom(), 1.0);
+    controller.zoomBy(1'000'000.0, 0.5, 0.5);
+    ASSERT_EQ(limitFlags.size(), 1) << "no maximum notice";
+    EXPECT_TRUE(limitFlags.first());
+    EXPECT_DOUBLE_EQ(controller.zoom(), 64.0);
+
+    controller.zoomBy(0.0000001, 0.5, 0.5);
+    ASSERT_EQ(limitFlags.size(), 2) << "no minimum notice";
+    EXPECT_FALSE(limitFlags.last());
+    EXPECT_DOUBLE_EQ(controller.zoom(), 0.1);
+
+    // An in-range step is not a limit event: the signal only fires when the clamp ate
+    // the request, or every ordinary wheel step would also page the notice.
+    controller.setZoom(1.0);
+    controller.zoomBy(1.15, 0.5, 0.5);
+    EXPECT_EQ(limitFlags.size(), 2) << "in-range step paged a notice";
+    EXPECT_GT(controller.zoom(), 1.0);
 }
 
 // The same-coordinate pair readout (A/B and Δ = B−A) is built on samplePixelOriginal: it

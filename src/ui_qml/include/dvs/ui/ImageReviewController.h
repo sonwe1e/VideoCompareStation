@@ -518,6 +518,11 @@ public:
 signals:
     void stateChanged();
     void viewChanged();
+    // IMG-07: a zoom request that the limit clamp absorbed. The wheel gesture keeps
+    // scrolling, so without this the view simply stops moving with no explanation; the
+    // workspace turns it into the same notice the marquee rejections use. The argument
+    // names which end was reached (true = maximum, false = minimum).
+    void zoomLimitReached(bool atMaximum);
     void cursorPixelChanged();
     void frozenProbeSampleChanged();
     void colorDisplayChanged();
