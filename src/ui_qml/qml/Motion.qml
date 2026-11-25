@@ -19,13 +19,16 @@ import QtQml
 QtObject {
     id: root
 
-    // DS-07: when the platform or a future preference asks for reduced motion, every
-    // duration routed through duration() collapses to 0 and the curve stops mattering.
-    // The switch is the mechanism; wiring it to the Windows animation setting (or a
-    // reduce-motion preference) is the remaining half of DS-07 and is tracked in the
-    // backlog - nothing animates until that source exists, and one property is all it
-    // takes to connect it.
-    property bool reduced: false
+    // DS-07: the platform's animation setting (SPI_GETCLIENTAREAANIMATION, the "Show
+    // animations in windows" checkbox), published by DesktopApplication as a plain bool.
+    // The typeof guard is the repo's convention for a context property isolated harnesses
+    // do not set: absent means "the platform said nothing", which is animations-on.
+    readonly property bool systemAnimations: (typeof systemMotionEnabled !== "undefined") ? Boolean(systemMotionEnabled) : true
+
+    // When the platform or a harness asks for reduced motion, every duration routed
+    // through duration() collapses to 0 and the curve stops mattering. A harness that
+    // assigns this property directly still wins: the assignment replaces the binding.
+    property bool reduced: !systemAnimations
 
     readonly property int settle: Easing.OutCubic
     readonly property int emphasis: Easing.InOutCubic

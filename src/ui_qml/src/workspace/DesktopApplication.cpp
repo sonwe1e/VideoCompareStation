@@ -1,6 +1,7 @@
 #include "dvs/ui/DesktopApplication.h"
 
 #include "dvs/application/MediaPaths.h"
+#include "dvs/platform/SystemMotionPreferences.h"
 #include "dvs/ui/ClipExportController.h"
 #include "dvs/ui/ColorClipboardController.h"
 #include "dvs/ui/ComparisonExportController.h"
@@ -505,6 +506,13 @@ public:
         // UI observation bridge: forwards QML scene-graph operations (timeline thumbnail grabs)
         // into the bounded trace buffer so playback evidence can correlate them with pipeline
         // timing. With tracing disabled every call is one atomic load and a branch.
+        // DS-07: the reduced-motion signal. Published as a plain bool because the value is
+        // read once at engine setup - a user who flips the Windows animation setting while the
+        // app runs gets it on the next start, which is the same contract every other
+        // SystemParametersInfo consumer in the shell has.
+        engine->rootContext()->setContextProperty(
+            QStringLiteral("systemMotionEnabled"),
+            QVariant::fromValue(dvs::platform::systemAnimationsEnabled()));
         diagnosticsProbe_ = std::make_unique<DiagnosticsProbe>();
         engine->rootContext()->setContextProperty(QStringLiteral("dvsDiagnostics"),
                                                   diagnosticsProbe_.get());

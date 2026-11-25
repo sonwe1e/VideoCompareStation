@@ -9,6 +9,7 @@ add_executable(
     PresentationAckMailboxTests.cpp
     PresentationStatisticsProbeTests.cpp
     ProcessTelemetryTests.cpp
+ SystemMotionPreferencesTests.cpp
     SourceIdentityServiceTests.cpp
     SteadyDeadlineSchedulerTests.cpp
     TraceSinkTests.cpp

@@ -7,6 +7,7 @@ add_library(
         src/support/ProcessTelemetry.cpp
         src/support/SourceIdentityService.cpp
         src/support/SteadyDeadlineScheduler.cpp
+        src/support/SystemMotionPreferences.cpp
         src/support/TraceSink.cpp
         src/support/WindowsApi.h
         src/support/WindowsPaths.cpp

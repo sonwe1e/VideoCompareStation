@@ -19,6 +19,14 @@ Item {
         name: "Motion"
         when: windowShown
 
+        function test_defaults_to_full_motion_when_the_platform_is_silent() {
+            // The context property is absent in an isolated harness, which the typeof
+            // guard maps to "animations on" - the designed default, never reduced.
+            compare(motion.systemAnimations, true);
+            compare(motion.reduced, false);
+            compare(motion.duration(120), 120);
+        }
+
         function test_curves_are_named_intents() {
             compare(motion.settle, Easing.OutCubic);
             compare(motion.emphasis, Easing.InOutCubic);
