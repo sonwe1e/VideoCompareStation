@@ -46,7 +46,12 @@ var mutedText = "#b0b0b0"
 // dark systemGray (#8e8e93: ~3.7:1 on `menu`, ~5.1:1 on `window`) so the state still reads
 // as unavailable while the label remains legible. Explanations live in `mutedText`, never
 // here; tst_vcs_theme pins both the floor and the separation from `mutedText`.
-var disabledText = "#8e8e93"
+// DS-09 converged the toolbar combo onto this token and its disabled surface
+// (`disabledPanel`, the darkest surface the colour is published on) measured 4.39:1 - just
+// under the 4.5 gate. Lifted one step to #94949a (menu 4.19, window 5.40, disabledPanel
+// 4.75) so every published surface clears the floor; the separation from `mutedText`
+// stays 1.6, so "disabled" still reads as dimmer than "explanatory".
+var disabledText = "#94949a"
 var inverseText = "#ffffff"
 
 // accent is for borders, indicators and focus; filled buttons use accentFill so white labels

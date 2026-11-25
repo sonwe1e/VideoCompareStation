@@ -146,6 +146,12 @@ Item {
                 "disabledText on menu: " + contrast(Theme.disabledText, Theme.menu).toFixed(2));
             verify(contrast(Theme.disabledText, Theme.window) >= 4.5,
                 "disabledText on window: " + contrast(Theme.disabledText, Theme.window).toFixed(2));
+            // The darkest surface disabledText is published on is the disabled panel of the
+            // toolbar combo; the DS-09 convergence measured 4.39:1 there, so the floor is
+            // pinned on that surface too instead of only on menu/window.
+            verify(contrast(Theme.disabledText, Theme.disabledPanel) >= 4.5,
+                "disabledText on disabledPanel: "
+                + contrast(Theme.disabledText, Theme.disabledPanel).toFixed(2));
             verify(contrast(Theme.mutedText, Theme.menu)
                     > contrast(Theme.disabledText, Theme.menu) + 1.0,
                 "mutedText must stay clearly brighter than disabledText on the same surface");
