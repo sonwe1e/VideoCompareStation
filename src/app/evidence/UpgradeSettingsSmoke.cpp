@@ -1,12 +1,12 @@
 #include "evidence/UpgradeSettingsSmoke.h"
 
-#include "ReviewRuntime.h"
-
 #include "dvs/ui/ComparisonSurface.h"
 #include "dvs/ui/DesktopApplication.h"
 #include "dvs/ui/GraphicsBackend.h"
 #include "dvs/ui/ReviewController.h"
 #include "dvs/ui/ReviewPreferencesController.h"
+
+#include "ReviewRuntime.h"
 
 #include <QList>
 #include <QTimer>

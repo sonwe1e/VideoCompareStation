@@ -10,9 +10,7 @@
 
 namespace dvs::app::evidence {
 
-[[nodiscard]] int runUpgradeSettingsSmoke(int& argc,
-                                          char** argv,
-                                          const SmokeSources& sources);
+[[nodiscard]] int runUpgradeSettingsSmoke(int& argc, char** argv, const SmokeSources& sources);
 
 } // namespace dvs::app::evidence
 

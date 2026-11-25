@@ -5,7 +5,6 @@
 #include <QString>
 
 #include <Windows.h>
-
 #include <algorithm>
 #include <limits>
 

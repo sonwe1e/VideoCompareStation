@@ -5,14 +5,14 @@
 #ifndef DVS_APP_EVIDENCE_COMMON_H
 #define DVS_APP_EVIDENCE_COMMON_H
 
+#include "dvs/ui/ReviewController.h"
+
+#include <QUrl>
+
 #include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string_view>
-
-#include <QUrl>
-
-#include "dvs/ui/ReviewController.h"
 
 namespace dvs::app::evidence {
 
