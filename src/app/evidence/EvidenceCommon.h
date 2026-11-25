@@ -7,12 +7,17 @@
 
 #include "dvs/ui/ReviewController.h"
 
+#include <QImage>
 #include <QUrl>
 
 #include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string_view>
+
+namespace dvs::app {
+class ReviewRuntime;
+}
 
 namespace dvs::app::evidence {
 
@@ -33,6 +38,14 @@ void writeStandardError(std::string_view message) noexcept;
 [[nodiscard]] bool hasReviewError(const dvs::ui::ReviewController& controller);
 
 [[nodiscard]] QUrl localFileUrl(const std::filesystem::path& path);
+
+// Fraction of sampled pixels whose RGB sum reaches the bright floor, written out through
+// sampledPixels so a capture can report how many pixels the ratio actually covers.
+[[nodiscard]] double brightPixelRatio(const QImage& source, std::uint64_t& sampledPixels);
+
+// Installs the playback trace sink when the environment names one. Shared by every harness
+// that runs a ReviewRuntime.
+void installPlaybackTrace(dvs::app::ReviewRuntime& runtime);
 
 } // namespace dvs::app::evidence
 

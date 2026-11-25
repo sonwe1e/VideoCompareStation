@@ -10,6 +10,8 @@ add_executable(
     evidence/PopupPixelProbe.h
     evidence/UpgradeSettingsSmoke.cpp
     evidence/UpgradeSettingsSmoke.h
+    evidence/VideoEvidence.cpp
+    evidence/VideoEvidence.h
     FileAssociationService.cpp
     FileAssociationService.h
     PlaybackTraceEnvironment.cpp
