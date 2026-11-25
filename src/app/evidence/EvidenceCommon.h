@@ -1,0 +1,39 @@
+// Shared helpers for the evidence and smoke harnesses. These used to live in the
+// anonymous namespace of Main.cpp; they moved here with the first extracted harness
+// (runUpgradeSettingsSmoke) so the remaining ones can follow one file at a time. The
+// header is internal to the app target - nothing outside src/app includes it.
+#ifndef DVS_APP_EVIDENCE_COMMON_H
+#define DVS_APP_EVIDENCE_COMMON_H
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string_view>
+
+#include <QUrl>
+
+#include "dvs/ui/ReviewController.h"
+
+namespace dvs::app::evidence {
+
+// The source set every smoke harness is driven with: the primary material plus the
+// optional second and third ones, exactly as the CLI arguments name them.
+struct SmokeSources final {
+    std::filesystem::path first;
+    std::optional<std::filesystem::path> second;
+    std::optional<std::filesystem::path> third;
+};
+
+// Writes to the process's standard error without pulling in iostream: the harnesses
+// report their outcome on stderr so the scripts that drive them can read a stable line.
+void writeStandardError(std::string_view message) noexcept;
+
+// Whether any of the controller's error keys is set. The harnesses use it to tell a
+// rejected open apart from a slow one.
+[[nodiscard]] bool hasReviewError(const dvs::ui::ReviewController& controller);
+
+[[nodiscard]] QUrl localFileUrl(const std::filesystem::path& path);
+
+} // namespace dvs::app::evidence
+
+#endif

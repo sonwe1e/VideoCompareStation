@@ -4,6 +4,10 @@ add_executable(
     CompareStation
     WIN32
     Main.cpp
+    evidence/EvidenceCommon.cpp
+    evidence/EvidenceCommon.h
+    evidence/UpgradeSettingsSmoke.cpp
+    evidence/UpgradeSettingsSmoke.h
     FileAssociationService.cpp
     FileAssociationService.h
     PlaybackTraceEnvironment.cpp
@@ -22,6 +26,11 @@ add_executable(
     StartupFailureReporter.h
     "${CMAKE_CURRENT_BINARY_DIR}/CompareStation.rc"
 )
+# The app target's own headers are included flat ("ReviewRuntime.h") and by path from
+# the evidence subdirectory ("evidence/EvidenceCommon.h"), so the source directory
+# itself is an include directory for this target.
+target_include_directories(CompareStation PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
 add_executable(CompareStationCli CliMain.cpp)
 
 set(

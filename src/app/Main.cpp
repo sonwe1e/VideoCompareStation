@@ -22,6 +22,8 @@
 #include "dvs/ui/SourceListModel.h"
 #include "dvs/ui/StartupMilestone.h"
 
+#include "evidence/EvidenceCommon.h"
+#include "evidence/UpgradeSettingsSmoke.h"
 #include "EvidenceIdentityJson.h"
 #include "FileAssociationService.h"
 #include "PlaybackTraceEnvironment.h"
@@ -68,6 +70,13 @@
 
 namespace {
 
+// The evidence harnesses' shared helpers live in evidence/EvidenceCommon.h now that the
+// first harness has been extracted; the remaining ones keep their existing text.
+using dvs::app::evidence::SmokeSources;
+using dvs::app::evidence::writeStandardError;
+using dvs::app::evidence::hasReviewError;
+using dvs::app::evidence::localFileUrl;
+
 enum class SmokeStage : std::uint8_t {
     WaitingForGraphics,
     WaitingForFirstFrame,
@@ -88,12 +97,6 @@ enum class SmokeStage : std::uint8_t {
     WaitingForTimelineMiddle,
     WaitingForTimelineLast,
     WaitingForLocalizedError,
-};
-
-struct SmokeSources final {
-    std::filesystem::path first;
-    std::optional<std::filesystem::path> second;
-    std::optional<std::filesystem::path> third;
 };
 
 enum class PerformanceComparisonMode : std::uint8_t {
@@ -189,25 +192,6 @@ struct TailSummary final {
     qint64 p99 = -1;
     qint64 maximum = -1;
 };
-
-void writeStandardError(std::string_view message) noexcept {
-    const HANDLE standardError = GetStdHandle(STD_ERROR_HANDLE);
-    if (standardError == nullptr || standardError == INVALID_HANDLE_VALUE) {
-        return;
-    }
-    while (!message.empty()) {
-        const std::size_t chunkSize =
-            std::min<std::size_t>(message.size(), (std::numeric_limits<DWORD>::max)());
-        DWORD written = 0U;
-        if (WriteFile(
-                standardError, message.data(), static_cast<DWORD>(chunkSize), &written, nullptr) ==
-                FALSE ||
-            written == 0U) {
-            return;
-        }
-        message.remove_prefix(written);
-    }
-}
 
 [[nodiscard]] std::optional<std::chrono::seconds> parseDuration(const std::string_view text) {
     std::int64_t seconds = 0;
@@ -375,15 +359,6 @@ void installPlaybackTrace(dvs::app::ReviewRuntime& runtime) {
     return sampledPixels == 0U
                ? 0.0
                : static_cast<double>(brightPixels) / static_cast<double>(sampledPixels);
-}
-
-[[nodiscard]] bool hasReviewError(const dvs::ui::ReviewController& controller) {
-    return !controller.sourceAErrorKey().isEmpty() || !controller.sourceBErrorKey().isEmpty() ||
-           !controller.sourceCErrorKey().isEmpty() || !controller.pairErrorKey().isEmpty();
-}
-
-[[nodiscard]] QUrl localFileUrl(const std::filesystem::path& path) {
-    return QUrl::fromLocalFile(QString::fromStdWString(path.wstring()));
 }
 
 // What goes into the startup log when a request could not be opened. It names the sources, because
@@ -935,144 +910,6 @@ runDesktop(int& argc,
     if (!runtime->shutdownAfterSceneGraphRelease()) {
         std::cerr << "DVS_RUNTIME_SHUTDOWN_TIMEOUT\n" << std::flush;
         static_cast<void>(dvs::app::reportFatalStartup("DVS_RUNTIME_SHUTDOWN_TIMEOUT", smokeMode));
-        std::_Exit(EXIT_FAILURE);
-    }
-    return result;
-}
-
-[[nodiscard]] int runUpgradeSettingsSmoke(int& argc, char** argv, const SmokeSources& sources) {
-    if (!sources.second.has_value()) {
-        writeStandardError("DVS_UPGRADE_SETTINGS_SMOKE_REQUIRES_TWO_SOURCES\n");
-        return EXIT_FAILURE;
-    }
-    dvs::ui::configureGraphicsBackend();
-    dvs::ui::DesktopApplication desktop{
-        argc,
-        argv,
-        dvs::ui::DesktopApplicationOptions{
-            .smokeMode = true,
-            .preferSoftwareDevice = true,
-        },
-    };
-    std::unique_ptr<dvs::app::ReviewRuntime> runtime = dvs::app::ReviewRuntime::create();
-    if (!runtime || runtime->controller() == nullptr || runtime->preferences() == nullptr ||
-        !desktop.load(*runtime->controller(),
-                      *runtime->preferences(),
-                      [&runtime](dvs::ui::ComparisonSurface& surface) {
-                          return runtime->attachSurface(surface);
-                      })) {
-        writeStandardError("DVS_UPGRADE_SETTINGS_UI_LOAD_FAILED\n");
-        if (runtime) {
-            runtime->prepareForSceneGraphRelease();
-            desktop.releaseSceneGraph();
-            if (!runtime->shutdownAfterSceneGraphRelease()) {
-                writeStandardError("DVS_RUNTIME_SHUTDOWN_TIMEOUT\n");
-                std::_Exit(EXIT_FAILURE);
-            }
-        }
-        return EXIT_FAILURE;
-    }
-
-    enum class Stage : std::uint8_t {
-        WaitingForPreferences,
-        WaitingForGraphics,
-        WaitingForFirstFrame,
-        WaitingForEffectiveState,
-    };
-    Stage stage = Stage::WaitingForPreferences;
-    bool passed = false;
-    bool failed = false;
-    std::string failureReason;
-    const auto fail = [&](std::string reason) {
-        if (!failed) {
-            failed = true;
-            failureReason = std::move(reason);
-            desktop.exit(EXIT_FAILURE);
-        }
-    };
-
-    QTimer poll;
-    poll.setInterval(5);
-    QObject::connect(&poll, &QTimer::timeout, runtime->controller(), [&] {
-        dvs::ui::ReviewController& controller = *runtime->controller();
-        const dvs::ui::ReviewPreferencesController& preferences = *runtime->preferences();
-        switch (stage) {
-        case Stage::WaitingForPreferences:
-            if (preferences.viewMode() != dvs::ui::ReviewPreferencesController::ViewMode::Wipe ||
-                preferences.differenceEdge() !=
-                    dvs::ui::ReviewPreferencesController::DifferenceEdge::Edge0And2) {
-                return;
-            }
-            stage = Stage::WaitingForGraphics;
-            return;
-        case Stage::WaitingForGraphics: {
-            if (!controller.graphicsReady()) {
-                return;
-            }
-            const QList<QUrl> automationSources{localFileUrl(sources.first),
-                                                localFileUrl(*sources.second)};
-            if (!desktop.openSourcesForAutomation(automationSources)) {
-                fail("upgrade-settings-open-rejected");
-                return;
-            }
-            stage = Stage::WaitingForFirstFrame;
-            return;
-        }
-        case Stage::WaitingForFirstFrame:
-            if (controller.busy()) {
-                return;
-            }
-            if (hasReviewError(controller)) {
-                fail("upgrade-settings-media-error");
-                return;
-            }
-            if (controller.currentFrame() != 0) {
-                return;
-            }
-            stage = Stage::WaitingForEffectiveState;
-            return;
-        case Stage::WaitingForEffectiveState: {
-            const std::optional<int> effectiveMode =
-                desktop.objectIntPropertyForAutomation("dualVideoSurface", "viewMode");
-            const std::optional<int> effectiveEdge =
-                desktop.objectIntPropertyForAutomation("dualVideoSurface", "differenceEdge");
-            if (!effectiveMode.has_value() || !effectiveEdge.has_value()) {
-                return;
-            }
-            if (*effectiveMode != static_cast<int>(dvs::ui::ComparisonSurface::Wipe) ||
-                *effectiveEdge != static_cast<int>(dvs::ui::ComparisonSurface::Edge0And1)) {
-                return;
-            }
-            passed = true;
-            desktop.exit(EXIT_SUCCESS);
-            return;
-        }
-        }
-    });
-
-    QTimer timeout;
-    timeout.setSingleShot(true);
-    timeout.setInterval(15'000);
-    QObject::connect(&timeout, &QTimer::timeout, runtime->controller(), [&] {
-        fail("upgrade-settings-timeout");
-    });
-    poll.start();
-    timeout.start();
-    int result = desktop.exec();
-    poll.stop();
-    timeout.stop();
-    if (!passed) {
-        result = EXIT_FAILURE;
-        if (!failed) {
-            failureReason = "upgrade-settings-incomplete";
-        }
-        writeStandardError("DVS_UPGRADE_SETTINGS_SMOKE_FAILED " + failureReason + '\n');
-    }
-
-    runtime->prepareForSceneGraphRelease();
-    desktop.releaseSceneGraph();
-    if (!runtime->shutdownAfterSceneGraphRelease()) {
-        writeStandardError("DVS_RUNTIME_SHUTDOWN_TIMEOUT\n");
         std::_Exit(EXIT_FAILURE);
     }
     return result;
@@ -4287,12 +4124,13 @@ int main(int argc, char* argv[]) {
             return runPopupPixelProbe(argc, argv, popupSources);
         }
         if (argc == 4 && std::string_view{argv[1]} == "--ui-upgrade-settings-smoke") {
-            return runUpgradeSettingsSmoke(argc,
-                                           argv,
-                                           SmokeSources{
-                                               .first = std::filesystem::path{argv[2]},
-                                               .second = std::filesystem::path{argv[3]},
-                                           });
+            return dvs::app::evidence::runUpgradeSettingsSmoke(
+                argc,
+                argv,
+                dvs::app::evidence::SmokeSources{
+                    .first = std::filesystem::path{argv[2]},
+                    .second = std::filesystem::path{argv[3]},
+                });
         }
         if (argc >= 2 && std::string_view{argv[1]} == "--ui-performance") {
             const std::optional<PerformanceInvocation> invocation =
