@@ -7,6 +7,7 @@ import QtQuick.Window
 import "VcsTheme.js" as Theme
 import "LayoutMetrics.js" as LayoutMetrics
 import "StageStates.js" as StageStates
+import "LocalPaths.js" as LocalPaths
 import "MediaLabels.js" as MediaLabels
 import "ShortcutCatalog.js" as ShortcutCatalog
 
@@ -4067,13 +4068,10 @@ ApplicationWindow {
     }
 
     // Path comparison helper for drop-append guards: controller paths are plain local
-
     // paths while staged URLs are file:/// form; compare case-insensitively on Windows.
-
+    // Shared with ImageWorkspace.qml through LocalPaths.js (CQ-15).
     function sameFilePath(left, right) {
-        const normalize = path => String(path || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-
-        return normalize(left) === normalize(right);
+        return LocalPaths.sameLocalPath(left, right);
     }
 
     // Directory detection for folder drops. The C++ drop validator requires regular

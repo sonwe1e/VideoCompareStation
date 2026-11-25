@@ -10,6 +10,7 @@ import "VcsTheme.js" as Theme
 import "MediaLabels.js" as MediaLabels
 import "LayoutMetrics.js" as LayoutMetrics
 import "FocusRing.js" as FocusRing
+import "LocalPaths.js" as LocalPaths
 
 // Still-image workspace: single-image channel inspector + two-image DiffChecker.
 Rectangle {
@@ -130,10 +131,9 @@ Rectangle {
     }
     readonly property bool hasEditSession: Boolean(imageEdit && imageEdit.active && editSessionMatchesActive && !editComparisonTask)
     readonly property bool editModeActive: hasEditSession && (imageEdit.editingVisible === undefined || Boolean(imageEdit.editingVisible))
+    // Shared with Main.qml through LocalPaths.js (CQ-15).
     function sameLocalPath(first, second) {
-        const left = String(first || "").replace(/\\/g, "/").toLowerCase();
-        const right = String(second || "").replace(/\\/g, "/").toLowerCase();
-        return left.length > 0 && left === right;
+        return LocalPaths.sameLocalPath(first, second);
     }
     // The scale/fill dialogs are modal popups that own the keyboard while open; Main.qml reads
     // this to keep workspace shortcuts inert behind them (the dialogs themselves carry the

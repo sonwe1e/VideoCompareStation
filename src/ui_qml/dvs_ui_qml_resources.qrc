@@ -4,6 +4,7 @@
         <file alias="VcsTheme.js">qml/VcsTheme.js</file>
         <file alias="FocusRing.js">qml/FocusRing.js</file>
         <file alias="StageStates.js">qml/StageStates.js</file>
+        <file alias="LocalPaths.js">qml/LocalPaths.js</file>
         <file alias="LayoutMetrics.js">qml/LayoutMetrics.js</file>
         <file alias="MediaLabels.js">qml/MediaLabels.js</file>
         <file alias="ShortcutCatalog.js">qml/ShortcutCatalog.js</file>
