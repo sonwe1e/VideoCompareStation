@@ -66,12 +66,6 @@ ToolButton {
                     duration: motion.duration(Theme.animationBase)
                 }
             }
-            Behavior on scale {
-                NumberAnimation {
-                    easing.type: motion.settle
-                    duration: motion.duration(Theme.animationBase)
-                }
-            }
 
             // DS-06: the tint itself. Colorization replaces every non-transparent pixel with
             // iconTintColor, which is what turns a monochrome silhouette into a themed icon.

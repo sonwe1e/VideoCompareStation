@@ -680,6 +680,36 @@ public:
         Annotation annotation_;
     };
 
+    // IMG-09: rewriting a text annotation's wording. Keeps geometry, colour and size, so a
+    // typo fix never moves the label; the old wording is what undo restores.
+    class EditAnnotationTextCommand final : public QUndoCommand {
+    public:
+        EditAnnotationTextCommand(Impl* owner, const int index, QString previous, QString updated)
+            : owner_(owner), index_(index), previous_(std::move(previous)), updated_(std::move(updated)) {
+            setText(ImageEditController::tr("修改标注文字"));
+        }
+
+        void undo() override {
+            if (index_ >= 0 && index_ < static_cast<int>(owner_->annotations.size())) {
+                owner_->annotations[static_cast<size_t>(index_)].text = previous_;
+                owner_->selectedAnnotation = index_;
+            }
+        }
+
+        void redo() override {
+            if (index_ >= 0 && index_ < static_cast<int>(owner_->annotations.size())) {
+                owner_->annotations[static_cast<size_t>(index_)].text = updated_;
+                owner_->selectedAnnotation = index_;
+            }
+        }
+
+    private:
+        Impl* owner_;
+        int index_;
+        QString previous_;
+        QString updated_;
+    };
+
     class ClearAnnotationsCommand final : public QUndoCommand {
     public:
         ClearAnnotationsCommand(Impl* owner, std::vector<Annotation> previous)
@@ -1716,6 +1746,49 @@ bool ImageEditController::deleteSelectedAnnotation() {
     impl_->pushStep(std::make_unique<Impl::DeleteAnnotationCommand>(
         impl_.get(), index, impl_->annotations[static_cast<std::size_t>(index)]));
     setStatus(tr("已删除标注。"));
+    return true;
+}
+
+QString ImageEditController::annotationTextAt(const int index) const {
+    if (!active() || index < 0 || index >= annotationCount()) {
+        return {};
+    }
+    const Impl::Annotation& annotation = impl_->annotations[static_cast<size_t>(index)];
+    if (annotation.kind != Impl::AnnotationKind::Text) {
+        return {};
+    }
+    return annotation.text;
+}
+
+bool ImageEditController::updateAnnotationText(const int index, const QString& text) {
+    if (!active()) {
+        setStatus(tr("没有正在编辑的图片。"));
+        return false;
+    }
+    if (index < 0 || index >= annotationCount()) {
+        setStatus(tr("请先选中一个标注。"));
+        return false;
+    }
+    Impl::Annotation& annotation = impl_->annotations[static_cast<size_t>(index)];
+    if (annotation.kind != Impl::AnnotationKind::Text) {
+        setStatus(tr("只有文字标注可以修改文字。"));
+        return false;
+    }
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty()) {
+        setStatus(tr("请先输入标注文字。"));
+        return false;
+    }
+    // An identical rewrite is not a history step: it would push an entry whose undo visibly
+    // does nothing, which teaches users that undo is unreliable.
+    if (trimmed == annotation.text) {
+        setStatus(tr("标注文字没有变化。"));
+        return false;
+    }
+    const QString previous = annotation.text;
+    impl_->pushStep(std::make_unique<Impl::EditAnnotationTextCommand>(
+        impl_.get(), index, previous, trimmed));
+    setStatus(tr("已修改标注文字。"));
     return true;
 }
 

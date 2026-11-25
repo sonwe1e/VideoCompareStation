@@ -273,6 +273,12 @@ Item {
         border.width: 1
         border.color: "transparent"
 
+        // Local Motion instance (see ImageWorkspace's InspectorTabButton): a cross-scope id
+        // resolves at runtime but trips qmllint's unqualified-access gate.
+        Motion {
+            id: motion
+        }
+
         Behavior on color {
             ColorAnimation {
                 easing.type: motion.settle

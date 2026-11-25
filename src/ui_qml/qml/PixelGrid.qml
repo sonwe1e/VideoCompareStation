@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Window
+import "VcsTheme.js" as Theme
 
 // Geometry only: no image readback or per-source-pixel objects. At 800% the number of
 // lines is bounded by the visible viewport in physical pixels, independent of image size.

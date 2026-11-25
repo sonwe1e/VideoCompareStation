@@ -73,6 +73,46 @@ void setSource(ImageEditController& controller, const QImage& image) {
 
 } // namespace
 
+
+// IMG-09: a text annotation is no longer write-once. The wording can be read back and
+// rewritten in place as an undoable step, so a typo costs a keystroke instead of deleting
+// the whole label and typing it again.
+TEST(ImageEditControllerTests, TextAnnotationCanBeRewordedAndUndone) {
+    ImageEditController controller;
+    const QImage source = cornerImage(40, 30);
+    setSource(controller, source);
+    ASSERT_TRUE(controller.beginSession(2, QStringLiteral("original.png"), {}));
+    ASSERT_TRUE(controller.addText(10, 12, QStringLiteral("AB"), QColor(Qt::red), 16));
+    ASSERT_EQ(controller.annotationCount(), 1);
+
+    // Read back: the editor opens with the label's own wording.
+    EXPECT_EQ(controller.annotationTextAt(0), QStringLiteral("AB"));
+
+    // Rewrite in place: only the wording changes.
+    ASSERT_TRUE(controller.updateAnnotationText(0, QStringLiteral("ABC")));
+    EXPECT_EQ(controller.annotationTextAt(0), QStringLiteral("ABC"));
+
+    // Undo restores the previous wording, redo re-applies the new one.
+    ASSERT_TRUE(controller.undo());
+    EXPECT_EQ(controller.annotationTextAt(0), QStringLiteral("AB"));
+    ASSERT_TRUE(controller.redo());
+    EXPECT_EQ(controller.annotationTextAt(0), QStringLiteral("ABC"));
+
+    // An identical rewrite is refused rather than pushing a no-op history entry, and an
+    // empty one is refused because it would erase the label's meaning.
+    EXPECT_FALSE(controller.updateAnnotationText(0, QStringLiteral("ABC")));
+    EXPECT_FALSE(controller.updateAnnotationText(0, QStringLiteral("   ")));
+    EXPECT_EQ(controller.annotationTextAt(0), QStringLiteral("ABC"));
+
+    // Out-of-range indices and non-text annotations report nothing rather than guessing.
+    EXPECT_TRUE(controller.annotationTextAt(5).isEmpty());
+    EXPECT_TRUE(controller.annotationTextAt(-1).isEmpty());
+    EXPECT_FALSE(controller.updateAnnotationText(5, QStringLiteral("X")));
+    ASSERT_TRUE(controller.addRectangle(2, 2, 20, 20, QColor(Qt::blue), 2));
+    EXPECT_TRUE(controller.annotationTextAt(1).isEmpty());
+    EXPECT_FALSE(controller.updateAnnotationText(1, QStringLiteral("X")));
+}
+
 TEST(ImageEditControllerTests, ReturningToReviewPreservesPixelsAnnotationsAndHistory) {
     ImageEditController controller;
     const QImage source = cornerImage(40, 30);

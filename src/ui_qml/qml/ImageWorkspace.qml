@@ -3801,7 +3801,16 @@ Rectangle {
                     control.applyRectTool();
                 }
                 if (control.editModeActive && control.editTool === "text" && Math.hypot(mouse.x - viewport.pressStart.x, mouse.y - viewport.pressStart.y) < 5) {
-                    control.placeTextAt(viewport, mouse.x, mouse.y);
+                    // IMG-09: a tap on an existing text annotation selects it for editing
+                    // instead of stacking a second label on the same spot. Only a tap on
+                    // empty canvas places a new one, so a label can be reworded in place.
+                    const textTap = control.mapToImage(viewport, mouse.x, mouse.y);
+                    const selectedText = textTap && control.imageEdit.selectAnnotationAt(Math.round(textTap.x), Math.round(textTap.y)) ? control.imageEdit.annotationTextAt(control.imageEdit.selectedAnnotation) : "";
+                    if (selectedText.length > 0) {
+                        control.annotationText = selectedText;
+                    } else {
+                        control.placeTextAt(viewport, mouse.x, mouse.y);
+                    }
                 }
                 if (viewport.marqueeActive) {
                     viewport.marqueeActive = false;
@@ -5073,6 +5082,13 @@ Rectangle {
         radius: Theme.radiusSubtle
         color: inspectorTab.active ? Theme.controlChecked : (inspectorTabMouse.containsMouse ? Theme.controlHover : "transparent")
 
+        // A local Motion instance: resolving the id from an enclosing scope works at
+        // runtime but trips qmllint's unqualified-access gate, and it silently couples this
+        // component to whatever happens to declare that id above it.
+        Motion {
+            id: motion
+        }
+
         Behavior on color {
             ColorAnimation {
                 easing.type: motion.settle
@@ -5166,6 +5182,11 @@ Rectangle {
             }
             border.width: railButton.visualFocus ? 2 : 0
             border.color: Theme.focus
+
+            // Local Motion instance (see InspectorTabButton): no cross-scope id resolution.
+            Motion {
+                id: motion
+            }
 
             Behavior on color {
                 ColorAnimation {
@@ -6997,15 +7018,33 @@ Rectangle {
                                 color: Theme.mutedText
                                 font.pixelSize: Theme.fontCaption
                             }
+                            // IMG-09: with a text annotation selected this field edits that
+                            // annotation in place instead of composing a new one - the text tool
+                            // stays armed, and placing still works when nothing is selected.
+                            // Typing in edit mode pushes the wording on every edit, so a label
+                            // can be refined without deleting and retyping it.
                             TextField {
                                 objectName: "imageEditAnnotationTextField"
                                 visible: control.editTool === "text"
                                 width: parent.width
                                 height: 30
-                                placeholderText: qsTr("输入标注文字，再点击画面放置")
-                                text: control.annotationText
+                                readonly property bool editingSelected: Boolean(control.imageEdit) && control.imageEdit.selectedAnnotation >= 0 && control.imageEdit.selectedAnnotation < control.imageEdit.annotationCount && control.imageEdit.annotationTextAt(control.imageEdit.selectedAnnotation).length > 0
+                                // Not `selectedText`: QQuickTextInput already owns that name.
+                                readonly property string selectedAnnotationText: editingSelected ? control.imageEdit.annotationTextAt(control.imageEdit.selectedAnnotation) : ""
+                                placeholderText: editingSelected ? qsTr("修改选中的标注，回车应用") : qsTr("输入标注文字，再点击画面放置")
+                                text: editingSelected ? selectedAnnotationText : control.annotationText
                                 font.pixelSize: Theme.fontSecondary
-                                onTextEdited: control.annotationText = text
+                                // Re-arm for the next label once the selection moves away, so the
+                                // field never shows a stale annotation's text as new input.
+                                onEditingSelectedChanged: if (!editingSelected)
+                                    control.annotationText = ""
+                                onTextEdited: {
+                                    if (editingSelected) {
+                                        control.imageEdit.updateAnnotationText(control.imageEdit.selectedAnnotation, text);
+                                    } else {
+                                        control.annotationText = text;
+                                    }
+                                }
                             }
                             Text {
                                 objectName: "imageEditAnnotationTextSizeLabel"

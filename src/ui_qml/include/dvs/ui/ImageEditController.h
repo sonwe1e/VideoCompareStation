@@ -159,6 +159,12 @@ public:
     Q_INVOKABLE bool endAnnotationDrag();
     Q_INVOKABLE bool moveSelectedAnnotation(int deltaX, int deltaY);
     Q_INVOKABLE bool deleteSelectedAnnotation();
+    // IMG-09: read back one annotation's text so the editor can open it, and rewrite it in
+    // place as an undoable step. A text annotation used to be write-once: a typo meant
+    // deleting it and typing the whole label again, so a label was never refined. Out-of-range
+    // indices and non-text annotations return an empty string / false rather than guessing.
+    Q_INVOKABLE QString annotationTextAt(int index) const;
+    Q_INVOKABLE bool updateAnnotationText(int index, const QString& text);
     Q_INVOKABLE void clearAnnotations();
     Q_INVOKABLE bool undo();
     Q_INVOKABLE bool redo();

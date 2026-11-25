@@ -749,6 +749,12 @@ Rectangle {
             border.width: pairEdgeButton.visualFocus ? 2 : 1
             border.color: pairEdgeButton.visualFocus ? Theme.focus : "transparent"
 
+            // Local Motion instance (see ImageWorkspace's InspectorTabButton): a
+            // cross-scope id resolves at runtime but trips qmllint's unqualified-access gate.
+            Motion {
+                id: motion
+            }
+
             Behavior on color {
                 ColorAnimation {
                     easing.type: motion.settle
@@ -843,6 +849,12 @@ Rectangle {
             // the canonical ring.
             border.width: focusButton.checked ? 2 : (focusButton.visualFocus ? 2 : 1)
             border.color: focusButton.checked ? Theme.sourceBorder(focusButton.focusSlot) : (focusButton.visualFocus ? Theme.focus : "transparent")
+
+            // Local Motion instance (see ImageWorkspace's InspectorTabButton): a cross-scope
+            // id resolves at runtime but trips qmllint's unqualified-access gate.
+            Motion {
+                id: motion
+            }
 
             Behavior on color {
                 ColorAnimation {
