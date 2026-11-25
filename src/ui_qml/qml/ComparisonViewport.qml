@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtQuick.Window
 import "VcsTheme.js" as Theme
 import "LayoutMetrics.js" as LayoutMetrics
+import "FocusRing.js" as FocusRing
 import Dvs.Ui 1.0
 
 Rectangle {
@@ -1132,8 +1133,10 @@ Rectangle {
         background: Rectangle {
             radius: 5
             color: pixelScaleBadge.hovered ? Theme.oscGlassHover : Theme.oscGlass
-            border.width: pixelScaleBadge.activeFocus ? 2 : 1
-            border.color: pixelScaleBadge.activeFocus ? Theme.focus : (pixelScaleBadge.pixelExact ? Theme.success : Theme.oscBorder)
+            // DS-01: the U12 keyboard-only ring through the shared predicate - a mouse
+            // click on the badge must leave no ring behind, Tab must show one.
+            border.width: FocusRing.keyboardFocusRing(pixelScaleBadge) ? 2 : 1
+            border.color: FocusRing.keyboardFocusRing(pixelScaleBadge) ? Theme.focus : (pixelScaleBadge.pixelExact ? Theme.success : Theme.oscBorder)
         }
         onClicked: {
             if (!pixelScaleBadge.targetReachable)
@@ -1524,8 +1527,9 @@ Rectangle {
         background: Rectangle {
             radius: Theme.radiusMicro
             color: commandButton.hovered ? Theme.oscGlassHover : Theme.oscGlass
-            border.width: commandButton.activeFocus ? 2 : 1
-            border.color: commandButton.activeFocus ? Theme.focus : (commandButton.hovered ? Theme.borderHover : Theme.oscBorder)
+            // DS-01: the U12 keyboard-only ring through the shared predicate.
+            border.width: FocusRing.keyboardFocusRing(commandButton) ? 2 : 1
+            border.color: FocusRing.keyboardFocusRing(commandButton) ? Theme.focus : (commandButton.hovered ? Theme.borderHover : Theme.oscBorder)
         }
     }
 

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import "VcsTheme.js" as Theme
+import "FocusRing.js" as FocusRing
 
 SpinBox {
     id: control
@@ -25,7 +26,9 @@ SpinBox {
     // focusReason, which QQuickControl keeps updated for editor focus changes: only
     // keyboard reasons (Tab, Backtab, Shortcut) turn it on. visualFocus covers a
     // non-editable configuration, where focus rests on the control itself.
-    readonly property bool keyboardFocusRing: control.visualFocus || (control.contentItem.activeFocus && (control.focusReason === Qt.TabFocusReason || control.focusReason === Qt.BacktabFocusReason || control.focusReason === Qt.ShortcutFocusReason))
+    // DS-01: the rule itself now lives in FocusRing.js so every ring site shares one
+    // predicate; the rationale above stays here as the reference implementation.
+    readonly property bool keyboardFocusRing: FocusRing.keyboardFocusRing(control)
 
     from: -16
     to: 16

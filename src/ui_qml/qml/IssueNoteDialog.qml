@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import "VcsTheme.js" as Theme
+import "FocusRing.js" as FocusRing
 
 // Popup shell for the M-key issue capture: the observation is already frozen when this opens
 // (the record was captured at the keypress), so typing takes as long as it takes. Enter
@@ -86,8 +87,10 @@ Popup {
             background: Rectangle {
                 radius: Theme.radiusSmall
                 color: Theme.panel
-                border.width: 1
-                border.color: noteField.activeFocus ? Theme.accent : Theme.controlBorder
+                // DS-01/DS-02: the U12 keyboard-only ring through the shared predicate, at
+                // the global 2 px Theme.focus standard (this field used its own 1 px accent).
+                border.width: FocusRing.keyboardFocusRing(noteField) ? 2 : 1
+                border.color: FocusRing.keyboardFocusRing(noteField) ? Theme.focus : Theme.controlBorder
             }
             onAccepted: control.save()
             Keys.onEscapePressed: control.saveEmpty()

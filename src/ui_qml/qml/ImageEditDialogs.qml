@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import "VcsTheme.js" as Theme
+import "FocusRing.js" as FocusRing
 
 // Resize (resample) and canvas-fill dialogs for the still-image editor.
 //
@@ -125,8 +126,12 @@ Item {
         background: Rectangle {
             radius: 5
             color: Theme.control
-            border.width: field.activeFocus ? 2 : 1
-            border.color: field.activeFocus ? Theme.focus : Theme.controlBorder
+            // DS-01/DS-02: the U12 keyboard-only ring through the shared predicate. An
+            // editable SpinBox forwards focus to its editor, where the control's own
+            // activeFocus stays false while the editor holds it - the bare activeFocus
+            // ring never lit here at all for keyboard users.
+            border.width: FocusRing.keyboardFocusRing(field) ? 2 : 1
+            border.color: FocusRing.keyboardFocusRing(field) ? Theme.focus : Theme.controlBorder
         }
 
         up.indicator: Item {}

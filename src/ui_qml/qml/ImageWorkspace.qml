@@ -9,6 +9,7 @@ import Dvs.Ui 1.0
 import "VcsTheme.js" as Theme
 import "MediaLabels.js" as MediaLabels
 import "LayoutMetrics.js" as LayoutMetrics
+import "FocusRing.js" as FocusRing
 
 // Still-image workspace: single-image channel inspector + two-image DiffChecker.
 Rectangle {
@@ -3446,8 +3447,9 @@ Rectangle {
                         background: Rectangle {
                             radius: Theme.radiusMicro
                             color: Theme.control
-                            border.width: cropWidthField.activeFocus ? 2 : 1
-                            border.color: cropWidthField.activeFocus ? Theme.focus : Theme.controlBorder
+                            // DS-01: the U12 keyboard-only ring through the shared predicate.
+                            border.width: FocusRing.keyboardFocusRing(cropWidthField) ? 2 : 1
+                            border.color: FocusRing.keyboardFocusRing(cropWidthField) ? Theme.focus : Theme.controlBorder
                         }
                     }
                     Text {

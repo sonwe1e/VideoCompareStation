@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs as NativeDialogs
 import "VcsTheme.js" as Theme
+import "FocusRing.js" as FocusRing
 
 // E01 training-sample triplet export dialog: input0, GT, input1 and prediction PNG frames
 // with manifest.json. Non-blocking export runs on background worker thread.
@@ -345,8 +346,11 @@ Item {
                                 background: Rectangle {
                                     radius: Theme.radiusSmall
                                     color: Theme.panel
-                                    border.width: 1
-                                    border.color: sampleIdField.activeFocus ? Theme.accent : Theme.controlBorder
+                                    // DS-01/DS-02: the U12 keyboard-only ring through the shared
+                                    // predicate, at the global 2 px Theme.focus standard (this
+                                    // field used its own 1 px accent).
+                                    border.width: FocusRing.keyboardFocusRing(sampleIdField) ? 2 : 1
+                                    border.color: FocusRing.keyboardFocusRing(sampleIdField) ? Theme.focus : Theme.controlBorder
                                 }
                             }
 

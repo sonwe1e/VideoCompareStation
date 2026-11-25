@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "VcsTheme.js" as Theme
 import "LayoutMetrics.js" as LayoutMetrics
+import "FocusRing.js" as FocusRing
 
 Rectangle {
     id: control
@@ -165,7 +166,8 @@ Rectangle {
             color: darkTabButton.hovered && !darkTabButton.checked ? Theme.fluentHover : "transparent"
             // Keyboard focus must be visible on the quiet tab chrome, same contract as the
             // compare mode buttons: a 2 px focus hairline when the tab holds focus.
-            border.width: darkTabButton.activeFocus ? 2 : 0
+            // DS-01: the U12 keyboard-only ring through the shared predicate.
+            border.width: FocusRing.keyboardFocusRing(darkTabButton) ? 2 : 0
             border.color: Theme.focus
 
             Behavior on color {
@@ -731,7 +733,13 @@ Rectangle {
                                 implicitHeight: 16
                                 radius: Theme.radiusSmall
                                 color: Theme.primaryText
-                                border.width: wipeSlider.pressed ? 4 : (wipeSlider.activeFocus ? 3 : 2.5)
+                                // DS-01: the emphasis ladder keeps its shape, but the
+                                // keyboard step must use the U12 predicate - a mouse press on
+                                // a Slider gives it focus and used to light the 3 px step.
+                                // The accent outline itself is the handle's permanent identity,
+                                // not a focus colour (DS-02): recolouring it would read as
+                                // "always focused".
+                                border.width: wipeSlider.pressed ? 4 : (FocusRing.keyboardFocusRing(wipeSlider) ? 3 : 2.5)
                                 border.color: Theme.accent
                             }
                         }
