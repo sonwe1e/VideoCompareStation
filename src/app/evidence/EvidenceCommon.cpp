@@ -1,3 +1,7 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include "evidence/EvidenceCommon.h"
 
 #include "dvs/application/PlaybackTrace.h"

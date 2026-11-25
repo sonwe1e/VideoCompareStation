@@ -6,6 +6,8 @@ add_executable(
     Main.cpp
     evidence/EvidenceCommon.cpp
     evidence/EvidenceCommon.h
+    evidence/ImageFolderEvidence.cpp
+    evidence/ImageFolderEvidence.h
     evidence/PopupPixelProbe.cpp
     evidence/PopupPixelProbe.h
     evidence/UpgradeSettingsSmoke.cpp

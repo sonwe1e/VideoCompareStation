@@ -1,3 +1,7 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include "evidence/PopupPixelProbe.h"
 
 #include "dvs/ui/ComparisonSurface.h"

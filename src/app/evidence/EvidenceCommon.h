@@ -9,6 +9,7 @@
 
 #include <QImage>
 #include <QUrl>
+#include <QtGlobal>
 
 #include <cstdint>
 #include <filesystem>
@@ -27,6 +28,15 @@ struct SmokeSources final {
     std::filesystem::path first;
     std::optional<std::filesystem::path> second;
     std::optional<std::filesystem::path> third;
+};
+
+// Tail-latency summary used by the T0 evidence baseline for display intervals and UI
+// loop gaps. Shared because the image-folder and performance harnesses both report it.
+struct TailSummary final {
+    qint64 p50 = -1;
+    qint64 p95 = -1;
+    qint64 p99 = -1;
+    qint64 maximum = -1;
 };
 
 // Writes to the process's standard error without pulling in iostream: the harnesses
