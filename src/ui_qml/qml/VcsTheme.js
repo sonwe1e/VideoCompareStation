@@ -355,6 +355,28 @@ var sourceCBorder = "#bf5af2"
 // Dark text for letters drawn on a filled source colour.
 var sourceInk = "#0c0c0e"
 
+// Annotation ink (DS-05): the brush palette as data, in menu order. The swatch menu and the
+// default brush colour read this one list, so a colour exists in exactly one place instead of
+// being written twice per menu row. macOS system colours, so the ink reads as marker ink
+// rather than as UI chrome.
+var annotationInk = ["#ff3b30", "#ffd60a", "#34c759", "#32ade6", "#ffffff", "#000000"]
+
+// Transparency checkerboard (DS-05): the two greys the checkerboard paints behind an image
+// with alpha. A token pair because the canvas painter and any future preview must agree.
+var checkerboardDark = "#272727"
+var checkerboardLight = "#404040"
+
+// Pixel-grid overlay (DS-05): 54% black, drawn over the image at the inspector's request.
+var pixelGridLine = "#88000000"
+
+// Chrome veils (DS-05): alpha whites, so they read as a veil over whatever is beneath rather
+// than as a fill of their own. menuOpenVeil sits behind the open menu-bar title (a position
+// marker, not a selected action); the scrollbar handle has one value per pointer state.
+var menuOpenVeil = "#2bffffff"
+var scrollbarHandle = "#33ffffff"
+var scrollbarHandleHover = "#47ffffff"
+var scrollbarHandlePressed = "#59ffffff"
+
 function sourceColor(slot) {
     return slot === 0 ? sourceA : (slot === 1 ? sourceB : sourceC);
 }

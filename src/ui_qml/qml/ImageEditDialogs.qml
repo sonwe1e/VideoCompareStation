@@ -32,7 +32,7 @@ Item {
     property bool scaleSmooth: true
     property int fillWidth: imageWidth
     property int fillHeight: imageHeight
-    property color fillColor: "#ff000000"
+    property color fillColor: Theme.canvas
     property int fillColorIndex: 0
 
     // Opaque-first palette: a transparent fill only works on an image that already has an

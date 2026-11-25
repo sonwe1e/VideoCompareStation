@@ -33,7 +33,7 @@ Item {
             x: grid.firstX + index * grid.stepX
             width: 1 / grid.deviceScale
             height: grid.height
-            color: "#88000000"
+            color: Theme.pixelGridLine
         }
     }
     Repeater {
@@ -44,7 +44,7 @@ Item {
             y: grid.firstY + index * grid.stepY
             width: grid.width
             height: 1 / grid.deviceScale
-            color: "#88000000"
+            color: Theme.pixelGridLine
         }
     }
 }

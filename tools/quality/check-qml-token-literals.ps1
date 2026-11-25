@@ -93,6 +93,15 @@ $radiusBaseline = [ordered]@{
     '9'   = 1
     '16'  = 1
 }
+# 2026-11-26 (DS-05): colour literals were outside every family this gate measured, so
+# 24 of them accumulated with no ceiling at all - the annotation-ink swatches (each colour
+# written twice per menu row), the transparency checkerboard, the pixel-grid line, the menu-bar
+# open veil, the scrollbar handle's three pointer states, a dialog's selected-text colour and
+# the fill dialog's default. They now live in VcsTheme.js as named tokens (annotationInk,
+# checkerboardDark/Light, pixelGridLine, menuOpenVeil, scrollbarHandle*) or reference an
+# existing token, so this baseline starts empty and the family is a hard zero: any new quoted
+# hex literal in production QML fails immediately, with no allowance to spend.
+$colorBaseline = [ordered]@{}
 $durationBaseline = [ordered]@{
     '100' = 6
     '140' = 1
@@ -132,6 +141,10 @@ $fontTokens = @('fontMicro', 'fontCaption', 'fontSecondary', 'fontMono', 'fontCo
     'fontDropOverlayTitle', 'fontLargeTitle')
 $radiusTokens = @('radiusMicro', 'radiusSubtle', 'radiusSmall', 'radiusMedium', 'radiusLarge', 'radiusCard', 'radiusPill')
 $durationTokens = @('animationFast', 'animationBase', 'animationSlow')
+# Colour tokens are strings, not numbers, so they cannot join the numeric token table; the
+# family's ratchet is the empty baseline itself, and the presence probe below keeps the scan
+# honest after full convergence.
+$colorTokens = @()
 $spacingTokens = @('spaceNone', 'spaceMicro', 'spaceMain')
 
 $families = @(
@@ -158,6 +171,15 @@ $families = @(
         TokenNames      = $radiusTokens
         Baseline        = $radiusBaseline
         SiteNoun        = 'corner radii'
+    }
+    @{
+        Name            = 'colour literal'
+        Pattern         = '"#([0-9a-fA-F]{3,8})"'
+        ProbeLine       = 'color: "#999"'
+        PresencePattern = '(?<![\w.])color:'
+        TokenNames      = $colorTokens
+        Baseline        = $colorBaseline
+        SiteNoun        = 'colour literals'
     }
     @{
         Name            = 'duration'

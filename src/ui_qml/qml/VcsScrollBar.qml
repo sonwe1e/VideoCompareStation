@@ -18,7 +18,7 @@ ScrollBar {
         implicitWidth: 6
         implicitHeight: 36
         radius: width / 2
-        color: control.pressed ? "#59ffffff" : (control.hovered ? "#47ffffff" : "#33ffffff")
+        color: control.pressed ? Theme.scrollbarHandlePressed : (control.hovered ? Theme.scrollbarHandleHover : Theme.scrollbarHandle)
 
         Motion {
             id: motion

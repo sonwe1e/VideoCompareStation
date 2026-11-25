@@ -82,7 +82,7 @@ Popup {
             color: Theme.primaryText
             placeholderTextColor: Theme.disabledText
             selectionColor: Theme.accent
-            selectedTextColor: "#ffffff"
+            selectedTextColor: Theme.inverseText
             font.pixelSize: Theme.fontCompact
             background: Rectangle {
                 radius: Theme.radiusSmall

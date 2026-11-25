@@ -8399,7 +8399,11 @@ TEST(MainQmlContractTests, ImageEditFillDialogPadsTheCanvasAndKeepsTheImage) {
             QDir(evidenceDirectory).filePath(QStringLiteral("image-edit-fill-dialog.png"))));
     }
 
-    // Black is the pre-selected ring colour; the image is 64x48 placed at (8,8) on 80x64.
+    // The palette's black (Theme.canvas, #111111) is the pre-selected ring colour, and it is
+    // what the dialog shows as selected - so applying without touching a swatch must pad with
+    // that same colour. DS-05 converged the default, which used to be pure #000000 while the
+    // visible selection said #111111: the two disagreed, and the applied value now agrees with
+    // what the user saw. The image is 64x48 placed at (8,8) on 80x64.
     ASSERT_TRUE(typeSpinBoxValue(widthField, 80));
     ASSERT_TRUE(typeSpinBoxValue(heightField, 64));
     harness.settle();
@@ -8411,8 +8415,8 @@ TEST(MainQmlContractTests, ImageEditFillDialogPadsTheCanvasAndKeepsTheImage) {
     EXPECT_EQ(harness.imageEdit.undoLabel(), QStringLiteral("填充画布"));
 
     const QImage padded = harness.imageEdit.editedImage();
-    EXPECT_EQ(padded.pixelColor(0, 0), QColor(0, 0, 0));
-    EXPECT_EQ(padded.pixelColor(79, 63), QColor(0, 0, 0));
+    EXPECT_EQ(padded.pixelColor(0, 0), QColor(17, 17, 17));
+    EXPECT_EQ(padded.pixelColor(79, 63), QColor(17, 17, 17));
     EXPECT_EQ(padded.pixelColor(40, 32), QColor(200, 60, 40));
     EXPECT_EQ(padded.pixelColor(8, 8), QColor(200, 60, 40));
 

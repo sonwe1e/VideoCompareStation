@@ -151,7 +151,7 @@ Rectangle {
     // "text" or "select". Geometry always travels in image pixels, so switching tool or
     // zooming never drifts a selection, a stroke or an annotation.
     property string editTool: "crop"
-    property color brushColor: "#ff3b30"
+    property color brushColor: Theme.annotationInk[0]
     property int brushWidth: 4
     property real brushOpacity: 1.0
     property int mosaicBlock: 8
@@ -1291,9 +1291,9 @@ Rectangle {
             if (!ctx)
                 return;
             const cell = Math.max(8, Math.min(16, Math.round(Math.max(width, height) / 56)));
-            ctx.fillStyle = "#272727";
+            ctx.fillStyle = Theme.checkerboardDark;
             ctx.fillRect(0, 0, width, height);
-            ctx.fillStyle = "#404040";
+            ctx.fillStyle = Theme.checkerboardLight;
             for (let y = 0; y < height; y += cell) {
                 const offset = (y / cell) % 2 === 0 ? 0 : cell;
                 for (let x = offset; x < width; x += cell * 2)
@@ -6826,38 +6826,38 @@ Rectangle {
                                     VcsRadioMenuItem {
                                         objectName: "imageEditBrushColorRed"
                                         text: qsTr("红")
-                                        checked: control.brushColor === "#ff3b30"
-                                        onTriggered: control.brushColor = "#ff3b30"
+                                        checked: control.brushColor === Theme.annotationInk[0]
+                                        onTriggered: control.brushColor = Theme.annotationInk[0]
                                     }
                                     VcsRadioMenuItem {
                                         objectName: "imageEditBrushColorYellow"
                                         text: qsTr("黄")
-                                        checked: control.brushColor === "#ffd60a"
-                                        onTriggered: control.brushColor = "#ffd60a"
+                                        checked: control.brushColor === Theme.annotationInk[1]
+                                        onTriggered: control.brushColor = Theme.annotationInk[1]
                                     }
                                     VcsRadioMenuItem {
                                         objectName: "imageEditBrushColorGreen"
                                         text: qsTr("绿")
-                                        checked: control.brushColor === "#34c759"
-                                        onTriggered: control.brushColor = "#34c759"
+                                        checked: control.brushColor === Theme.annotationInk[2]
+                                        onTriggered: control.brushColor = Theme.annotationInk[2]
                                     }
                                     VcsRadioMenuItem {
                                         objectName: "imageEditBrushColorCyan"
                                         text: qsTr("青")
-                                        checked: control.brushColor === "#32ade6"
-                                        onTriggered: control.brushColor = "#32ade6"
+                                        checked: control.brushColor === Theme.annotationInk[3]
+                                        onTriggered: control.brushColor = Theme.annotationInk[3]
                                     }
                                     VcsRadioMenuItem {
                                         objectName: "imageEditBrushColorWhite"
                                         text: qsTr("白")
-                                        checked: control.brushColor === "#ffffff"
-                                        onTriggered: control.brushColor = "#ffffff"
+                                        checked: control.brushColor === Theme.annotationInk[4]
+                                        onTriggered: control.brushColor = Theme.annotationInk[4]
                                     }
                                     VcsRadioMenuItem {
                                         objectName: "imageEditBrushColorBlack"
                                         text: qsTr("黑")
-                                        checked: control.brushColor === "#000000"
-                                        onTriggered: control.brushColor = "#000000"
+                                        checked: control.brushColor === Theme.annotationInk[5]
+                                        onTriggered: control.brushColor = Theme.annotationInk[5]
                                     }
                                 }
                             }
@@ -8867,7 +8867,7 @@ Rectangle {
                     control.lastJpegQuality = quality;
                     jpegSaveOptions.close();
                     if (control.imageEdit)
-                        control.imageEdit.saveCopy(control.jpegSaveTarget, true, "#ffffff", quality);
+                        control.imageEdit.saveCopy(control.jpegSaveTarget, true, Theme.inverseText, quality);
                 }
             }
         }

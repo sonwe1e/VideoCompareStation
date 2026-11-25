@@ -14,7 +14,7 @@ MenuBar {
     property color disabledTextColor: Theme.disabledText
     // Fill behind the top-level item whose menu is open (or held down). A neutral veil, not a
     // saturated accent: the open title is a position marker, not a selected action.
-    property color accentColor: "#2bffffff"
+    property color accentColor: Theme.menuOpenVeil
 
     delegate: MenuBarItem {
         id: topLevelItem
