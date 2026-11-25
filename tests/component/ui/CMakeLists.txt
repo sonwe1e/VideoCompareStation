@@ -471,7 +471,7 @@ set_tests_properties(
         ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Basic;QSG_RENDER_LOOP=basic"
 )
 
-foreach(dvs_review_shell_test IN ITEMS empty_review_view player_osc timeline_tracks timeline_thumbnail_cache review_action_button review_offset_spin_box vcs_theme layout_metrics stage_states local_paths motion clip_export_dialog image_task_tabs focus_ring)
+foreach(dvs_review_shell_test IN ITEMS empty_review_view player_osc timeline_tracks timeline_thumbnail_cache review_action_button review_offset_spin_box vcs_theme layout_metrics stage_states local_paths motion vcs_tool_button_icon clip_export_dialog image_task_tabs focus_ring)
     add_test(
         NAME "ui.${dvs_review_shell_test}"
         COMMAND
