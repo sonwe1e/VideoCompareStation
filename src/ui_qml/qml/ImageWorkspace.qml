@@ -913,6 +913,14 @@ Rectangle {
         return (compareMode === 0 && hasPair && singleViewShowSecondary) ? 3 : 2;
     }
 
+    // IMG-10: the tools whose pointer footprint the brush cursor can preview. The brush
+    // paints a round stroke, so its cursor is a ring of the stroke's own diameter; the
+    // one-shot rect tools draw a rectangle whose size the drag itself defines, and text
+    // places a caret - neither has a footprint to preview before the gesture starts.
+    function isBrushArmedTool(tool) {
+        return String(tool || "") === "brush";
+    }
+
     // Label of the 「更多」rail button. It names the active tool only when that tool lives
     // inside its menu — a tool that already has its own rail button keeps the plain label,
     // so the rail never shows two buttons with the same name (workspace redesign §7: the
@@ -2804,6 +2812,67 @@ Rectangle {
                 height: 4
                 radius: 2
                 color: Theme.probePip
+            }
+        }
+
+        // IMG-10: the pointer carries the brush's own footprint while a drawing tool is
+        // armed. The slider states a number; the ring shows what that number will cover,
+        // which is the difference between "line width 24" and knowing it will swallow the
+        // detail the user is about to paint over. Radius is the stroke half-width in image
+        // pixels, scaled by the same zoom the drawn image uses, so the ring matches the
+        // stroke exactly at every zoom level.
+        //
+        // It is a ring, not a filled disc: a filled disc would hide the pixels the user is
+        // aiming at. A 1 px inner line keeps the exact edge readable when the diameter drops
+        // under a few pixels (the halos alone would smear into a blob).
+        Item {
+            id: brushCursor
+
+            objectName: "imageBrushCursor-" + viewport.slot
+            visible: control.editModeActive && control.isBrushArmedTool(control.editTool) && Boolean(control.hoverPoint) && control.hoverPoint.sourceSlot === viewport.slot && previewImage.status === Image.Ready && brushStrokeDiameter > 1
+            z: 24
+
+            // The drawn stroke width in image pixels, mapped through the same base scale
+            // the image itself uses (fit or true size), so the ring and the stroke agree.
+            readonly property real brushStrokeDiameter: control.editModeActive ? Math.max(1, control.brushWidth) * previewImage.effectiveBaseScale * control.zoom : 0
+            readonly property real ringCenterX: control.hoverPoint ? previewImage.x + control.hoverPoint.normX * previewImage.width : 0
+            readonly property real ringCenterY: control.hoverPoint ? previewImage.y + control.hoverPoint.normY * previewImage.height : 0
+            readonly property real ringRadius: Math.max(2, brushStrokeDiameter / 2)
+            width: ringRadius * 2 + 6
+            height: ringRadius * 2 + 6
+            x: Math.round(ringCenterX - width / 2)
+            y: Math.round(ringCenterY - height / 2)
+
+            // Dark halo first: it is what keeps a white ring legible over a bright patch,
+            // the same pairing the crosshair hairlines use.
+            Rectangle {
+                anchors.centerIn: parent
+                width: brushCursor.ringRadius * 2 + 4
+                height: brushCursor.ringRadius * 2 + 4
+                radius: brushCursor.ringRadius + 2
+                color: "transparent"
+                border.width: 3
+                border.color: Theme.brushCursorRingHalo
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: brushCursor.ringRadius * 2
+                height: brushCursor.ringRadius * 2
+                radius: brushCursor.ringRadius
+                color: "transparent"
+                border.width: 1
+                border.color: Theme.brushCursorRing
+            }
+
+            // Center dot: the stroke's centre, so a wide ring still marks the exact pixel
+            // the stroke is anchored on.
+            Rectangle {
+                anchors.centerIn: parent
+                width: 2
+                height: 2
+                radius: 1
+                color: Theme.brushCursorRing
             }
         }
 

@@ -164,6 +164,11 @@ var probePip = "#ccffffff"
 // Dark backing behind the crosshair hairlines: the z:-1 halo that keeps a 1 px line readable
 // over bright pixels, shared by the hover and synced crosshairs.
 var probeHalo = "#99000000"
+// IMG-10 brush cursor. The ring the pointer carries while a drawing tool is armed: a
+// dark halo under a white outline, the same pairing the crosshair hairlines use, so it
+// reads over both a black and a white patch without a third colour joining the canvas.
+var brushCursorRing = "#e6ffffff"
+var brushCursorRingHalo = "#b3000000"
 
 var timelineRail = "#2e2e31"
 // In/out band: accentText at 30 % alpha, so the brackets drawn on top of it stay fully opaque.

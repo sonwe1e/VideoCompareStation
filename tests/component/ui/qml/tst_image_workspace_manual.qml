@@ -1160,6 +1160,52 @@ Item {
             compare(String(spyB.signalArguments[0][0]), "file:///pictures/new-b.png");
         }
 
+        // ---- IMG-10: brush cursor previews the stroke footprint ------------------------------
+
+        // The slider states a number; the ring shows what that number covers. The ring is
+        // armed only for the brush (a rect tool's footprint is defined by the drag, and text
+        // places a caret), only while the pointer is over the picture, and only in edit mode -
+        // so it can never appear over the review canvas where it would read as a probe.
+        function test_brush_cursor_shows_the_stroke_footprint_only_while_armed() {
+            workspace.imageEdit = imageEditMock;
+            verify(workspace.beginImageEdit());
+            tryCompare(workspace, "editModeActive", true);
+
+            const cursor = findChild(workspace, "imageBrushCursor-2");
+            verify(cursor !== null);
+            workspace.editTool = "brush";
+            workspace.brushWidth = 24;
+
+            // No pointer over the picture yet: there is no footprint to preview.
+            workspace.hoverPoint = null;
+            waitForPolish(cursor);
+            verify(!cursor.visible, "the ring must stay hidden without a hover point");
+
+            // Park the pointer over the picture: the ring appears, and its diameter is the
+            // stroke width mapped through the same base scale the image is drawn with.
+            workspace.hoverPoint = {
+                "sourceSlot": 2,
+                "normX": 0.5,
+                "normY": 0.5,
+                "imgX": 8,
+                "imgY": 6
+            };
+            tryVerify(() => cursor.visible);
+            const imageItem = findChild(workspace, "imageViewport-2");
+            verify(imageItem !== null);
+            const expected = 24 * imageItem.effectiveBaseScale * workspace.zoom;
+            tryVerify(() => Math.abs(cursor.brushStrokeDiameter - expected) < 0.001);
+
+            // Widening the brush widens the ring: the preview tracks the setting live.
+            workspace.brushWidth = 48;
+            tryVerify(() => Math.abs(cursor.brushStrokeDiameter - 48 * imageItem.effectiveBaseScale * workspace.zoom) < 0.001);
+
+            // Only the brush has a footprint to preview.
+            verify(workspace.isBrushArmedTool("brush"));
+            verify(!workspace.isBrushArmedTool("rect"), "a rect tool's footprint is the drag itself");
+            verify(!workspace.isBrushArmedTool("text"), "text places a caret, not a stroke");
+        }
+
         // ---- Crop ratio chips and direct size entry ------------------------------------------
 
         function test_crop_ratio_and_direct_size_inputs() {
