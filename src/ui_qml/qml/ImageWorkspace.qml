@@ -138,7 +138,12 @@ Rectangle {
     // The scale/fill dialogs are modal popups that own the keyboard while open; Main.qml reads
     // this to keep workspace shortcuts inert behind them (the dialogs themselves carry the
     // popupInputContext marker for the focus walk).
-    readonly property bool anyEditDialogOpen: imageEditDialogs.anyVisible || discardEditDialog.visible
+    readonly property bool anyEditDialogOpen: imageEditDialogs.anyVisible || discardEditDialog.visible || jpegSaveOptions.visible
+    // IMG-03: the last JPEG quality the user picked, re-seeded into the next save so a
+    // repeated export does not re-answer the same question. 90 is the same default the
+    // controller carries (ImageEditController::kDefaultJpegQuality).
+    property int lastJpegQuality: 90
+    property url jpegSaveTarget: ""
     readonly property int editSourceSlot: editModeActive ? Number(imageEdit.sourceSlot) : -1
     // Selection in image pixels (null while nothing is selected); shared by crop and mosaic.
     property var cropSelection: null
@@ -8740,8 +8745,77 @@ Rectangle {
             if (!control.imageEdit)
                 return;
             const path = String(selectedFile);
-            const jpeg = /\.jpe?g$/i.test(path);
-            control.imageEdit.saveCopy(selectedFile, jpeg, jpeg ? "#ffffff" : "transparent");
+            // IMG-03: a JPEG target asks for its quality first - the tool's whole purpose is
+            // inspecting compression, so the save must never pick one invisibly. PNG saves
+            // directly (quality does not apply).
+            if (/\.jpe?g$/i.test(path)) {
+                control.jpegSaveTarget = selectedFile;
+                jpegSaveOptions.quality = control.lastJpegQuality;
+                jpegSaveOptions.open();
+            } else {
+                control.imageEdit.saveCopy(selectedFile, false, "transparent");
+            }
+        }
+    }
+
+    // IMG-03: the JPEG quality chooser. Modal like the discard dialog, and listed in
+    // anyEditDialogOpen above so Main.qml keeps workspace shortcuts inert behind it; the
+    // white compositing is stated here rather than assumed - the product requires the JPEG
+    // background to be explicit.
+    Dialog {
+        id: jpegSaveOptions
+
+        objectName: "imageEditJpegQualityDialog"
+        property alias quality: qualitySlider.value
+        title: qsTr("JPEG 保存选项")
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(control.width - 40, 460)
+        contentItem: Column {
+            spacing: 10
+            Label {
+                text: qsTr("JPEG 不支持透明，半透明像素将合成到白色背景。质量越高细节保留越多、文件越大。")
+                color: Theme.secondaryText
+                font.pixelSize: Theme.fontCaption
+                wrapMode: Text.WordWrap
+                width: parent.width
+            }
+            Label {
+                text: qsTr("质量：%1（0–100，默认 90）").arg(qualitySlider.value)
+                color: Theme.primaryText
+                font.pixelSize: Theme.fontSecondary
+                width: parent.width
+            }
+            Slider {
+                id: qualitySlider
+
+                width: parent.width
+                from: 0
+                to: 100
+                stepSize: 1
+                value: 90
+            }
+        }
+        footer: Row {
+            spacing: 8
+            padding: 12
+            ReviewActionButton {
+                objectName: "imageEditJpegQualityCancelButton"
+                text: qsTr("取消")
+                onClicked: jpegSaveOptions.reject()
+            }
+            ReviewActionButton {
+                objectName: "imageEditJpegQualitySaveButton"
+                text: qsTr("保存")
+                prominent: true
+                onClicked: {
+                    const quality = qualitySlider.value;
+                    control.lastJpegQuality = quality;
+                    jpegSaveOptions.close();
+                    if (control.imageEdit)
+                        control.imageEdit.saveCopy(control.jpegSaveTarget, true, "#ffffff", quality);
+                }
+            }
         }
     }
 }

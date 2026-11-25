@@ -1754,7 +1754,8 @@ QString ImageEditController::editedImageUrl() const {
 
 bool ImageEditController::saveCopy(const QUrl& target,
                                    const bool flattenAlpha,
-                                   const QColor& background) {
+                                   const QColor& background,
+                                   const int jpegQuality) {
     if (!active()) {
         setStatus(tr("没有正在编辑的图片。"));
         return false;
@@ -1796,7 +1797,11 @@ bool ImageEditController::saveCopy(const QUrl& target,
         setStatus(tr("无法写入 %1。").arg(QDir::toNativeSeparators(path)));
         return false;
     }
-    if (!output.save(&file, jpeg ? "JPEG" : "PNG")) {
+    // IMG-03: the quality is explicit, clamped, and echoed back in the status line - a
+    // compression tool must never write a quality the user cannot see. Qt's own default
+    // (75) is not used; kDefaultJpegQuality is the visible default.
+    const int quality = std::clamp(jpegQuality, 0, 100);
+    if (!output.save(&file, jpeg ? "JPEG" : "PNG", jpeg ? quality : -1)) {
         setStatus(tr("无法编码图片：%1").arg(QDir::toNativeSeparators(path)));
         return false;
     }
@@ -1806,7 +1811,11 @@ bool ImageEditController::saveCopy(const QUrl& target,
     }
     // The saved copy becomes the new clean baseline for the dirty indicator.
     impl_->history.setClean();
-    setStatus(tr("已另存副本：%1").arg(QDir::toNativeSeparators(path)));
+    // IMG-03: the quality is echoed back in the status line - a compression tool must never
+    // write a quality the user cannot see.
+    setStatus(
+        jpeg ? tr("已另存副本（JPEG 质量 %1）：%2").arg(quality).arg(QDir::toNativeSeparators(path))
+             : tr("已另存副本：%1").arg(QDir::toNativeSeparators(path)));
     return true;
 }
 

@@ -423,6 +423,61 @@ TEST(ImageEditControllerTests, SaveCopyWritesPngAndTransparencySurvives) {
     EXPECT_FALSE(QFileInfo::exists(sourcePath));
 }
 
+TEST(ImageEditControllerTests, SaveCopyJpegHonoursTheQualityParameter) {
+    ImageEditController controller;
+    setSource(controller, cornerImage(96, 96));
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    ASSERT_TRUE(controller.beginSession(
+        2,
+        QStringLiteral("original.png"),
+        QUrl::fromLocalFile(directory.filePath(QStringLiteral("original.png")))));
+
+    // PNG ignores the quality parameter entirely: the same pixels result with or without
+    // it, and the status line stays the plain one. This half runs everywhere, with or
+    // without the optional Qt JPEG plugin.
+    const QString pngPlain = directory.filePath(QStringLiteral("plain.png"));
+    const QString pngQuality = directory.filePath(QStringLiteral("quality.png"));
+    ASSERT_TRUE(controller.saveCopy(QUrl::fromLocalFile(pngPlain), false, QColor(Qt::white)));
+    ASSERT_TRUE(controller.saveCopy(QUrl::fromLocalFile(pngQuality), false, QColor(Qt::white), 30));
+    EXPECT_EQ(QFileInfo{pngPlain}.size(), QFileInfo{pngQuality}.size());
+    EXPECT_FALSE(controller.lastStatus().contains(QStringLiteral("质量")))
+        << "a PNG save must not claim a JPEG quality";
+
+    if (!ImageEditController::jpegEncodingAvailable()) {
+        GTEST_SKIP() << "this build cannot encode JPEG: the encoder-side half of the quality "
+                        "contract is unverified on this machine";
+    }
+
+    const auto saveAt = [&](const QString& name, const int quality) {
+        const QString path = directory.filePath(name);
+        EXPECT_TRUE(
+            controller.saveCopy(QUrl::fromLocalFile(path), false, QColor(Qt::white), quality));
+        return QFileInfo{path}.size();
+    };
+
+    // Quality must reach the encoder: a low quality is strictly smaller than a high one.
+    const qint64 lowSize = saveAt(QStringLiteral("low.jpg"), 10);
+    const qint64 highSize = saveAt(QStringLiteral("high.jpg"), 95);
+    EXPECT_GT(highSize, lowSize) << "the quality parameter must reach the encoder";
+
+    // The default argument is the visible 90 (kDefaultJpegQuality), not Qt's own 75:
+    // identical size to an explicit 90 save. Called without the fourth argument on purpose.
+    const QString defaultPath = directory.filePath(QStringLiteral("default.jpg"));
+    ASSERT_TRUE(controller.saveCopy(QUrl::fromLocalFile(defaultPath), false, QColor(Qt::white)));
+    const qint64 defaultSize = QFileInfo{defaultPath}.size();
+    const qint64 explicit90 = saveAt(QStringLiteral("explicit90.jpg"), 90);
+    EXPECT_EQ(defaultSize, explicit90) << "the default must be the documented 90, not Qt's 75";
+    EXPECT_TRUE(controller.lastStatus().contains(QStringLiteral("90")))
+        << "the status line must echo the quality actually used";
+
+    // Out-of-range values clamp instead of failing or wrapping.
+    EXPECT_EQ(saveAt(QStringLiteral("clamped-high.jpg"), 150),
+              saveAt(QStringLiteral("hundred.jpg"), 100));
+    EXPECT_EQ(saveAt(QStringLiteral("clamped-low.jpg"), -20),
+              saveAt(QStringLiteral("zero.jpg"), 0));
+}
+
 TEST(ImageEditControllerTests, SaveCopyRefusesJpegWithAlphaUntilABackgroundIsChosen) {
     ImageEditController controller;
     setSource(controller, alphaImage(16, 16));

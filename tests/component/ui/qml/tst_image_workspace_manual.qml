@@ -69,6 +69,8 @@ Item {
         // Call counters so the keyboard chords can be observed without a real history.
         property int undoCalls: 0
         property int redoCalls: 0
+        // Last saveCopy() call, so the JPEG quality chooser's wiring is observable.
+        property var lastSaveArgs: null
         property int selectedAnnotation: -1
         property int annotationCount: 0
         property bool smartSegmentAvailable: false
@@ -84,6 +86,15 @@ Item {
         function endSession() {
             active = false;
             sourceSlot = -1;
+        }
+        function saveCopy(target, flattenAlpha, background, quality) {
+            lastSaveArgs = {
+                "target": target,
+                "flattenAlpha": flattenAlpha,
+                "background": background,
+                "quality": quality
+            };
+            return true;
         }
         function undo() {
             undoCalls += 1;
@@ -859,6 +870,55 @@ Item {
                     "mode " + mode + " must hide the crosshair when the pointer leaves");
             }
             imageReview.compareMode = 0;
+        }
+
+        // IMG-03: a JPEG save asks for its quality first and passes it through to the
+        // controller. The tool exists to inspect compression, so the save must never pick a
+        // quality invisibly (Qt's default of 75 was exactly that).
+        function test_jpeg_save_asks_for_quality_and_passes_it_through() {
+            workspace.imageEdit = imageEditMock;
+            imageEditMock.beginSession(2, "mock", "mock");
+            imageEditMock.lastSaveArgs = null;
+            workspace.lastJpegQuality = 90;
+
+            const dialog = findChild(workspace, "imageEditJpegQualityDialog");
+            verify(dialog !== null);
+            dialog.open();
+            tryCompare(dialog, "visible", true);
+            // The chooser states the white compositing rather than assuming it.
+            const body = dialog.contentItem;
+            verify(body !== null);
+            let compositingStated = false;
+            for (var i = 0; i < body.children.length; ++i) {
+                if (body.children[i].text !== undefined
+                        && body.children[i].text.indexOf("白色") >= 0)
+                    compositingStated = true;
+            }
+            verify(compositingStated, "the dialog must state the white compositing");
+
+            dialog.quality = 42;
+            const save = findChild(workspace, "imageEditJpegQualitySaveButton");
+            const cancel = findChild(workspace, "imageEditJpegQualityCancelButton");
+            verify(save !== null && cancel !== null);
+            save.clicked();
+            verify(imageEditMock.lastSaveArgs !== null, "the save must have been issued");
+            compare(imageEditMock.lastSaveArgs.quality, 42, "the chosen quality reaches the controller");
+            compare(imageEditMock.lastSaveArgs.flattenAlpha, true);
+            compare(imageEditMock.lastSaveArgs.background, "#ffffff");
+            compare(workspace.lastJpegQuality, 42, "the choice is remembered for the next save");
+            tryCompare(dialog, "visible", false);
+
+            // Cancel writes nothing and keeps the remembered quality.
+            imageEditMock.lastSaveArgs = null;
+            workspace.lastJpegQuality = 55;
+            dialog.open();
+            tryCompare(dialog, "visible", true);
+            cancel.clicked();
+            tryCompare(dialog, "visible", false);
+            verify(imageEditMock.lastSaveArgs === null, "cancel must not save");
+
+            imageEditMock.endSession();
+            workspace.imageEdit = null;
         }
 
         // ---- FLOW3 single-directory stepping ------------------------------------------

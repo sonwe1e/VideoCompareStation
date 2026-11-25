@@ -22,6 +22,11 @@ namespace dvs::ui {
 // copy, but the difference pipeline and metrics keep using the committed originals.
 class ImageEditController final : public QObject {
     Q_OBJECT
+
+    // Default JPEG quality for saveCopy. 90, not Qt's 75: this is a quality-review tool,
+    // and a silently low default would re-introduce exactly the compression artefacts the
+    // user is inspecting. The save dialog shows the value, so the default is visible.
+    static constexpr int kDefaultJpegQuality = 90;
     Q_PROPERTY(bool active READ active NOTIFY stateChanged)
     Q_PROPERTY(bool editingVisible READ editingVisible WRITE setEditingVisible NOTIFY stateChanged)
     Q_PROPERTY(bool dirty READ dirty NOTIFY stateChanged)
@@ -162,7 +167,13 @@ public:
     // Writes the working copy as a new file. PNG keeps transparency; JPEG cannot, so a
     // JPEG target with alpha present requires flattenAlpha plus an opaque background.
     // Writing to the session's own source file is refused: edits are saved as a copy.
-    Q_INVOKABLE bool saveCopy(const QUrl& target, bool flattenAlpha, const QColor& background);
+    // jpegQuality is the JPEG quality (0-100, clamped) and is ignored for PNG; the default
+    // is kDefaultJpegQuality, which the save dialog shows explicitly - a compression tool
+    // must never pick a quality the user cannot see (IMG-03).
+    Q_INVOKABLE bool saveCopy(const QUrl& target,
+                              bool flattenAlpha,
+                              const QColor& background,
+                              int jpegQuality = kDefaultJpegQuality);
     // Composites the working copy onto an opaque background (JPEG has no alpha). Exposed
     // because the background rule must hold even when this build cannot encode JPEG.
     [[nodiscard]] static QImage flattenOntoBackground(const QImage& image,

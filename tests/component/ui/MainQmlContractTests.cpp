@@ -11974,7 +11974,8 @@ TEST(MainQmlContractTests, TimelineScrubDrivesThePlayheadAndTheReadouts) {
     const int totalFrames = harness.root->property("totalFrames").toInt();
     ASSERT_GT(totalFrames, 1);
     EXPECT_NEAR(harness.root->property("timelineProgress").toReal(),
-                40.0 / static_cast<double>(totalFrames - 1), 1e-6)
+                40.0 / static_cast<double>(totalFrames - 1),
+                1e-6)
         << "the playhead must follow the preview frame while scrubbing";
     EXPECT_TRUE(harness.root->property("frameText").toString().contains(QStringLiteral("松开跳转")))
         << "the release-to-seek hint must show while scrubbing";
