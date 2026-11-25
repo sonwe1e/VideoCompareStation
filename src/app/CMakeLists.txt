@@ -8,6 +8,8 @@ add_executable(
     evidence/EvidenceCommon.h
     evidence/ImageFolderEvidence.cpp
     evidence/ImageFolderEvidence.h
+    evidence/PerformanceHarness.cpp
+    evidence/PerformanceHarness.h
     evidence/PopupPixelProbe.cpp
     evidence/PopupPixelProbe.h
     evidence/UpgradeSettingsSmoke.cpp
