@@ -6756,7 +6756,13 @@ ApplicationWindow {
         readonly property real stageRight: {
             if (root.imageWorkspaceActive)
                 return imageWorkspaceLoader.x + imageWorkspaceLoader.width;
-            return root.drawerMode ? alignmentBar.x : viewportFrame.x + viewportFrame.width;
+            const stageEnd = viewportFrame.x + viewportFrame.width;
+            // A docked inspector owns the right column even though the canvas can extend beneath
+            // it, so a notice has to stop at its left edge in the docked arrangement too, not only
+            // in drawer mode where the stage edge already was that panel edge.
+            if (alignmentBar.visible && alignmentBar.width > 0)
+                return Math.min(stageEnd, alignmentBar.x);
+            return stageEnd;
         }
         readonly property real stageFloor: {
             if (root.imageWorkspaceActive) {
