@@ -6782,6 +6782,7 @@ ApplicationWindow {
         y: Math.round(root.chromeVisible ? notificationStack.stageFloor - 12 - notificationStack.height : chromeRestorePill.y + chromeRestorePill.height + 10)
 
         Rectangle {
+            objectName: "intentToast"
             visible: root.intentMessage.length > 0
             width: Math.min(notificationStack.noticeWidth, intentToastText.implicitWidth + 32)
             height: intentToastText.paintedHeight + 20
