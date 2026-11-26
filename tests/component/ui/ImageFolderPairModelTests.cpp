@@ -5,6 +5,7 @@
 #include <QTemporaryDir>
 #include <QUrl>
 
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <vector>
 
@@ -175,10 +176,20 @@ TEST_F(ImageFolderPairModelTests, RejectsMissingAndIdenticalFolders) {
     EXPECT_FALSE(model.loadFolders(QUrl::fromLocalFile(QStringLiteral("Z:/definitely/missing")),
                                    folderUrl(right_)));
     EXPECT_FALSE(model.errorText().isEmpty());
+    // A missing path is simply not a folder, so the sentence is the "must be folders" one. The
+    // property under test is the language, not the wording: user-facing reasons are not plain
+    // ASCII, which is what this checked before the strings were translated.
+    const QString reason = model.errorText();
+    EXPECT_TRUE(
+        std::any_of(reason.begin(), reason.end(), [](QChar c) { return c.unicode() > 0x7F; }))
+        << "the reason is user-visible text, so it is written in the product's language: "
+        << reason.toStdString();
     EXPECT_EQ(model.pairCount(), 0);
 
+    // The reason is read by the user in the sidebar, so it has to be written in the product's
+    // language; the assertion pins the sentence, not just its presence.
     EXPECT_FALSE(model.loadFolders(folderUrl(left_), folderUrl(left_)));
-    EXPECT_FALSE(model.errorText().isEmpty());
+    EXPECT_EQ(model.errorText(), QStringLiteral("请选择两个不同的文件夹。"));
 
     // A file is not a folder either.
     const QUrl fileUrl = writeFile(left_, "shot.png", "a");

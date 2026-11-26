@@ -241,7 +241,7 @@ bool ImageFolderPairModel::loadFolders(const QUrl& left, const QUrl& right) {
     const QFileInfo rightInfo{rightPath};
 
     if (leftPath.isEmpty() || rightPath.isEmpty()) {
-        errorText_ = tr("Select two folders to compare.");
+        errorText_ = tr("请选择两个文件夹进行对比。");
         beginResetModel();
         rows_.clear();
         endResetModel();
@@ -249,7 +249,7 @@ bool ImageFolderPairModel::loadFolders(const QUrl& left, const QUrl& right) {
         return false;
     }
     if (!leftInfo.isDir() || !rightInfo.isDir()) {
-        errorText_ = tr("Both selections must be folders.");
+        errorText_ = tr("两个选择都必须是文件夹。");
         beginResetModel();
         rows_.clear();
         endResetModel();
@@ -258,7 +258,7 @@ bool ImageFolderPairModel::loadFolders(const QUrl& left, const QUrl& right) {
     }
     if (QDir::cleanPath(leftInfo.absoluteFilePath()) ==
         QDir::cleanPath(rightInfo.absoluteFilePath())) {
-        errorText_ = tr("Choose two different folders.");
+        errorText_ = tr("请选择两个不同的文件夹。");
         beginResetModel();
         rows_.clear();
         endResetModel();
@@ -341,8 +341,7 @@ bool ImageFolderPairModel::openPairAt(const int row) {
         QString immediateError;
         const int requestId = asyncOpener_(pair.leftUrl, pair.rightUrl, row, &immediateError);
         if (requestId <= 0) {
-            errorText_ =
-                immediateError.isEmpty() ? tr("Could not open image pair.") : immediateError;
+            errorText_ = immediateError.isEmpty() ? tr("无法打开该图片对。") : immediateError;
             emit foldersChanged();
             return false;
         }
@@ -414,7 +413,7 @@ bool ImageFolderPairModel::openSingleSideAt(const int row) {
     QString immediateError;
     const int requestId = singleSideOpener_(url, row, &immediateError);
     if (requestId <= 0) {
-        errorText_ = immediateError.isEmpty() ? tr("Could not open image.") : immediateError;
+        errorText_ = immediateError.isEmpty() ? tr("无法打开该图片。") : immediateError;
         emit foldersChanged();
         return false;
     }
@@ -438,7 +437,7 @@ void ImageFolderPairModel::completeSingleSideOpen(const quint64 requestId,
     if (!success) {
         errorText_ = std::move(error);
         if (errorText_.isEmpty()) {
-            errorText_ = tr("Could not open image.");
+            errorText_ = tr("无法打开该图片。");
         }
         emit pendingPairChanged();
         emit foldersChanged();
@@ -486,7 +485,7 @@ void ImageFolderPairModel::completePairOpen(const quint64 requestId,
     if (!success) {
         errorText_ = std::move(error);
         if (errorText_.isEmpty()) {
-            errorText_ = tr("Could not open image pair.");
+            errorText_ = tr("无法打开该图片对。");
         }
         emit pendingPairChanged();
         emit foldersChanged();
