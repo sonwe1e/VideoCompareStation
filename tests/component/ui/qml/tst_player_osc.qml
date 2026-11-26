@@ -488,6 +488,28 @@ Item {
         // the user reported: hovering the bar used to make it disappear.
         // VP-L: the hover popup waits for the pointer to rest instead of flashing on a
         // pass-through, and leaving the timeline takes it away at once.
+        // VP-H: the jump field's rules live in a function so they can be pinned without the UI.
+        // A frame past the end is rejected rather than clamped: silently landing on the last
+        // frame would look like a successful jump to a frame that does not exist.
+        function test_frame_jump_parses_a_frame_index_within_the_edit_range() {
+            const total = osc.totalFrames;
+            verify(total > 2, "the fixture needs frames for the range cases");
+            compare(osc.parseFrameIndex("0"), 0);
+            compare(osc.parseFrameIndex(" 42 "), 42);
+            compare(osc.parseFrameIndex(String(total - 1)), total - 1);
+            compare(osc.parseFrameIndex(String(total)), -1, "past the last frame is rejected");
+            compare(osc.parseFrameIndex("-1"), -1);
+            compare(osc.parseFrameIndex("abc"), -1);
+            compare(osc.parseFrameIndex("12.5"), -1);
+            const field = findChild(osc, "frameJumpField");
+            verify(field !== null, "the field must exist even while hidden");
+            verify(!field.visible);
+            osc.frameJumpActive = true;
+            tryCompare(field, "visible", true);
+            osc.frameJumpActive = false;
+            tryCompare(field, "visible", false);
+        }
+
         function test_thumbnail_popup_waits_for_a_resting_pointer() {
             const timeline = findChild(osc, "timelineSlider");
             const popup = findChild(osc, "timelineThumbnailPopup");

@@ -116,6 +116,68 @@ Item {
     // and actually playing. Every arming site used to spell out the same three tests, so a new
     // site could forget one and bring back "the bar hides while paused" or "while docked".
     readonly property bool countdownAllowed: controllerState === 1 && !docked && playing
+
+    // VP-H: the only way to reach a known frame was walking - arrows, or a pixel of timeline that
+    // spans ~11 frames at 32x. Ctrl+G opens a small field for the frame index, the unit a review
+    // actually names. Parsing is a separate function so the rules are testable without the UI.
+    property bool frameJumpActive: false
+
+    function parseFrameIndex(text) {
+        const trimmed = String(text).trim();
+        if (!/^\d+$/.test(trimmed))
+            return -1;
+        const frame = Number(trimmed);
+        const last = Math.max(0, control.totalFrames - 1);
+        return frame >= 0 && frame <= last ? frame : -1;
+    }
+
+    Shortcut {
+        sequence: "Ctrl+G"
+        context: Qt.ApplicationShortcut
+        enabled: control.totalFrames > 0
+        onActivated: control.frameJumpActive = !control.frameJumpActive
+    }
+
+    Rectangle {
+        id: frameJumpField
+
+        objectName: "frameJumpField"
+        visible: control.frameJumpActive
+        z: 60
+        width: 240
+        height: jumpInput.implicitHeight + Theme.spaceMain * 2
+        anchors.centerIn: parent
+        radius: Theme.radiusMedium
+        color: Theme.raisedPanel
+        border.width: 1
+        border.color: Theme.focus
+
+        TextInput {
+            id: jumpInput
+
+            objectName: "frameJumpInput"
+            anchors.centerIn: parent
+            width: parent.width - Theme.spaceMain * 2
+            focus: control.frameJumpActive
+            color: Theme.primaryText
+            font.pixelSize: Theme.fontBody
+            selectByMouse: true
+            onAccepted: {
+                const frame = control.parseFrameIndex(text);
+                if (frame >= 0)
+                    control.seekRequested(frame);
+                control.frameJumpActive = false;
+            }
+            Keys.onEscapePressed: control.frameJumpActive = false
+        }
+
+        onVisibleChanged: {
+            if (visible) {
+                jumpInput.text = "";
+                jumpInput.forceActiveFocus();
+            }
+        }
+    }
     // VP-01: the timeline is being scrubbed right now. The transport bridges it so the shell
     // can drive the playhead, the frame counter and the timecode from the preview frame
     // instead of the last committed one while the pointer is down.
