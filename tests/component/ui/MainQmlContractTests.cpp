@@ -720,14 +720,20 @@ void countBindingLoops(const QtMsgType type,
 
 class BindingLoopCounter final {
 public:
-    BindingLoopCounter() { g_previousMessageHandler = qInstallMessageHandler(countBindingLoops); }
-    ~BindingLoopCounter() { qInstallMessageHandler(g_previousMessageHandler); }
+    BindingLoopCounter() {
+        g_previousMessageHandler = qInstallMessageHandler(countBindingLoops);
+    }
+    ~BindingLoopCounter() {
+        qInstallMessageHandler(g_previousMessageHandler);
+    }
     BindingLoopCounter(const BindingLoopCounter&) = delete;
     BindingLoopCounter& operator=(const BindingLoopCounter&) = delete;
     BindingLoopCounter(BindingLoopCounter&&) = delete;
     BindingLoopCounter& operator=(BindingLoopCounter&&) = delete;
 
-    [[nodiscard]] int count() const { return g_bindingLoopWarnings; }
+    [[nodiscard]] int count() const {
+        return g_bindingLoopWarnings;
+    }
 };
 
 // The loop rule has to hold for every case in this binary, at whatever size the case happens to
@@ -735,7 +741,9 @@ public:
 // for the whole suite and turns any loop into a teardown failure.
 class BindingLoopEnvironment final : public ::testing::Environment {
 public:
-    void SetUp() override { counter_ = std::make_unique<BindingLoopCounter>(); }
+    void SetUp() override {
+        counter_ = std::make_unique<BindingLoopCounter>();
+    }
 
     void TearDown() override {
         const int loops = counter_ != nullptr ? counter_->count() : -1;
@@ -9753,7 +9761,9 @@ TEST(MainQmlContractTests, StartupVideoOpenCommitsWorkspaceOnlyAfterSuccess) {
                   expectedIdentity.join(QStringLiteral("\n")));
         EXPECT_EQ(session->property("commitRevision").toInt(), revisionBefore + 1);
         EXPECT_FALSE(imageWorkspace->isVisible());
-        EXPECT_TRUE(viewport->hasActiveFocus());
+        // The video surface takes focus when the open commits, a frame after the request under
+        // load. This test does hold a WorkspaceHarness, so the bounded wait is available here.
+        EXPECT_TRUE(harness.waitUntil([&] { return viewport->hasActiveFocus(); }, 2000));
         EXPECT_TRUE(viewport->isEnabled());
         EXPECT_EQ(harness.imageReview.primaryPath(), QStringLiteral("retained-image"));
     }
