@@ -191,6 +191,31 @@ Item {
             waitForRendering(workspace);
         }
 
+        // Size is the other half of reachability: a control can be in the Tab chain and still be
+        // too small to hit reliably. The constant mirrors Theme.hitAreaMinimum, which this test tree
+        // cannot import.
+        function test_visible_tool_controls_meet_the_minimum_hit_area() {
+            const minimum = 32;
+            wait(0);
+            const names = ["imageOpenButton", "imageOpenPairButton", "imageSwapSidesButton",
+                "imageReplaceSidesButton", "imageEditStartButton", "imageCompareEditButton",
+                "imageDiscardEditButton", "imageCloseButton", "imageToggleSidebarButton"];
+            const undersized = [];
+            let measured = 0;
+            for (let i = 0; i < names.length; ++i) {
+                const control = findChild(workspace, names[i]);
+                if (control === null || !control.visible)
+                    continue;
+                ++measured;
+                if (control.width < minimum || control.height < minimum)
+                    undersized.push(names[i] + " " + Math.round(control.width) + "x"
+                        + Math.round(control.height));
+            }
+            verify(measured >= 3, "the audit must measure the controls, measured " + measured);
+            compare(undersized.length, 0,
+                "below the " + minimum + " px hit area: " + undersized.join(", "));
+        }
+
         // Same audit as the video transport: forceActiveFocus bypasses the Tab chain, so an
         // existing focus test cannot notice a control that lost activeFocusOnTab and became
         // mouse-only. Only visible controls are judged - an invisible one is correctly absent.
