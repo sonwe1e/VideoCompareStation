@@ -5760,6 +5760,7 @@ ApplicationWindow {
 
     TabbedInspector {
         id: alignmentBar
+        objectName: "alignmentBar"
 
         controller: root.controller
         preferences: root.preferences
