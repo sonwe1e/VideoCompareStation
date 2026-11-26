@@ -773,6 +773,13 @@ Item {
         compare(failureNotice.width, 240, "a long reason clamps to the allowed width, got "
                 + failureNotice.width);
         verify(failureNotice.height > 26, "the wrapped reason grows downwards instead");
+        // A stage narrow enough to leave no room must not delete the message: an error nobody can
+        // read is the same as no error, and the user cannot retry what they never saw.
+        failureNotice.maxWidth = 0;
+        wait(30);
+        compare(failureNotice.width, 200, "a refused open keeps a readable floor, got "
+                + failureNotice.width);
+        verify(failureNotice.height > 26, "and it wraps instead of growing sideways");
         failureNotice.maxWidth = 10000;
         wait(30);
         verify(failureNotice.width < 1000, "a short reason keeps its natural width: "
