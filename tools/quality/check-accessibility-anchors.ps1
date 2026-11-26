@@ -39,6 +39,10 @@ $anchors = @(
     },
     @{
         file = 'ComparisonViewport.qml'
+        pattern = 'Accessible\.name: qsTr\("差异不可用。%1"\)'
+        why = 'the difference-unavailable panel names which source has no frame for this one'
+    },    @{
+        file = 'ComparisonViewport.qml'
         pattern = 'Accessible\.name: control\.overlayDetail'
         why = 'the stage overlay explains a failed open; without this name it is silent'
     },
@@ -75,7 +79,7 @@ foreach ($anchor in $anchors) {
 }
 
 # A pattern list that silently shrank would pass every check above.
-if ($anchors.Count -lt 7) {
+if ($anchors.Count -lt 8) {
     throw "only $($anchors.Count) accessibility anchors are declared; the list lost entries"
 }
 

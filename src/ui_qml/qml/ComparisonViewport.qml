@@ -1557,6 +1557,11 @@ Rectangle {
         border.color: Theme.warningBorder
         border.width: 1
         z: 40
+        // A source missing this frame is a limit of the material, and this panel is the only place
+        // that says which source it is. Without a name the pane simply looks empty to a screen
+        // reader, and an empty pane reads as a defect in the tool rather than in the material.
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("差异不可用。%1").arg(control.differenceUnavailableDetail)
         anchors.centerIn: parent
 
         Column {

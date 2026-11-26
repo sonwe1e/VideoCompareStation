@@ -166,3 +166,8 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 - **A3（提示与停靠面板）**：**收盘，无缺口**。`noticeWidth = stageRight − stageLeft − 48` 且栈右对齐 `stageRight − 16`，
   故栈左边缘 ≥ `stageLeft + 32`，构造上不可能盖住面板；`tst_player_osc` 的
   `test_refused_open_notice_announces_its_reason` 守住宽度钳制（反例：去掉钳制后实测 552 → 失败）。
+- **UX-A11Y-PANELS（待处理，成体系）**：QML 里约 10 处错误/警告面板（`Theme.errorPanel` / `Theme.warningPanel`）
+  对可访问名的处理不一致。已逐个修掉 4 处（`OpenFailureNotice`、`ComparisonViewport` 的保留帧 banner、
+  舞台遮罩标题与详情、差异不可用面板），其余还**没有逐处核对**。
+  做法建议：一次把所有错误/警告面板列出来，逐处判定"是否需要被朗读"，需要的补 `Accessible.name` 并进
+  `check-accessibility-anchors.ps1`；不需要的写明理由，避免下一轮又从头判断。
