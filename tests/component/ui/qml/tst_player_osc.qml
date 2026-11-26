@@ -1548,6 +1548,44 @@ Item {
         // host action. The case below proves delivery and the explanation path in the disabled
         // state; this one proves the enabled path is pointer-reachable too, which the C++ contract
         // test cannot show because its synthetic press never arrives.
+        // The ring is drawn outside the chip (margins -2) and is keyboard-only. A unit test that
+        // only checks activeFocus cannot see whether the ring is actually rendered at the compact
+        // width, where the chip is smallest and the ring is easiest to lose.
+        function test_focus_ring_is_rendered_at_the_compact_width() {
+            const previousWidth = osc.width;
+            osc.width = 700;
+            osc.revealActive = true;
+            osc.playing = false;
+            osc.rangeExportVisible = true;
+            wait(0);
+            try {
+                const chip = findChild(osc, "transportExportRangeButton");
+                verify(chip !== null);
+                tryVerify(() => chip.visible && chip.width > 0);
+                chip.forceActiveFocus(Qt.TabFocusReason);
+                verify(chip.activeFocus, "the chip must take focus before the ring means anything");
+                waitForRendering(chip);
+                const rings = [];
+                for (let i = 0; i < chip.children.length; ++i) {
+                    if (chip.children[i].objectName === "rangeChipFocusRing")
+                        rings.push(chip.children[i]);
+                }
+                compare(rings.length, 1, "exactly one focus ring per chip");
+                const ring = rings[0];
+                verify(ring.visible, "the ring must be visible while the chip holds focus");
+                verify(ring.width >= chip.width + 3, "the ring must sit outside the chip, ring "
+                    + ring.width + " vs chip " + chip.width);
+                verify(ring.height >= chip.height + 3, "the ring must cover the chip height");
+                verify(ring.border.width >= 2, "a 1 px ring disappears on high-DPI screens");
+            } finally {
+                osc.width = previousWidth;
+                osc.revealActive = false;
+                osc.rangeExportVisible = false;
+                mouseMove(root, 2, 2);
+                wait(600);
+            }
+        }
+
         // A mouse-only control is invisible to keyboard users and no other case would notice:
         // forceActiveFocus() skips the Tab chain, so a chip that lost activeFocusOnTab would still
         // pass every existing focus test. This audits the property itself across the transport.

@@ -217,6 +217,7 @@ Item {
 
         // 2 px focus ring, keyboard arrival only (same contract as ReviewActionButton).
         Rectangle {
+            objectName: "rangeChipFocusRing"
             anchors.fill: parent
             anchors.margins: -2
             radius: chip.radius + 2
