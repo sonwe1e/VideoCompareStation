@@ -936,6 +936,10 @@ Rectangle {
                         }
                         Label {
                             objectName: "markerOverflowNotice"
+                            // Says that some alignment markers are not on the timeline - a limit of
+                            // the view, invisible to anyone who cannot see the row.
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: text
                             width: parent.width
                             visible: Boolean(control.controller) && Number(control.controller.alignmentTimelineMarkerOverflowCount) > 0
                             wrapMode: Text.WordWrap

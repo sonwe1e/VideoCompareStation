@@ -43,6 +43,26 @@ $anchors = @(
         why = 'an inexact pairing changes how the picture may be read'
     },
     @{
+        file = 'Main.qml'
+        pattern = 'Accessible\.name: root\.intentMessage'
+        why = 'the intent channel explains a refused or interrupted action'
+    },
+    @{
+        file = 'ImageWorkspace.qml'
+        pattern = 'Accessible\.name: control\.errorText'
+        why = 'the image workspace reports a failed action only through this text'
+    },
+    @{
+        file = 'TabbedInspector.qml'
+        pattern = 'Accessible\.role: Accessible\.StaticText\r?\n\s*Accessible\.name: text'
+        why = 'the overflow note says some alignment markers are not on the timeline'
+    },
+    @{
+        file = 'ComparisonViewport.qml'
+        pattern = 'Accessible\.name: candidateBannerText\.text'
+        why = 'the banner says the difference shown is a candidate pairing'
+    },
+    @{
         file = 'ImageWorkspace.qml'
         pattern = 'Accessible\.name: control\.marqueeNoticeText'
         why = 'copying a colour is confirmed only by this transient line'
@@ -114,7 +134,7 @@ foreach ($anchor in $anchors) {
 }
 
 # A pattern list that silently shrank would pass every check above.
-if ($anchors.Count -lt 15) {
+if ($anchors.Count -lt 19) {
     throw "only $($anchors.Count) accessibility anchors are declared; the list lost entries"
 }
 

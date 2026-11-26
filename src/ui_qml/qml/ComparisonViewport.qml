@@ -1662,6 +1662,10 @@ Rectangle {
         id: candidateDifferenceBanner
 
         objectName: "candidateDifferenceBanner"
+        // The banner says the difference shown is a candidate pairing, which changes what the
+        // whitened pixels mean.
+        Accessible.role: Accessible.StaticText
+        Accessible.name: candidateBannerText.text
         visible: control.chromeVisible && control.differenceMode && !control.dualDifferenceMode && control.selectedDifferenceEdge && Boolean(control.selectedDifferenceEdge.isCandidateOnlyDifference)
         radius: 5
         color: Theme.panel

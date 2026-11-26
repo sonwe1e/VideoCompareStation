@@ -6784,6 +6784,11 @@ ApplicationWindow {
 
         Rectangle {
             visible: root.intentMessage.length > 0
+            // The intent channel is how a refused or interrupted action explains itself - the mixed
+            // selection rejection and the unsaved-edit warning both arrive here - so it has to be
+            // announced, not only drawn on the glass.
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: root.intentMessage
             width: Math.min(notificationStack.noticeWidth, intentToastText.implicitWidth + 32)
             height: intentToastText.paintedHeight + 20
             radius: Theme.radiusLarge

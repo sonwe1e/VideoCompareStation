@@ -8466,6 +8466,9 @@ Rectangle {
 
             Text {
                 objectName: "imageWideErrorNotice"
+                // A refused or failed image action explains itself only here, and the row elides.
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: control.errorText
                 visible: control.errorText.length > 0
                 text: control.errorText
                 color: Theme.error
@@ -8863,6 +8866,9 @@ Rectangle {
                 id: compactErrorNotice
 
                 objectName: "imageCompactErrorNotice"
+                // Same message as the wide tier, so the compact tier must be audible too.
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: control.errorText
                 visible: control.compactChrome && control.errorText.length > 0
                 text: control.errorText
                 color: Theme.error
