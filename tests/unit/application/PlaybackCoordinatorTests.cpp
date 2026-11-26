@@ -2482,8 +2482,15 @@ TEST(PlaybackCoordinatorTests, FinalFrameAutoPausesAndPlayFromEndRestartsAtZero)
     ASSERT_TRUE(provider->postFrameReady(*finalFrame, makeFrameSet(finalFrame->frameId)));
     ASSERT_TRUE(render->waitForPublishedCount(2U));
     presentPublished(coordinator, render, 1U);
-    ASSERT_TRUE(waitUntil(
-        [&coordinator] { return coordinator->snapshot()->displayedFrame == domain::FrameId{11}; }));
+    // The final-frame path passes through kBuffering, so waiting only for displayedFrame can read
+    // the state mid-transition: one full run reported kBuffering here while the case passed five
+    // times in isolation. Wait for the state the case is about - a coordinator that never pauses
+    // still times out.
+    ASSERT_TRUE(waitUntil([&coordinator] {
+        const auto snapshot = coordinator->snapshot();
+        return snapshot->displayedFrame == domain::FrameId{11} &&
+               snapshot->playbackState == domain::PlaybackState::kPaused;
+    }));
     EXPECT_EQ(coordinator->snapshot()->playbackState, domain::PlaybackState::kPaused);
 
     ASSERT_EQ(coordinator->submit(
