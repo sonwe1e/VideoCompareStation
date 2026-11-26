@@ -144,6 +144,18 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex '^ui[.]player_osc$'
   空选择（纯头文件／纯 QML 改动）合法通过并明示。全量 `lint` 语义不变，是否必跑按上方选择表。
 - **单用例迭代约定**：迭代期用 `-TestRegex` 精确到单个用例（秒级反馈），每片改动结束时
   跑一次受影响套件全量，交付前按上方选择表补齐门禁；不要每轮编辑都跑整套套件。
+- **单函数迭代（`-TestFunction`）**：QML 套件在 CTest 里是"一个文件一个测试"，整届要跑
+  19–21 秒（`MainQmlContractTests` 整套约 426 秒）。`-TestFunction 'TestSuite::test_function'`
+  让包装器只运行选中的一个函数：命令、工作目录和环境仍从 CTest 元数据读取，函数名先与测试
+  宿主的 `-functions` 列表比对，拼错立即失败，不会伪装成产品失败。函数名不带末尾括号。
+
+  ```powershell
+  pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex '^ui.ImageWorkspaceManual$' -TestFunction 'ImageWorkspaceManual::test_arrow_keys_pan_a_magnified_picture_and_report_the_edge'
+  ```
+
+  实测同一函数 467–509 ms（整套 19–21 s）。C++ 用例本来就按 gtest 拆成独立 CTest 名，直接用
+  `-TestRegex 'ui.<Suite>.<Case>'` 即可（`MainQmlContractTests` 单例约 10 s）。`-TestFunction`
+  只用于迭代；结束时仍跑受影响套件全量，交付门禁不因此减少。
 
 慢检查应读取**本次任务**日志，比较进程 CPU 时间／I/O 在两个采样点之间是否变化，并核对当前
 命令和子进程；不能仅凭进程存在或累计 CPU 时间断言正常推进，也不能把 Ninja 的总步骤数当作

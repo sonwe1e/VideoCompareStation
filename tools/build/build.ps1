@@ -5,6 +5,7 @@
 #   pwsh tools/build/build.ps1 -Preset dev -Target format-check
 #   pwsh tools/build/build.ps1 -Preset dev -Target lint
 #   pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex 'ui.ImageReviewControllerTests'
+#   pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex 'ui.ImageWorkspaceManual' -TestFunction 'ImageWorkspaceManual::test_arrow_keys_pan_a_magnified_picture_and_report_the_edge'
 #   pwsh tools/build/build.ps1 -Preset dev -Test -TestJobs 2
 #   pwsh tools/build/build.ps1 -Preset dev -Test -TestGroup Sidebar -TestJobs 2
 [CmdletBinding()]
@@ -34,6 +35,12 @@ param(
     # overlap under this local override.
     [ValidateRange(-1, 64)]
     [int]$TestJobs = -1,
+    # One named function inside the selected QML suite instead of the whole suite, so a
+    # 20-second suite does not have to run for a 0.5-second check. The value is the test
+    # host's own selector ('TestSuite::test_function', no parentheses). The suite is still
+    # chosen with -TestRegex/-TestGroup: command line, working directory and environment
+    # come from CTest metadata, never from a table that could drift.
+    [string]$TestFunction = '',
     [switch]$TestOnly,
     [string]$VcpkgRoot = '',
     [string]$VcvarsAll = '',
@@ -61,6 +68,20 @@ if (($TestGroup -or $FullMatrix -or $PSBoundParameters.ContainsKey('TestJobs')) 
 }
 if ($FullMatrix -and -not $TestGroup) {
     throw '-FullMatrix is only needed with -TestGroup; other test runs already keep the matrix.'
+}
+if ($TestFunction) {
+    if (-not ($Test -or $TestOnly)) {
+        throw '-TestFunction requires -Test or -TestOnly.'
+    }
+    if (-not $TestRegex -and -not $TestGroup) {
+        throw '-TestFunction needs -TestRegex or -TestGroup to select the QML suite it runs in.'
+    }
+    if ($TestFunction -notmatch '^[A-Za-z_][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*$') {
+        throw "-TestFunction must be 'TestSuite::test_function' without trailing parentheses: $TestFunction"
+    }
+    if ($PSBoundParameters.ContainsKey('TestJobs')) {
+        throw '-TestFunction runs one function and does not accept -TestJobs.'
+    }
 }
 $testGroups = @{
     Core = '^(domain|application|presentation)[.]'
@@ -109,6 +130,89 @@ function Invoke-BuildTool {
     & $Executable @ToolArguments
     if ($LASTEXITCODE -ne 0) {
         throw "Command failed (exit $LASTEXITCODE): $Executable $($ToolArguments -join ' ')"
+    }
+}
+
+# -TestFunction: one named QML test function instead of the whole suite. The suite's
+# command, working directory and environment come from CTest's own metadata
+# (--show-only=json-v1) instead of a maintainable-by-hand table, so a renamed binary or a
+# moved .qml file cannot leave a stale invocation behind. The function is checked against
+# the host's own -functions list first: a typo must fail here, loudly, instead of looking
+# like a product failure in the host's exit code.
+function Invoke-SingleTestFunction {
+    param([string]$Selector, [string]$FunctionName)
+    $metadataText = & $env:CTEST_EXECUTABLE --preset $Preset --show-only=json-v1 -R $Selector 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        throw "ctest could not list the selected test (exit $LASTEXITCODE): $Selector"
+    }
+    $firstJsonLine = 0
+    while ($firstJsonLine -lt $metadataText.Count -and
+        -not ([string]$metadataText[$firstJsonLine]).TrimStart().StartsWith('{')) {
+        $firstJsonLine += 1
+    }
+    if ($firstJsonLine -ge $metadataText.Count) {
+        throw "ctest did not report test metadata for '$Selector'."
+    }
+    $metadata = ($metadataText[$firstJsonLine..($metadataText.Count - 1)] -join "`n") | ConvertFrom-Json
+    $tests = if ($metadata.PSObject.Properties['tests']) { @($metadata.tests | Where-Object { $_ }) } else { @() }
+    if ($tests.Count -ne 1) {
+        throw "-TestFunction needs exactly one selected test; '$Selector' matched $($tests.Count)."
+    }
+    $test = $tests[0]
+    $command = @($test.command | ForEach-Object { [string]$_ })
+    $inputIndex = [Array]::IndexOf($command, '-input')
+    if ($inputIndex -lt 1 -or $inputIndex -ge $command.Count - 1) {
+        throw "The selected test '$($test.name)' does not run a QML file; use -TestRegex 'ui.<Suite>.<Case>' for C++ cases."
+    }
+    $environment = @{}
+    $workingDirectory = ''
+    foreach ($property in @($test.properties | Where-Object { $_ })) {
+        if ($property.name -eq 'WORKING_DIRECTORY') {
+            $workingDirectory = [string]$property.value
+        } elseif ($property.name -eq 'ENVIRONMENT') {
+            foreach ($entry in @($property.value | Where-Object { $_ })) {
+                $pair = ([string]$entry) -split '=', 2
+                if ($pair.Count -eq 2) { $environment[$pair[0]] = $pair[1] }
+            }
+        }
+    }
+    if (-not $workingDirectory) {
+        $workingDirectory = Split-Path -Parent $command[0]
+    }
+    $previousEnvironment = @{}
+    $exitCode = 0
+    try {
+        Push-Location -LiteralPath $workingDirectory
+        foreach ($name in $environment.Keys) {
+            $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+            [Environment]::SetEnvironmentVariable($name, $environment[$name], 'Process')
+        }
+        # Qt Quick Test writes the -functions list to stderr, so both streams are captured;
+        # only lines carrying the '::' selector shape are kept (the list is one name per
+        # line, with a trailing '()' that the selector argument must not carry).
+        $functionOutput = & $command[0] '-input' $command[$inputIndex + 1] '-functions' 2>&1
+        $functionExit = $LASTEXITCODE
+        if ($functionExit -ne 0) {
+            throw "The test host could not list its functions (exit $functionExit): $($test.name)"
+        }
+        $knownFunctions = @($functionOutput |
+            Where-Object { ([string]$_) -match '::' } |
+            ForEach-Object { ([string]$_) -replace '\(\)\s*$', '' })
+        if ($knownFunctions -notcontains $FunctionName) {
+            throw "-TestFunction '$FunctionName' is not a function of '$($test.name)'."
+        }
+        Write-Host "single test function: $($test.name) -> $FunctionName"
+        $runArguments = @($command[1..($command.Count - 1)]) + @($FunctionName)
+        & $command[0] @runArguments
+        $exitCode = $LASTEXITCODE
+    } finally {
+        foreach ($name in $previousEnvironment.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process')
+        }
+        Pop-Location
+    }
+    if ($exitCode -ne 0) {
+        throw "Test function failed (exit $exitCode): $FunctionName"
     }
 }
 
@@ -481,13 +585,15 @@ try {
         # the preset's serial price; two jobs on the already-bounded CPU set cut that wall
         # time without touching CI (which never passes a selector through this wrapper's
         # auto path) or the unfiltered full-suite run.
-        $effectiveTestJobs = $TestJobs
-        if ($effectiveTestJobs -lt 0) {
-            $effectiveTestJobs = if ($TestRegex -or $TestGroup) { [math]::Min(2, $resourceState.CpuCount) } else { 0 }
-        }
-        if ($effectiveTestJobs -gt 0) {
-            $testArgs += @('-j', $effectiveTestJobs)
-            Write-Host "test parallelism: -j $effectiveTestJobs (selector auto; -TestJobs 0 keeps the preset value)"
+        if (-not $TestFunction) {
+            $effectiveTestJobs = $TestJobs
+            if ($effectiveTestJobs -lt 0) {
+                $effectiveTestJobs = if ($TestRegex -or $TestGroup) { [math]::Min(2, $resourceState.CpuCount) } else { 0 }
+            }
+            if ($effectiveTestJobs -gt 0) {
+                $testArgs += @('-j', $effectiveTestJobs)
+                Write-Host "test parallelism: -j $effectiveTestJobs (selector auto; -TestJobs 0 keeps the preset value)"
+            }
         }
         # Keep timed UI/shutdown tests schedulable without releasing the CPU budget.
         # BelowNormal is useful for compilers but can consume an application's deadline
@@ -497,7 +603,11 @@ try {
             $resourceState.Process.PriorityClass = [Diagnostics.ProcessPriorityClass]::Normal
             $env:DVS_GATE_RESOURCE_PROFILE = "bounded-test-$($resourceState.CpuCount)-cpu"
             Write-Host "test resources: CPUs=$($resourceState.CpuCount); priority=Normal; affinity remains bounded"
-            Invoke-BuildTool $env:CTEST_EXECUTABLE $testArgs
+            if ($TestFunction) {
+                Invoke-SingleTestFunction -Selector $TestRegex -FunctionName $TestFunction
+            } else {
+                Invoke-BuildTool $env:CTEST_EXECUTABLE $testArgs
+            }
         } finally {
             $resourceState.Process.PriorityClass = [Diagnostics.ProcessPriorityClass]::BelowNormal
             $env:DVS_GATE_RESOURCE_PROFILE = $buildResourceProfile
