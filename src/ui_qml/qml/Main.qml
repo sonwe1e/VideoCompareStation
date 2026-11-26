@@ -5760,7 +5760,6 @@ ApplicationWindow {
 
     TabbedInspector {
         id: alignmentBar
-        objectName: "alignmentBar"
 
         controller: root.controller
         preferences: root.preferences
@@ -6756,13 +6755,7 @@ ApplicationWindow {
         readonly property real stageRight: {
             if (root.imageWorkspaceActive)
                 return imageWorkspaceLoader.x + imageWorkspaceLoader.width;
-            const stageEnd = viewportFrame.x + viewportFrame.width;
-            // A docked inspector owns the right column even though the canvas can extend beneath
-            // it, so a notice has to stop at its left edge in the docked arrangement too, not only
-            // in drawer mode where the stage edge already was that panel edge.
-            if (alignmentBar.visible && alignmentBar.width > 0)
-                return Math.min(stageEnd, alignmentBar.x);
-            return stageEnd;
+            return root.drawerMode ? alignmentBar.x : viewportFrame.x + viewportFrame.width;
         }
         readonly property real stageFloor: {
             if (root.imageWorkspaceActive) {
@@ -6782,7 +6775,6 @@ ApplicationWindow {
         y: Math.round(root.chromeVisible ? notificationStack.stageFloor - 12 - notificationStack.height : chromeRestorePill.y + chromeRestorePill.height + 10)
 
         Rectangle {
-            objectName: "intentToast"
             visible: root.intentMessage.length > 0
             width: Math.min(notificationStack.noticeWidth, intentToastText.implicitWidth + 32)
             height: intentToastText.paintedHeight + 20
