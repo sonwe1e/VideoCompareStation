@@ -191,6 +191,29 @@ Item {
             waitForRendering(workspace);
         }
 
+        // Same audit as the video transport: forceActiveFocus bypasses the Tab chain, so an
+        // existing focus test cannot notice a control that lost activeFocusOnTab and became
+        // mouse-only. Only visible controls are judged - an invisible one is correctly absent.
+        function test_visible_tool_controls_stay_in_the_tab_chain() {
+            wait(0);
+            const names = ["imageOpenButton", "imageOpenPairButton", "imageSwapSidesButton",
+                "imageReplaceSidesButton", "imageEditStartButton", "imageCompareEditButton",
+                "imageDiscardEditButton", "imageCloseButton", "imageToggleSidebarButton"];
+            const offenders = [];
+            let visibleControls = 0;
+            for (let i = 0; i < names.length; ++i) {
+                const control = findChild(workspace, names[i]);
+                if (control === null || !control.visible)
+                    continue;
+                ++visibleControls;
+                if (!control.activeFocusOnTab)
+                    offenders.push(names[i]);
+            }
+            verify(visibleControls >= 3, "the audit must see the workspace controls, saw " + visibleControls);
+            compare(offenders.length, 0,
+                "these visible tool controls left the Tab chain: " + offenders.join(", "));
+        }
+
         function test_pixelGridRequiresPhysicalMagnificationAndNearest() {
             const image = findChild(workspace, "imageViewport-2");
             const grid = findChild(workspace, "imagePixelGrid-2");
