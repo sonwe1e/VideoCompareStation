@@ -1548,6 +1548,59 @@ Item {
         // host action. The case below proves delivery and the explanation path in the disabled
         // state; this one proves the enabled path is pointer-reachable too, which the C++ contract
         // test cannot show because its synthetic press never arrives.
+        // Legibility is a colour relationship, and nothing measured it: a palette tweak could drop
+        // a label below the WCAG AA threshold and every behaviour test would still pass. This reads
+        // the REAL colours off the rendered chip instead of mirroring the theme constants.
+        function test_chip_label_keeps_wcag_contrast_on_its_fill() {
+            function channel(value) {
+                const c = value / 255;
+                return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+            }
+            function luminance(color) {
+                const text = "#" + color.toString().replace("#", "").substring(0, 6);
+                const r = parseInt(text.substring(1, 3), 16);
+                const g = parseInt(text.substring(3, 5), 16);
+                const b = parseInt(text.substring(5, 7), 16);
+                return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+            }
+            function contrast(first, second) {
+                const a = luminance(first) + 0.05;
+                const b = luminance(second) + 0.05;
+                return a > b ? a / b : b / a;
+            }
+
+            osc.revealActive = true;
+            osc.playing = false;
+            osc.rangeExportVisible = true;
+            osc.inFrame = 0;
+            osc.outFrame = 5;
+            wait(0);
+            try {
+                const chip = findChild(osc, "transportExportRangeButton");
+                verify(chip !== null);
+                tryVerify(() => chip.visible && chip.width > 0);
+                let label = null;
+                for (let i = 0; i < chip.children.length; ++i) {
+                    const child = chip.children[i];
+                    if (child.text !== undefined && child.text.length > 0) {
+                        label = child;
+                        break;
+                    }
+                }
+                verify(label !== null, "the chip must carry a text label to measure");
+                const ratio = contrast(label.color, chip.color);
+                verify(ratio >= 4.5, "chip label contrast " + ratio.toFixed(2)
+                    + ":1 is below the 4.5:1 WCAG AA threshold");
+            } finally {
+                osc.revealActive = false;
+                osc.rangeExportVisible = false;
+                osc.inFrame = -1;
+                osc.outFrame = -1;
+                mouseMove(root, 2, 2);
+                wait(600);
+            }
+        }
+
         // A control smaller than the theme's minimum hit area is hard to hit with a touchpad and
         // worse with a touch screen, and no existing case measures size - they assert behaviour.
         // The constant mirrors Theme.hitAreaMinimum (the test tree cannot import VcsTheme.js).
