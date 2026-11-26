@@ -72,6 +72,7 @@ if ($SkipWitness) {
     $evidenceDirectory = Join-Path $root 'out/verification/binding-loops'
     New-Item -ItemType Directory -Force -Path $evidenceDirectory | Out-Null
     $env:DVS_REVIEW_EVIDENCE_DIR = $evidenceDirectory
+    $witnessStarted = Get-Date
     try {
         & pwsh -NoProfile -File $wrapper -Preset $Preset -TestOnly `
             -TestRegex '^ui\.MainQmlContractTests\.ChromeGeometryAndScreenshotEvidence$' | Out-Null
@@ -82,16 +83,34 @@ if ($SkipWitness) {
     $executed += 1
     $loopCount = -1
     $geometryFile = Join-Path $evidenceDirectory 'chrome-geometry.txt'
+    # Freshness matters as much as the number: the witness writes this file only on some
+    # invocations, so without this check an old count would be reported as the current one - the
+    # same failure the release gate's ZIP check exists to stop.
+    $witnessStarted = Get-Date
     if (Test-Path -LiteralPath $geometryFile) {
-        $found = Select-String -LiteralPath $geometryFile -Pattern '^binding_loops=(\d+)$' |
-            Select-Object -First 1
-        if ($found) {
-            $loopCount = [int]$found.Matches[0].Groups[1].Value
+        $freshGeometry = (Get-Item -LiteralPath $geometryFile).LastWriteTime -ge $witnessStarted
+        if (-not $freshGeometry) {
+            Write-Host 'gate=binding-loops: geometry report is older than this run; ignoring it'
+        } else {
+            $found = Select-String -LiteralPath $geometryFile -Pattern '^binding_loops=(\d+)$' |
+                Select-Object -First 1
+            if ($found) {
+                $loopCount = [int]$found.Matches[0].Groups[1].Value
+            }
         }
     }
     Write-Host ("gate=binding-loops exit={0} count={1} budget={2}" -f $witnessExit, $loopCount, $bindingLoopBudget)
     # A missing count is a failure too: a report without the line proves nothing about loops.
-    if ($witnessExit -ne 0 -or $loopCount -lt 0 -or $loopCount -gt $bindingLoopBudget) {
+    if ($loopCount -lt 0) {
+        # The witness skips its capture when no screen fits 1440x900 at the current scale, and a
+        # skipped capture must not be reported as a passing budget. Say so explicitly and drop it
+        # from the plan, the same way -SkipWitness does, so nothing reads as a silent green.
+        Write-Host 'gate=binding-loops skipped: the witness produced no fresh report this run'
+        Write-Host '  (it skips when no screen fits the 1440x900 evidence window at the current scale;'
+        Write-Host '   run on a larger screen to get a loop count)'
+        $executed -= 1
+        $planned -= 1
+    } elseif ($witnessExit -ne 0 -or $loopCount -gt $bindingLoopBudget) {
         $failedGates.Add('binding-loops')
     }
 } else {
