@@ -43,6 +43,7 @@ pwsh tools/quality/check-build-scripts.ps1
 pwsh tools/quality/check-script-integrity.ps1
 pwsh tools/quality/check-hardcoded-paths.ps1
 pwsh tools/quality/check-qml-resources.ps1
+pwsh tools/quality/run-gates.ps1
 ```
 
 `-Doctor` 只读检查所选工具、缓存路径、已有生产对象的头文件依赖和下方环境自检结论；没有对象时
