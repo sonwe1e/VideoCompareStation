@@ -487,8 +487,8 @@ TEST_F(PairMetricsServiceTests, RetainedScratchIsReportedAndBoundedPerSession) {
     // about retention rather than about publish timing, and the deadline still fails the test when
     // nothing is ever retained.
     const auto retentionDeadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
-    while (service.retainedScratchBytes() <= retainedBefore
-           && std::chrono::steady_clock::now() < retentionDeadline) {
+    while (service.retainedScratchBytes() <= retainedBefore &&
+           std::chrono::steady_clock::now() < retentionDeadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds{2});
     }
     EXPECT_EQ(service.retainedScratchBytes(), retainedBefore + perFrame * 2U);

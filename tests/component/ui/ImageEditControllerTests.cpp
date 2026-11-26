@@ -73,7 +73,6 @@ void setSource(ImageEditController& controller, const QImage& image) {
 
 } // namespace
 
-
 // IMG-09: a text annotation is no longer write-once. The wording can be read back and
 // rewritten in place as an undoable step, so a typo costs a keystroke instead of deleting
 // the whole label and typing it again.

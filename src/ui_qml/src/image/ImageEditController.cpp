@@ -685,7 +685,8 @@ public:
     class EditAnnotationTextCommand final : public QUndoCommand {
     public:
         EditAnnotationTextCommand(Impl* owner, const int index, QString previous, QString updated)
-            : owner_(owner), index_(index), previous_(std::move(previous)), updated_(std::move(updated)) {
+            : owner_(owner), index_(index), previous_(std::move(previous)),
+              updated_(std::move(updated)) {
             setText(ImageEditController::tr("修改标注文字"));
         }
 
@@ -1786,8 +1787,8 @@ bool ImageEditController::updateAnnotationText(const int index, const QString& t
         return false;
     }
     const QString previous = annotation.text;
-    impl_->pushStep(std::make_unique<Impl::EditAnnotationTextCommand>(
-        impl_.get(), index, previous, trimmed));
+    impl_->pushStep(
+        std::make_unique<Impl::EditAnnotationTextCommand>(impl_.get(), index, previous, trimmed));
     setStatus(tr("已修改标注文字。"));
     return true;
 }
