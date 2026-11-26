@@ -2463,6 +2463,24 @@ TEST(MainQmlContractTests, NarrowWindowKeepsViewportCornerControlsReachable) {
 // ui.vcs_theme. This is the drift guard in the implementation direction - a control that
 // silently falls back to a literal 12 px label or a 30 px hit area fails here even though the
 // token itself still reads correctly.
+// The window title was a literal for a long time, so several review windows looked identical in the
+// taskbar. The composition has its own case; this one proves the QML actually calls it - a stray
+// literal would leave that case passing and the window unchanged.
+TEST(MainQmlContractTests, WindowTitleComesFromTheCompositionRule) {
+    // A version the QML cannot have hardcoded, so a leftover literal fails this case even though
+    // the fallback text alone would look identical when the application version is empty.
+    const QString previousVersion = QCoreApplication::applicationVersion();
+    QCoreApplication::setApplicationVersion(QStringLiteral("9.9.9-title-probe"));
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.settle();
+    auto* const window = harness.window;
+    ASSERT_NE(window, nullptr);
+    EXPECT_EQ(window->title().toStdString(),
+              std::string("CompareStation 9.9.9-title-probe — 视觉审查"))
+        << "the window title is produced by WindowTitle.compose, not left as a literal";
+    QCoreApplication::setApplicationVersion(previousVersion);
+}
 TEST(MainQmlContractTests, DesignTokensGovernKeyControlMetrics) {
     WorkspaceHarness harness;
     harness.shell->setInspectorVisible(true);
