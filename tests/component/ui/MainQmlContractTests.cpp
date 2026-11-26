@@ -16664,6 +16664,14 @@ TEST(MainQmlContractTests, ChromeGeometryAndScreenshotEvidence) {
     recordItem("video960", QStringLiteral("transport"), true);
     recordItem("video960", QStringLiteral("mediaViewportFocusTarget"), true);
     recordItem("video960", QStringLiteral("viewportPixelReadoutPlate"));
+    // The compact transport height is the sum of its visible layers plus one spacing step between
+    // consecutive layers, so the total alone cannot say which layer is worth shrinking. Recording
+    // the layers makes the next attempt at a compact-tier reduction answerable from evidence
+    // instead of from arithmetic in a comment.
+    recordItem("video960", QStringLiteral("transportPlaybackLayer"), true);
+    recordItem("video960", QStringLiteral("transportRangeRow"), true);
+    recordItem("video960", QStringLiteral("transportProtocolRow"));
+    recordItem("video960", QStringLiteral("transportExpandedLayer"));
 
     // ---- Image workspace: one pair, every comparison mode + edit mode. ----
     QImage imageA(320, 240, QImage::Format_ARGB32);
