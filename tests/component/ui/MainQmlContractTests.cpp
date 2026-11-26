@@ -12402,6 +12402,21 @@ TEST(MainQmlContractTests, ImageShortcutHelpDescribesTheRealEntries) {
     shortcutHelp->setProperty("imagePreset", true);
     shortcutHelp->setProperty("playerPreset", false);
     const QVariantList model = shortcutHelp->property("shortcutModel").toList();
+    // Nothing from the video presets may leak in: the overlay switches lists wholesale, and a merge
+    // would tell image users about a timeline and a frame jump they do not have.
+    const auto hasKeys = [](const QVariantList& rows, const QString& keys) {
+        for (const QVariant& entry : rows) {
+            const QVariantList pair = entry.toList();
+            if (pair.size() == 2 && pair.front().toString() == keys) {
+                return true;
+            }
+        }
+        return false;
+    };
+    EXPECT_FALSE(hasKeys(model, QStringLiteral("Ctrl+G")))
+        << "the frame-jump shortcut belongs to the video presets";
+    EXPECT_FALSE(hasKeys(model, QStringLiteral("时间线滚轮")))
+        << "the timeline wheel shortcut belongs to the video presets";
     const auto descriptionFor = [](const QVariantList& rows, const QString& keys) {
         for (const QVariant& entry : rows) {
             const QVariantList pair = entry.toList();
