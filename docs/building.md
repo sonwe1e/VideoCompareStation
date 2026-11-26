@@ -44,6 +44,7 @@ pwsh tools/quality/check-script-integrity.ps1
 pwsh tools/quality/check-hardcoded-paths.ps1
 pwsh tools/quality/check-qml-resources.ps1
 pwsh tools/quality/check-vcpkg-baseline.ps1
+pwsh tools/quality/check-global-define-duplicates.ps1
 pwsh tools/quality/run-gates.ps1
 ```
 

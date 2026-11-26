@@ -116,6 +116,20 @@ if(DVS_BUILD_DESKTOP)
             -File "${PROJECT_SOURCE_DIR}/tools/quality/check-vcpkg-baseline.ps1"
     )
 
+    # A source file that re-declares a macro CMake already defines breaks /WX builds, and only in a
+    # tree that recompiles that file - which is how the release preset broke while dev stayed green.
+    dvs_add_test(
+        NAME quality.global-define-duplicates
+        LAYER unit
+        MODULE app
+        TIMEOUT 60
+        COMMAND
+            "${DVS_POWERSHELL_EXECUTABLE}"
+            -NoLogo
+            -NoProfile
+            -File "${PROJECT_SOURCE_DIR}/tools/quality/check-global-define-duplicates.ps1"
+    )
+
     # Design-token drift ratchet: no QML font size, radius, duration, spacing or sub-32px
     # interactive target may grow past the recorded baseline without a token behind it.
     dvs_add_test(
