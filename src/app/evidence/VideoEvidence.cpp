@@ -436,6 +436,11 @@ runVideoEvidence(int& argc, char** argv, const VideoEvidenceInvocation& invocati
             recordGeometry("default", "activeSourceStrip");
             recordGeometry("default", "compareModeBar");
             recordGeometry("default", "transport");
+            // VP-L: the thumbnail popup and the transport status row share the transport area, so
+            // their real geometry belongs in the record. The popup is hidden here (it needs a
+            // resting pointer), and a hidden item still reports where it would appear.
+            recordGeometry("default", "playbackStatusText");
+            recordGeometry("default", "timelineThumbnailPopup");
             captureWindow("video-real-default.png", 0.03);
             runtime->preferences()->setViewMode(
                 dvs::ui::ReviewPreferencesController::ViewMode::Difference);
