@@ -121,6 +121,10 @@ Item {
     // spans ~11 frames at 32x. Ctrl+G opens a small field for the frame index, the unit a review
     // actually names. Parsing is a separate function so the rules are testable without the UI.
     property bool frameJumpActive: false
+    // Why the last jump was refused. The field used to close silently on invalid input, so a typo
+    // looked identical to a successful jump that went nowhere; the field now stays open with the
+    // reason until the text changes.
+    property string frameJumpHint: ""
     // VP-H (timecode half): the OSC only ever saw the formatted timecode, so it could not turn one
     // back into a frame. The host passes the numeric rate; without it timecode input is refused
     // rather than guessed.
@@ -164,7 +168,7 @@ Item {
         visible: control.frameJumpActive
         z: 60
         width: 240
-        height: jumpInput.implicitHeight + Theme.spaceMain * 2
+        height: jumpInput.implicitHeight + Theme.spaceMain * 2 + (control.frameJumpHint.length > 0 ? frameJumpHintText.implicitHeight + Theme.spaceMicro : 0)
         anchors.centerIn: parent
         radius: Theme.radiusMedium
         color: Theme.raisedPanel
@@ -183,11 +187,37 @@ Item {
             selectByMouse: true
             onAccepted: {
                 const frame = control.parseFrameIndex(text);
-                if (frame >= 0)
+                if (frame >= 0) {
+                    control.frameJumpHint = "";
                     control.seekRequested(frame);
+                    control.frameJumpActive = false;
+                } else {
+                    // Keep the field open: closing on a rejected value hid the fact that nothing
+                    // happened, and the user had to start over to find out why.
+                    control.frameJumpHint = control.totalFrames > 0 ? qsTr("无法跳转：请输入 0–%1 的帧号或 HH:MM:SS:FF").arg(control.totalFrames - 1) : qsTr("无法跳转：尚未载入可跳转的媒体");
+                }
+            }
+            onTextChanged: control.frameJumpHint = ""
+            Keys.onEscapePressed: {
+                control.frameJumpHint = "";
                 control.frameJumpActive = false;
             }
-            Keys.onEscapePressed: control.frameJumpActive = false
+        }
+
+        Text {
+            id: frameJumpHintText
+
+            objectName: "frameJumpHint"
+            visible: control.frameJumpHint.length > 0
+            anchors.top: jumpInput.bottom
+            anchors.topMargin: Theme.spaceMicro
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: parent.width - Theme.spaceMain * 2
+            wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignHCenter
+            color: Theme.mutedText
+            font.pixelSize: Theme.fontSecondary
+            text: control.frameJumpHint
         }
 
         onVisibleChanged: {

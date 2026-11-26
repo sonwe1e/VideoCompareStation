@@ -524,6 +524,25 @@ Item {
             if (totalFrames > 0)
                 compare(osc.parseFrameIndex("99:00:00:00"), -1, "past the end is rejected");
             osc.frameRate = 0;
+
+            // A refused value must keep the field open and explain itself: closing silently made a
+            // typo look like a jump that went nowhere.
+            osc.frameJumpActive = true;
+            const jumpInput = findChild(osc, "frameJumpInput");
+            const jumpHint = findChild(osc, "frameJumpHint");
+            verify(jumpInput !== null && jumpHint !== null);
+            tryCompare(jumpInput, "visible", true);
+            verify(!jumpHint.visible, "no hint before the first attempt");
+            jumpInput.forceActiveFocus();
+            jumpInput.text = "999999";
+            keyClick(Qt.Key_Return);
+            verify(osc.frameJumpActive, "a refused value keeps the field open");
+            verify(jumpHint.visible, "the refusal must be explained");
+            jumpInput.text = "5";
+            verify(!jumpHint.visible, "editing clears the hint");
+            jumpInput.forceActiveFocus();
+            keyClick(Qt.Key_Return);
+            verify(!osc.frameJumpActive, "an accepted value closes the field");
         }
 
         function test_thumbnail_popup_waits_for_a_resting_pointer() {
