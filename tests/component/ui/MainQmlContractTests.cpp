@@ -2468,6 +2468,33 @@ TEST(MainQmlContractTests, NarrowWindowKeepsViewportCornerControlsReachable) {
 // literal would leave that case passing and the window unchanged.
 // The window opens on the card with nothing open. A keyboard user who presses Enter first must be
 // able to open something, so the primary entry has to own the initial focus.
+// A dialog takes focus while it is open. When it closes, focus has to come back to where it was, or
+// a keyboard user is stranded with no focused control and the next Tab starts from the top.
+TEST(MainQmlContractTests, ClosingADialogReturnsFocusToWhereItWas) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.settle();
+    auto* const button =
+        harness.root->findChild<QQuickItem*>(QStringLiteral("emptyOpenFilesButton"));
+    ASSERT_NE(button, nullptr);
+    button->forceActiveFocus(Qt::TabFocusReason);
+    harness.settle();
+    ASSERT_EQ(harness.window->activeFocusItem(), button) << "precondition: the button holds focus";
+
+    auto* const dialog = harness.root->findChild<QObject*>(QStringLiteral("manualAnchorDialog"));
+    ASSERT_NE(dialog, nullptr);
+    ASSERT_TRUE(QMetaObject::invokeMethod(dialog, "open"));
+    harness.settle();
+    EXPECT_TRUE(dialog->property("opened").toBool()) << "precondition: the dialog opened";
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(dialog, "close"));
+    harness.settle();
+    auto* const focused = harness.window->activeFocusItem();
+    ASSERT_NE(focused, nullptr) << "closing the dialog left nothing focused";
+    EXPECT_EQ(focused->property("objectName").toString().toStdString(),
+              std::string("emptyOpenFilesButton"))
+        << "focus did not return to the control that opened the dialog";
+}
 TEST(MainQmlContractTests, FirstScreenOwnsTheInitialFocus) {
     WorkspaceHarness harness;
     ASSERT_TRUE(harness.create()) << harness.error;
