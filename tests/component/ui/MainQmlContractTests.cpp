@@ -12298,13 +12298,13 @@ TEST(MainQmlContractTests, ShortcutHelpMatchesBoundShortcuts) {
               QStringLiteral("Ctrl+滚轮 缩放时间轴；缩放后滚轮平移；未缩放时逐帧（Shift 五帧）"));
     // VP-H: the jump field is only discoverable if the table names it.
     EXPECT_EQ(descriptionFor(playerModel, QStringLiteral("Ctrl+G")),
-              QStringLiteral("跳到指定帧（输入帧号，回车跳转）"));
+              QStringLiteral("跳到指定帧或时间码（帧号 / HH:MM:SS:FF，回车跳转）"));
     const QVariantList frameModel = helpPairs(false);
     EXPECT_EQ(descriptionFor(frameModel, QStringLiteral("Ctrl+← / →")),
               QStringLiteral("后退 / 前进 1 秒"));
     // The frame-stepping preset shares the same jump row: it is appended to both models.
     EXPECT_EQ(descriptionFor(frameModel, QStringLiteral("Ctrl+G")),
-              QStringLiteral("跳到指定帧（输入帧号，回车跳转）"));
+              QStringLiteral("跳到指定帧或时间码（帧号 / HH:MM:SS:FF，回车跳转）"));
     EXPECT_TRUE(descriptionFor(frameModel, QStringLiteral(", / .")).isEmpty());
 }
 
