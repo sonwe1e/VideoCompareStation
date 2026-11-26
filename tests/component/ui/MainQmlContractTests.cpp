@@ -2466,6 +2466,28 @@ TEST(MainQmlContractTests, NarrowWindowKeepsViewportCornerControlsReachable) {
 // The window title was a literal for a long time, so several review windows looked identical in the
 // taskbar. The composition has its own case; this one proves the QML actually calls it - a stray
 // literal would leave that case passing and the window unchanged.
+// The window opens on the card with nothing open. A keyboard user who presses Enter first must be
+// able to open something, so the primary entry has to own the initial focus.
+TEST(MainQmlContractTests, FirstScreenOwnsTheInitialFocus) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    // The harness starts with a ready session, so the card is not on screen yet. Put it in the
+    // empty state the way a first run does, then ask where focus went.
+    harness.snapshot->sources.clear();
+    harness.snapshot->presentedSources.clear();
+    harness.snapshot->validatedComparison.reset();
+    harness.snapshot->canonicalTimeline.reset();
+    harness.snapshot->canonicalFrameCount = 0U;
+    harness.snapshot->sessionState = domain::SessionState::kEmpty;
+    harness.snapshot->displayedFrame.reset();
+    harness.controller->refreshProjection();
+    harness.settle();
+    auto* const focused = harness.window->activeFocusItem();
+    ASSERT_NE(focused, nullptr) << "the window opened with nothing focused";
+    EXPECT_EQ(focused->property("objectName").toString().toStdString(),
+              std::string("emptyOpenFilesButton"))
+        << "initial focus belongs on the primary entry, not on the stage";
+}
 TEST(MainQmlContractTests, WindowTitleComesFromTheCompositionRule) {
     // A version the QML cannot have hardcoded, so a leftover literal fails this case even though
     // the fallback text alone would look identical when the application version is empty.

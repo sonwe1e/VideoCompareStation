@@ -17,6 +17,19 @@ Rectangle {
     signal compareFoldersRequested
 
     objectName: "emptyReviewView"
+
+    // A keyboard or screen-reader user who starts the app must be able to open something without
+    // first hunting for focus. The window is created hidden and only becomes visible later, so this
+    // has to react to visibility rather than to component completion - driving it from onCompleted
+    // alone left the real window with nothing focused.
+    function focusPrimaryEntry() {
+        openFilesButton.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    onVisibleChanged: {
+        if (visible)
+            focusPrimaryEntry();
+    }
     color: Theme.canvas
 
     // One quiet drop card: the mark and headline say what the window is for, the buttons are
