@@ -200,10 +200,9 @@ namespace {
         decoded = QImage{};
         if (!decoded.loadFromData(bytes) || decoded.isNull()) {
             if (error) {
-                *error =
-                    decoderError.empty()
-                        ? QObject::tr("无法打开该图片：%1").arg(QFileInfo(label).fileName())
-                        : QString::fromStdString(decoderError);
+                *error = decoderError.empty()
+                             ? QObject::tr("无法打开该图片：%1").arg(QFileInfo(label).fileName())
+                             : QString::fromStdString(decoderError);
             }
             return false;
         }
