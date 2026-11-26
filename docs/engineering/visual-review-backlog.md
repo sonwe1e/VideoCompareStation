@@ -172,4 +172,4 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
   舞台遮罩标题与详情、差异不可用面板），其余还**没有逐处核对**。
   做法建议：一次把所有错误/警告面板列出来，逐处判定"是否需要被朗读"，需要的补 `Accessible.name` 并进
   `check-accessibility-anchors.ps1`；不需要的写明理由，避免下一轮又从头判断。
-- **UX-IMG-COMPACT-ERR-01（待验证，缺测试入口）**：紧凑档 `imageCompactErrorNotice` 的宽度来自手工累加的 `rowRemainder`（有 60 px 下限，行高已改为固定值以避免绑定环）。**带错误文本时整行是否溢出未验证**：`errorText` 为只读，源自 `imageReview.errorText`，QML 夹具无法注入错误态。关闭方式：加一个能设置控制器错误状态的夹具/接缝后补用例，不要用"错误恒为空"的断言凑数。
+- **UX-IMG-COMPACT-ERR-01（已解决，2026-11-27）**：紧凑档 `imageCompactErrorNotice` 的宽度来自手工累加的 `rowRemainder`（有 60 px 下限，行高已改为固定值以避免绑定环）。**带错误文本时整行是否溢出未验证**：`errorText` 为只读，源自 `imageReview.errorText`，QML 夹具无法注入错误态。关闭方式：加一个能设置控制器错误状态的夹具/接缝后补用例，不要用"错误恒为空"的断言凑数。

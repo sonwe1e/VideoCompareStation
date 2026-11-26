@@ -2388,5 +2388,32 @@ Item {
             tryCompare(panel, "visible", false);
             workspace.reviewShell = null;
         }
+
+        // Declared last on purpose: a failed open leaves the reason on screen, so this case must not
+        // run before the others. The compact tier sizes the reason from a hand-summed row remainder,
+        // and nothing checked that the sentence stays inside the bar when it is really present:
+        // errorText is read only and comes from controller state, so earlier attempts had no entry.
+        // openPrimary on a path that cannot exist produces that state through the real code path.
+        function test_compact_error_notice_fits_inside_the_status_bar() {
+            workspace.compactChrome = true;
+            root.width = 960;
+            waitForPolish(workspace.Window.window);
+
+            const opened = imageReview.openPrimary("file:///definitely/missing/compare-station.png");
+            verify(!opened, "precondition: opening a missing path must fail");
+            tryVerify(() => String(workspace.errorText).length > 0, 5000,
+                      "the refusal must surface as the visible reason");
+            waitForPolish(workspace.Window.window);
+
+            const status = findChild(workspace, "imageStatusBar");
+            const notice = findChild(workspace, "imageCompactErrorNotice");
+            verify(status !== null && notice !== null, "the compact reason and its bar must exist");
+            tryCompare(notice, "visible", true);
+            verify(notice.width >= 60, "the reason keeps its minimum width: " + notice.width);
+            const right = notice.mapToItem(status, notice.width, 0).x;
+            verify(right <= status.width + 0.5,
+                   "the reason must stay inside the bar: right=" + right + " bar=" + status.width);
+            tryVerify(() => status.height <= 40, 5000, "the status stays on one line with a reason");
+        }
     }
 }
