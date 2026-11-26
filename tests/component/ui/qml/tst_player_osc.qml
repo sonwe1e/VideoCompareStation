@@ -508,6 +508,22 @@ Item {
             tryCompare(field, "visible", true);
             osc.frameJumpActive = false;
             tryCompare(field, "visible", false);
+
+            // VP-H timecode half: HH:MM:SS:FF needs the rate; without it the text is refused rather
+            // than guessed at 25 or 30.
+            const totalFrames = osc.totalFrames;
+            osc.frameRate = 0;
+            compare(osc.parseFrameIndex("00:00:01:00"), -1, "no rate means no timecode");
+            osc.frameRate = 25;
+            compare(osc.parseFrameIndex("00:00:01:00"), 25);
+            compare(osc.parseFrameIndex("00:00:00:24"), 24);
+            compare(osc.parseFrameIndex("00:00:00:25"), -1, "frames must stay below the rate");
+            compare(osc.parseFrameIndex("00:00:01;05"), 30, "drop-frame separator is accepted");
+            if (totalFrames > 25 * 60)
+                compare(osc.parseFrameIndex("00:01:00:00"), 25 * 60);
+            if (totalFrames > 0)
+                compare(osc.parseFrameIndex("99:00:00:00"), -1, "past the end is rejected");
+            osc.frameRate = 0;
         }
 
         function test_thumbnail_popup_waits_for_a_resting_pointer() {

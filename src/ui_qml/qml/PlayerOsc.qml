@@ -121,12 +121,31 @@ Item {
     // spans ~11 frames at 32x. Ctrl+G opens a small field for the frame index, the unit a review
     // actually names. Parsing is a separate function so the rules are testable without the UI.
     property bool frameJumpActive: false
+    // VP-H (timecode half): the OSC only ever saw the formatted timecode, so it could not turn one
+    // back into a frame. The host passes the numeric rate; without it timecode input is refused
+    // rather than guessed.
+    property real frameRate: 0
 
     function parseFrameIndex(text) {
         const trimmed = String(text).trim();
-        if (!/^\d+$/.test(trimmed))
+        const timecode = trimmed.match(/^(\d{1,2}):(\d{2}):(\d{2})[:;](\d{1,3})$/);
+        let frame = -1;
+        if (timecode) {
+            const fps = control.frameRate;
+            if (!(fps > 0))
+                return -1;
+            const hours = Number(timecode[1]);
+            const minutes = Number(timecode[2]);
+            const seconds = Number(timecode[3]);
+            const frames = Number(timecode[4]);
+            if (minutes > 59 || seconds > 59 || frames >= Math.round(fps))
+                return -1;
+            frame = Math.round((hours * 3600 + minutes * 60 + seconds) * fps) + frames;
+        } else if (/^\d+$/.test(trimmed)) {
+            frame = Number(trimmed);
+        } else {
             return -1;
-        const frame = Number(trimmed);
+        }
         const last = Math.max(0, control.totalFrames - 1);
         return frame >= 0 && frame <= last ? frame : -1;
     }

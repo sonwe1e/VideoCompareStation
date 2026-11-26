@@ -789,6 +789,21 @@ ApplicationWindow {
     readonly property string overlayDetail: busy ? qsTr("请稍候，正在准备媒体。") : (!graphicsReady ? qsTr("图形设备就绪前，导航和打开操作不可用。") : (hasErrors ? errorDetails() : qsTr("打开一个视频可播放和逐帧检查，两三个视频可对比；图片也可直接拖入查看。")))
     readonly property bool overlayVisible: (busy && currentFrame < 0) || !graphicsReady || (hasErrors && !frameErrorBannerVisible)
     readonly property string currentTimecode: controller ? controller.timecodeForFrame(currentFrame, dropFrameTimecode) : "00:00:00:00"
+    // VP-H: the OSC needs the numeric rate to read HH:MM:SS:FF; the controller exposes the rational
+    // form it formats timecode with, so reduce it here instead of duplicating a rate table.
+    readonly property real numericFrameRate: {
+        const text = controller ? String(controller.rationalFrameRate || "") : "";
+        const parts = text.split("/");
+        if (parts.length === 2) {
+            const numerator = Number(parts[0]);
+            const denominator = Number(parts[1]);
+            if (numerator > 0 && denominator > 0)
+                return numerator / denominator;
+            return 0;
+        }
+        const plain = Number(text);
+        return plain > 0 ? plain : 0;
+    }
 
     // Whole-timeline duration in the same timecode vocabulary (workspace redesign §8 layer 1);
     // evaluated at the last frame, and empty while no session exists so the flank only states
@@ -6533,6 +6548,7 @@ ApplicationWindow {
         totalFrames: Number(root.totalFrames)
         progress: root.timelineProgress
         timecodeText: root.timelineDragging && root.timelinePreviewFrame >= 0 ? root.previewTimecode : root.currentTimecode
+        frameRate: root.numericFrameRate
         // Plan §8 layer 1 right flank: the whole-timeline duration, evaluated at the last
         // frame so it shares the current timecode's vocabulary and drop-frame setting.
         durationText: root.totalTimecode
