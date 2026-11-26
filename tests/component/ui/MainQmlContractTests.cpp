@@ -694,6 +694,40 @@ public:
 
 // Shared QML/controller harness for the workspace-routing contracts. It keeps the two-source
 // video session, the still-image controller and the folder model alive for the whole test.
+namespace {
+
+int g_bindingLoopWarnings = 0;
+QtMessageHandler g_previousMessageHandler = nullptr;
+
+// A binding loop settles the layout by recomputation instead of by construction. The report below
+// carries the count instead of failing on it: the transport's compact x binding still loops, the
+// fix is bracketed by two constraints (see the plan), and a permanently red witness would hide the
+// other captures. Recording the number makes the debt visible on every run instead of invisible.
+void countBindingLoops(const QtMsgType type,
+                       const QMessageLogContext& context,
+                       const QString& message) {
+    if (type == QtWarningMsg && message.contains(QStringLiteral("Binding loop detected"))) {
+        ++g_bindingLoopWarnings;
+    }
+    if (g_previousMessageHandler != nullptr) {
+        g_previousMessageHandler(type, context, message);
+    }
+}
+
+class BindingLoopCounter final {
+public:
+    BindingLoopCounter() { g_previousMessageHandler = qInstallMessageHandler(countBindingLoops); }
+    ~BindingLoopCounter() { qInstallMessageHandler(g_previousMessageHandler); }
+    BindingLoopCounter(const BindingLoopCounter&) = delete;
+    BindingLoopCounter& operator=(const BindingLoopCounter&) = delete;
+    BindingLoopCounter(BindingLoopCounter&&) = delete;
+    BindingLoopCounter& operator=(BindingLoopCounter&&) = delete;
+
+    [[nodiscard]] int count() const { return g_bindingLoopWarnings; }
+};
+
+} // namespace
+
 class WorkspaceHarness final {
 public:
     WorkspaceHarness() {
@@ -16324,6 +16358,7 @@ TEST(MainQmlContractTests, CompactTierMergesVideoSourceStripAndModeBar) {
 // read from these captures, never from the plan's numbers. All geometry is recorded in
 // logical pixels at the current QT_SCALE_FACTOR; each DPI run uses its own evidence dir.
 TEST(MainQmlContractTests, ChromeGeometryAndScreenshotEvidence) {
+    BindingLoopCounter loopWarnings;
     QTemporaryDir temporaryDirectory;
     ASSERT_TRUE(temporaryDirectory.isValid());
     std::vector<std::filesystem::path> videoPaths;
@@ -16705,6 +16740,7 @@ TEST(MainQmlContractTests, ChromeGeometryAndScreenshotEvidence) {
         harness.settle();
     }
 
+    geometryLines << QStringLiteral("binding_loops=%1").arg(loopWarnings.count());
     if (!evidenceDirectory.isEmpty()) {
         QFile geometryFile{QDir(evidenceDirectory).filePath(QStringLiteral("chrome-geometry.txt"))};
         ASSERT_TRUE(geometryFile.open(QIODevice::WriteOnly | QIODevice::Text));
