@@ -2495,6 +2495,40 @@ TEST(MainQmlContractTests, ClosingADialogReturnsFocusToWhereItWas) {
               std::string("emptyOpenFilesButton"))
         << "focus did not return to the control that opened the dialog";
 }
+// The title cases so far prove the composition rule and that an empty window uses it. This one
+// proves the wiring end to end: open a real task and the window title names it, so a taskbar or
+// Alt-Tab list can tell two review windows apart.
+TEST(MainQmlContractTests, OpeningATaskNamesTheWindow) {
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const QString path = directory.filePath(QStringLiteral("video_c1.mp4"));
+    ASSERT_TRUE(writeTestPng(path));
+
+    WorkspaceHarness harness;
+    harness.withVideoTasks = true;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    harness.settle();
+    const QString untitled = harness.window->title();
+    ASSERT_FALSE(untitled.isEmpty()) << "precondition: the window has a title before a task opens";
+
+    QVariant accepted;
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+        harness.root.get(),
+        "openMediaFilesSelection",
+        Q_RETURN_ARG(QVariant, accepted),
+        Q_ARG(QVariant, QVariant::fromValue(QVariantList{QUrl::fromLocalFile(path)}))));
+    ASSERT_TRUE(accepted.toBool());
+    ASSERT_TRUE(succeedPendingVideoOpen(harness, {std::filesystem::path{path.toStdWString()}}));
+    harness.settle();
+
+    const QVariantMap tab = harness.videoTasks->tabs().first().toMap();
+    const QString taskTitle = tab.value(QStringLiteral("title")).toString();
+    ASSERT_EQ(taskTitle, QStringLiteral("video_c1.mp4")) << "precondition: the task carries a name";
+    EXPECT_NE(harness.window->title(), untitled) << "the title did not follow the open task";
+    EXPECT_TRUE(harness.window->title().contains(taskTitle))
+        << "the title must name the task: " << harness.window->title().toStdString();
+}
 TEST(MainQmlContractTests, FirstScreenOwnsTheInitialFocus) {
     WorkspaceHarness harness;
     ASSERT_TRUE(harness.create()) << harness.error;
