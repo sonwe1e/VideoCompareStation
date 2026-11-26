@@ -6936,6 +6936,10 @@ ApplicationWindow {
         // A failed open is a real failure, so this is the one notice drawn in the error family.
         Rectangle {
             visible: root.dropError.length > 0
+            // A11Y-01 sibling: a visible error that announces nothing is invisible to a screen
+            // reader, and this notice is the only place a refused open explains itself.
+            Accessible.role: Accessible.StaticText
+            Accessible.name: root.dropError
             width: Math.min(notificationStack.noticeWidth, dropErrorText.implicitWidth + 34)
             height: dropErrorText.implicitHeight + 26
             radius: Theme.radiusLarge
