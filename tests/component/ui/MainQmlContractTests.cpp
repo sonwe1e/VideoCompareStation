@@ -10893,7 +10893,10 @@ TEST(MainQmlContractTests, ImageWorkspaceArrowsDoNotDriveHiddenVideo) {
 
     ASSERT_TRUE(harness.activateWorkspace(0));
     harness.settle();
-    EXPECT_TRUE(viewport->hasActiveFocus());
+    // Activating a workspace hands focus to the viewport, which is a frame after the switch under
+    // load; the claim is that the viewport ends up focused, so wait for it instead of demanding it
+    // in the same frame.
+    EXPECT_TRUE(harness.waitUntil([&] { return viewport->hasActiveFocus(); }, 2000));
     sendKey(*harness.window, Qt::Key_Right);
     ASSERT_GT(harness.submitted.size(), submittedBefore);
     const auto* const step = std::get_if<application::StepFramesCommand>(&harness.submitted.back());
