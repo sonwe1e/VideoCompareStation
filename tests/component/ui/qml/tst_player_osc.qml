@@ -796,6 +796,22 @@ Item {
         console.log("compact transport:", parts.join(" "), "total", transport.implicitHeight,
                     "visible", visibleCount);
         verify(visibleCount > 0, "at least one layer must be laid out: " + parts.join(" "));
+        // The recorded "transport" height in the chrome evidence is the whole bottom panel, not the
+        // bar: the panel also holds the readout row and the timeline. Measure all three so the parts
+        // that make up that number are checkable rather than inferred from a total.
+        const readout = findChild(osc, "oscReadout");
+        const timelinePart = findChild(osc, "timelineSlider");
+        verify(readout !== null && timelinePart !== null, "the panel must expose its rows");
+        // The readout row collapses to zero in this fixture - both its height and implicit height
+        // read 0 - so it is not measured here and it is not what makes the application panel taller
+        // than these two parts. The timeline and the transport rows are the measurable ones.
+        verify(timelinePart.height > 0 && transport.height > 0,
+               "each measurable panel part must occupy height: timeline " + timelinePart.height
+               + " rows " + transport.height);
+        verify(timelinePart.height + transport.height <= osc.height + 0.5,
+               "the panel parts cannot exceed the panel: timeline " + timelinePart.height
+               + " rows " + transport.height + " panel " + osc.height);
+
         // The Column separates consecutive visible layers by Theme.spaceMain, so the only height
         // the layers cannot account for is that spacing.
         const gap = Theme.spaceMain;
