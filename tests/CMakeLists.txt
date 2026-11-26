@@ -130,6 +130,19 @@ if(DVS_BUILD_DESKTOP)
             -File "${PROJECT_SOURCE_DIR}/tools/quality/check-global-define-duplicates.ps1"
     )
 
+    # An instance objectName replaces the name the component gives itself, which no QML file can
+    # report and no behaviour test notices until something looks the component up by that name.
+    dvs_add_test(
+        NAME quality.objectname-shadowing
+        LAYER unit
+        MODULE app
+        TIMEOUT 60
+        COMMAND
+            "${DVS_POWERSHELL_EXECUTABLE}"
+            -NoLogo
+            -NoProfile
+            -File "${PROJECT_SOURCE_DIR}/tools/quality/check-objectname-shadowing.ps1"
+    )
     # Accessibility metadata is inherited and invisible: a dropped binding still draws and clicks,
     # it just goes silent for a screen reader. No behaviour test notices that.
     dvs_add_test(
