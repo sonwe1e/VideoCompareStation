@@ -3594,10 +3594,31 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                     }
 
+                    // IMG-P2-d: the crop Apply/Cancel plates were pointer-only - the pointer
+                    // and the global Enter/Esc reached them, but a Tab user could not and a
+                    // screen reader got no role or name. Each now declares the same contract as
+                    // TransportBar's RangeChip: its own tab stop, role/name/activation keys,
+                    // and the 2 px Theme.focus ring. The hover MouseArea never takes focus, so
+                    // `activeFocus` can only arrive through Tab (FocusRing.js rule) and a
+                    // pointer click cannot leave a stale ring behind.
                     Rectangle {
                         id: cancelBtn
                         objectName: "imageCropCancelButton-" + viewport.slot
                         signal clicked
+
+                        activeFocusOnTab: true
+                        Accessible.focusable: true
+                        Accessible.role: Accessible.Button
+                        // The drawn label is the name, so the two cannot drift apart.
+                        Accessible.name: cancelText.text
+                        Accessible.onPressAction: cancelBtn.clicked()
+
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                                event.accepted = true;
+                                cancelBtn.clicked();
+                            }
+                        }
                         onClicked: {
                             control.cropSelection = null;
                             control.forceActiveFocus();
@@ -3624,12 +3645,38 @@ Rectangle {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: cancelBtn.clicked()
                         }
+                        // 2 px keyboard ring, same rule as ReviewActionButton/RangeChip.
+                        Rectangle {
+                            objectName: "imageCropCancelFocusRing-" + viewport.slot
+                            anchors.fill: parent
+                            anchors.margins: -2
+                            radius: cancelBtn.radius + 2
+                            color: "transparent"
+                            border.width: 2
+                            border.color: Theme.focus
+                            visible: cancelBtn.activeFocus
+                        }
                     }
 
                     Rectangle {
                         id: applyBtn
                         objectName: "imageCropApplyButton-" + viewport.slot
                         signal clicked
+
+                        activeFocusOnTab: true
+                        Accessible.focusable: true
+                        Accessible.role: Accessible.Button
+                        // The label already names the armed tool (crop/mosaic/smart select),
+                        // so the accessible name follows it instead of a second copy.
+                        Accessible.name: applyText.text
+                        Accessible.onPressAction: applyBtn.clicked()
+
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                                event.accepted = true;
+                                applyBtn.clicked();
+                            }
+                        }
                         onClicked: {
                             control.applyCropSelection();
                             control.forceActiveFocus();
@@ -3656,6 +3703,17 @@ Rectangle {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: applyBtn.clicked()
+                        }
+                        // 2 px keyboard ring, same rule as ReviewActionButton/RangeChip.
+                        Rectangle {
+                            objectName: "imageCropApplyFocusRing-" + viewport.slot
+                            anchors.fill: parent
+                            anchors.margins: -2
+                            radius: applyBtn.radius + 2
+                            color: "transparent"
+                            border.width: 2
+                            border.color: Theme.focus
+                            visible: applyBtn.activeFocus
                         }
                     }
                 }
@@ -8370,6 +8428,7 @@ Rectangle {
             }
 
             Text {
+                objectName: "imageWideErrorNotice"
                 visible: control.errorText.length > 0
                 text: control.errorText
                 color: Theme.error
@@ -8377,6 +8436,20 @@ Rectangle {
                 elide: Text.ElideRight
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
+
+                // IMG-P2-f: this sentence shares the row with the readouts, so a long
+                // controller explanation elides. The compact tier already keeps the full
+                // text on a hover tooltip (imageCompactErrorNotice); the wide tier mirrors
+                // that affordance instead of being the one tier that loses the words.
+                HoverHandler {
+                    id: wideErrorHover
+                }
+
+                VcsToolTip {
+                    objectName: "imageWideErrorToolTip"
+                    visible: wideErrorHover.hovered
+                    text: control.errorText
+                }
             }
         }
 

@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import "../../../../src/ui_qml/qml" as Dvs
+import "../../../../src/ui_qml/qml/VcsTheme.js" as Theme
 
 // Image workspace suite, driven through the REAL services the C++ runner installs
 // (ImageWorkspaceQmlTestMain.cpp): a real ImageReviewController fed with small injected
@@ -71,6 +72,10 @@ Item {
         property int redoCalls: 0
         // Last saveCopy() call, so the JPEG quality chooser's wiring is observable.
         property var lastSaveArgs: null
+        // Crop commit seam: the action-bar test needs the rectangle the pointer and the
+        // keyboard paths hand the controller, not just "something happened".
+        property int cropCalls: 0
+        property var lastCropRect: null
         property int selectedAnnotation: -1
         property int annotationCount: 0
         property bool smartSegmentAvailable: false
@@ -103,6 +108,13 @@ Item {
             redoCalls += 1;
         }
         function cropToImageRect(x, y, w, h) {
+            cropCalls += 1;
+            lastCropRect = {
+                "x": x,
+                "y": y,
+                "width": w,
+                "height": h
+            };
             return true;
         }
         function mosaicImageRect(x, y, w, h, block) {
@@ -1374,6 +1386,166 @@ Item {
             workspace.imageEdit = null;
         }
 
+        // ---- Crop Apply/Cancel: keyboard reachability and accessible naming ------------------
+        //
+        // IMG-P2-d: the crop mini-bar's Apply/Cancel were Rectangle+MouseArea plates. The
+        // pointer and the global Enter/Esc reached their verbs, but the plates were not tab
+        // stops and exposed no Accessible role/name, so a keyboard or screen-reader user had
+        // no control to reach. Both now carry the RangeChip contract (TransportBar.qml): a
+        // tab stop, role/name/press action, Return/Enter/Space activation, and the 2 px
+        // Theme.focus ring. The hover MouseArea never takes focus, so `activeFocus` can only
+        // arrive through Tab and a pointer click cannot leave a stale ring behind.
+
+        function armCropActionBar() {
+            verify(fixture.openStandardPair());
+            workspace.imageEdit = imageEditMock;
+            imageEditMock.cropCalls = 0;
+            imageEditMock.lastCropRect = null;
+            verify(workspace.beginImageEdit());
+            tryCompare(workspace, "editModeActive", true);
+            workspace.editTool = "crop";
+            armCropSelection();
+        }
+
+        // The bar hides with the selection, so every activation re-arms the same 40x24
+        // rectangle at (10,8) and waits for the floating row to lay itself out again.
+        function armCropSelection() {
+            workspace.cropSelection = {
+                "x": 10,
+                "y": 8,
+                "width": 40,
+                "height": 24,
+                "fromX": 10,
+                "fromY": 8,
+                "toX": 50,
+                "toY": 32
+            };
+            const bar = findChild(workspace, "imageCropActionBar-2");
+            verify(bar !== null);
+            tryCompare(bar, "visible", true);
+            waitForPolish(bar);
+        }
+
+        function test_crop_apply_button_keys_commit_like_a_click() {
+            armCropActionBar();
+            const apply = findChild(workspace, "imageCropApplyButton-2");
+            const cancel = findChild(workspace, "imageCropCancelButton-2");
+            verify(apply !== null && cancel !== null);
+            tryCompare(apply, "visible", true);
+            waitForPolish(apply);
+
+            // The assertion that bites before the fix: a focused Apply plate must commit the
+            // armed rectangle on Space. Without its own Keys handler the key fell through to
+            // the workspace root, whose Space verb is gated off while editing, so nothing
+            // happened at all.
+            apply.forceActiveFocus(Qt.TabFocusReason);
+            tryVerify(() => apply.activeFocus, 5000, "Apply must be able to hold focus");
+            keyClick(Qt.Key_Space);
+            tryVerify(() => imageEditMock.cropCalls === 1, 5000,
+                "Space on the focused Apply plate must commit the crop");
+            compare(imageEditMock.lastCropRect.x, 10);
+            compare(imageEditMock.lastCropRect.y, 8);
+            compare(imageEditMock.lastCropRect.width, 40);
+            compare(imageEditMock.lastCropRect.height, 24);
+            tryCompare(workspace, "cropSelection", null);
+            // The activation hands the keyboard back, so the ring cannot linger.
+            tryVerify(() => workspace.activeFocus, 5000, "activation must restore workspace focus");
+
+            // The pointer is the equivalence baseline: same rectangle, same commit, same
+            // cleared selection.
+            const ring = findChild(workspace, "imageCropApplyFocusRing-2");
+            verify(ring !== null, "Apply must own a focus ring");
+            verify(!ring.visible, "an unfocused plate draws no ring");
+            armCropSelection();
+            waitForPolish(apply);
+            mouseClick(apply, apply.width / 2, apply.height / 2);
+            tryVerify(() => imageEditMock.cropCalls === 2, 5000,
+                "the click baseline must commit the same crop");
+            compare(imageEditMock.lastCropRect.width, 40);
+            compare(imageEditMock.lastCropRect.height, 24);
+            tryCompare(workspace, "cropSelection", null);
+            verify(!ring.visible, "a pointer click must not leave a keyboard ring");
+
+            // A tab stop that the assistive layer can name.
+            verify(apply.activeFocusOnTab, "Apply must be a tab stop");
+            compare(apply.Accessible.role, Accessible.Button);
+            compare(String(apply.Accessible.name), "应用裁剪");
+
+            // 2 px Theme.focus ring, lit by keyboard focus alone.
+            armCropSelection();
+            apply.forceActiveFocus(Qt.TabFocusReason);
+            tryVerify(() => apply.activeFocus);
+            tryVerify(() => ring.visible, 5000, "keyboard focus lights the ring");
+            compare(ring.border.width, 2);
+            verify(Qt.colorEqual(ring.border.color, Theme.focus));
+
+            // Return is a second activation path, not only Space.
+            armCropSelection();
+            apply.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Return);
+            tryVerify(() => imageEditMock.cropCalls === 3, 5000,
+                "Return must commit the crop too");
+
+            // Tab arrival proves the plate really is in the focus chain, not only flagged.
+            armCropSelection();
+            cancel.forceActiveFocus(Qt.TabFocusReason);
+            tryCompare(cancel, "activeFocus", true);
+            keyClick(Qt.Key_Tab);
+            tryVerify(() => apply.activeFocus, 5000, "Tab from Cancel must reach Apply");
+
+            workspace.finishImageEdit();
+            workspace.imageEdit = null;
+        }
+
+        function test_crop_cancel_button_keys_drop_the_selection_like_a_click() {
+            armCropActionBar();
+            const cancel = findChild(workspace, "imageCropCancelButton-2");
+            verify(cancel !== null);
+            tryCompare(cancel, "visible", true);
+            waitForPolish(cancel);
+
+            // The assertion that bites before the fix: Return on the focused Cancel plate
+            // must cancel. Without its own Keys handler the key reached the workspace root's
+            // Enter branch, which applies the crop - the opposite verb.
+            cancel.forceActiveFocus(Qt.TabFocusReason);
+            tryVerify(() => cancel.activeFocus, 5000, "Cancel must be able to hold focus");
+            keyClick(Qt.Key_Return);
+            tryCompare(workspace, "cropSelection", null);
+            compare(imageEditMock.cropCalls, 0,
+                "Cancel must never commit the crop");
+            tryVerify(() => workspace.activeFocus, 5000, "activation must restore workspace focus");
+
+            // The pointer is the equivalence baseline: same cleared selection, no commit.
+            const ring = findChild(workspace, "imageCropCancelFocusRing-2");
+            verify(ring !== null, "Cancel must own a focus ring");
+            verify(!ring.visible, "an unfocused plate draws no ring");
+            armCropSelection();
+            waitForPolish(cancel);
+            mouseClick(cancel, cancel.width / 2, cancel.height / 2);
+            tryCompare(workspace, "cropSelection", null);
+            compare(imageEditMock.cropCalls, 0, "a click cancels without committing");
+            verify(!ring.visible, "a pointer click must not leave a keyboard ring");
+
+            // A tab stop that the assistive layer can name.
+            verify(cancel.activeFocusOnTab, "Cancel must be a tab stop");
+            compare(cancel.Accessible.role, Accessible.Button);
+            compare(String(cancel.Accessible.name), "取消");
+
+            // Space is a second activation path and must not fall through to Apply's verb.
+            armCropSelection();
+            cancel.forceActiveFocus(Qt.TabFocusReason);
+            tryVerify(() => cancel.activeFocus);
+            tryVerify(() => ring.visible, 5000, "keyboard focus lights the ring");
+            compare(ring.border.width, 2);
+            verify(Qt.colorEqual(ring.border.color, Theme.focus));
+            keyClick(Qt.Key_Space);
+            tryCompare(workspace, "cropSelection", null);
+            compare(imageEditMock.cropCalls, 0, "Space on Cancel must never commit the crop");
+
+            workspace.finishImageEdit();
+            workspace.imageEdit = null;
+        }
+
         // ---- Fade snap points -------------------------------------------------------------------
 
         function test_fade_snap_points_park_the_blend() {
@@ -1831,6 +2003,50 @@ Item {
             // Once resampling is on the action leaves the strip; the explanation no longer
             // blocks the diff the user just opted into.
             tryCompare(enableButton, "visible", false);
+        }
+
+        // IMG-P2-f: the WIDE tier's persistent error sentence elides when the readouts take
+        // the row - the compact tier already kept the full sentence on a hover tooltip. The
+        // wide sentence now carries the same HoverHandler + VcsToolTip pair, so an
+        // explanation that is cut off on the bar can still be read in full.
+        function test_wide_error_sentence_keeps_its_full_text_on_hover() {
+            // A real controller error, not a stubbed string: an unequal pair cannot produce
+            // a pixel difference while resampling is off, and that is the explanation the
+            // status bar has to carry.
+            verify(fixture.openPair(64, 48, [120, 130, 140, 255], 32, 24, [122, 128, 140, 255]));
+            imageReview.resampleAllowed = false;
+            imageReview.compareMode = 2;
+            tryVerify(() => workspace.errorText.length > 0, 5000,
+                "the unequal pair must report the size-mismatch explanation");
+            const sentence = String(workspace.errorText);
+            verify(sentence.indexOf("尺寸不同") >= 0, "a real controller error is expected: " + sentence);
+
+            // Park the pointer away from the bar first: a synthetic hover outlives its case.
+            mouseMove(workspace, 1, 1);
+            wait(0);
+            const notice = findChild(workspace, "imageWideErrorNotice");
+            const tip = findChild(workspace, "imageWideErrorToolTip");
+            verify(notice !== null, "the wide tier must expose its error sentence");
+            verify(tip !== null, "the wide sentence must own a tooltip");
+            tryCompare(notice, "visible", true);
+            tryVerify(() => notice.width > 0, 5000, "the wide sentence needs a laid-out slot");
+            compare(String(notice.text), sentence);
+            // The full text lives on the tooltip even when the bar has to elide the line.
+            compare(String(tip.text), sentence, "the tooltip must carry the whole sentence");
+            verify(!tip.visible, "no tooltip until the pointer rests on the sentence");
+
+            // Resting on the sentence shows the same full text the bar may have elided.
+            mouseMove(notice, notice.width / 2, notice.height / 2);
+            tryCompare(tip, "visible", true);
+            compare(String(tip.text), sentence);
+            // Leaving the sentence closes it again.
+            mouseMove(workspace, 1, 1);
+            tryCompare(tip, "visible", false);
+
+            // Clear the error again so the next case starts from the wide tier's clean bar.
+            imageReview.resampleAllowed = false;
+            imageReview.compareMode = 0;
+            tryVerify(() => workspace.errorText.length === 0, 5000, "the error must clear again");
         }
 
         function test_resample_status_action_supports_mouse_and_keyboard() {
