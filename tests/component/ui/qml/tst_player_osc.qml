@@ -409,6 +409,20 @@ Item {
         anchors.top: root.top
     }
 
+    // VP-A: a non-compact transport at the width a 1200 px window leaves after the folder
+    // sidebar and the docked inspector. Kept off screen so it still polishes (an invisible
+    // subtree never lays out) without becoming a click target for the other cases.
+    Dvs.TransportBar {
+        id: narrowTransport
+
+        objectName: "narrowTransport"
+        x: -3000
+        y: -3000
+        width: 646
+        compactChrome: false
+        rangeControlsVisible: false
+    }
+
     SignalSpy {
         id: seekSpy
         target: metricOsc
@@ -511,6 +525,55 @@ Item {
         function mouseYAbovePanel() {
             const panel = findChild(osc, "oscPanel");
             return panel ? Math.max(0, panel.mapToItem(root, 0, 0).y - 20) : 0;
+        }
+
+        // VP-A: the non-compact transport keeps three columns (playback rate / navigation /
+        // walk rate + continuity). A 1200 px window with the folder sidebar and the docked
+        // inspector leaves ~646 px for the bar; the right column used to paint over next/last
+        // and swallow their clicks. The rule is geometric: the right column wraps below the
+        // first row when the three columns no longer fit, and stays on it when they do.
+        function test_narrow_transport_never_stacks_its_columns() {
+            const buttons = ["firstButton", "previousSecondButton", "previousFiveButton", "previousButton", "playbackButton", "nextButton", "nextFiveButton", "nextSecondButton", "lastButton"];
+            const rightColumn = ["jogRateCombo", "continuityPolicyToggleGroup"];
+            const rectFor = name => {
+                const item = findChild(narrowTransport, name);
+                verify(item !== null, "the transport no longer exposes " + name);
+                return item.mapToItem(narrowTransport, Qt.rect(0, 0, item.width, item.height));
+            };
+            const union = rects => {
+                let left = rects[0].left;
+                let top = rects[0].top;
+                let right = rects[0].right;
+                let bottom = rects[0].bottom;
+                for (const rect of rects) {
+                    left = Math.min(left, rect.left);
+                    top = Math.min(top, rect.top);
+                    right = Math.max(right, rect.right);
+                    bottom = Math.max(bottom, rect.bottom);
+                }
+                return Qt.rect(left, top, right - left, bottom - top);
+            };
+            const describe = rect => "[left " + rect.left + ", top " + rect.top + ", right " + rect.right + ", bottom " + rect.bottom + "]";
+
+            waitForPolish(narrowTransport);
+            const narrowRight = union(rightColumn.map(rectFor));
+            const narrowButtons = union(buttons.map(rectFor));
+            // Wrapping is the honest fix only if it is complete: a single covered button still
+            // loses its click, so the whole right column has to clear the whole row.
+            verify(narrowRight.top >= narrowButtons.bottom - 0.5,
+                "at " + narrowTransport.width + " px the right column must wrap below the navigation row: " + describe(narrowRight) + " vs " + describe(narrowButtons));
+
+            // ...and it stays on one row once the bar is wide enough: the wrap answers the
+            // available width instead of becoming a permanent second row.
+            narrowTransport.width = 1200;
+            waitForPolish(narrowTransport);
+            const wideRight = union(rightColumn.map(rectFor));
+            const wideButtons = union(buttons.map(rectFor));
+            verify(wideRight.top < wideButtons.bottom,
+                "a 1200 px bar must keep the three columns on one row");
+            const overlaps = wideButtons.left < wideRight.right && wideRight.left < wideButtons.right && wideButtons.top < wideRight.bottom && wideRight.top < wideButtons.bottom;
+            verify(!overlaps, "a 1200 px bar must not stack its columns: " + describe(wideRight) + " vs " + describe(wideButtons));
+            narrowTransport.width = 646;
         }
 
         function test_compact_layout_does_not_overlap() {

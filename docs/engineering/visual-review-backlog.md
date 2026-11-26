@@ -50,6 +50,20 @@ P2 打磨项在该计划内跟踪，不逐条展开。
 | CQ-01/02/03 | 待修复（P0，分批授权） | God 文件：`Main.cpp` 4354 行（GUI+约2800行证据harness 编入发布二进制）、`Main.qml` 7062 行（状态机在 QML JS）、`ImageWorkspace.qml` 8706 行。逐项抽离，保持 `--ui-*` flag/JSON 键/objectName/CTest 名不变 |
 | BP-01/02 | 待修复（P0，流程） | CTest 默认串行（`CTEST_PARALLEL_LEVEL=1`，实测全套 1050-1420s，MainQmlContractTests 单套件 426.6s 占 30%）；sccache 本机未安装致 478MB 死缓存、切换场景全冷编译。下一步：选择器测试默认 `-TestJobs 2`；安装并 `-Configure` 采纳 sccache |
 
+### 2026-11-26 第二轮只读审计
+
+三路只读审计（视频交互 / 图片交互与 God 文件拆分 / 构建与验证流程）新增 12 条视频发现
+（VP-A…VP-L）、6 条图片 P2 与 7 项流程提案。分批复核与实施见
+[ux-polish-2026-11-26](../plans/ux-polish-2026-11-26.md)；审计全文在
+`out/verification/2026-11-26-audit/`（video/image/process 三份报告，每条带 file:line）。
+
+| ID | 状态 | 问题、下一步与退出依据 |
+|---|---|---|
+| VP-A | 已修复，待真机走查（P1） | 2026-11-26 修复：非紧凑档走带三列在窄画布放不下时，右列（长按倍率+连续策略）固定贴右边、按钮行退到左列之后，两者在 646 px 宽度上同行重叠 244 px（反例实测：右列 366–646，按钮行 154–610），`next/next-five/next-second/last` 被覆盖、点击被吞。修法：把紧凑档的折行规则下放到非紧凑档——`wrapsColumns` 按三列 `implicitWidth` 判定，折行后按钮行只用左列钳制，层高增加一行。测试 `ui.player_osc::test_narrow_transport_never_stacks_its_columns` 钉住 646 px 必折行、1200 px 必单行；`ui.player_osc` 全绿、QML format/lint 通过（`out/verification/2026-11-26-vpa/`）。仍待：真实窗口/DPI 走查折行后的观感与走带高度变化 |
+| VP-B…VP-L | 待处理（P1/P2） | 按 [计划](../plans/ux-polish-2026-11-26.md) 批次 1 逐条实施；其中 VP-B（暂停时走带仍 1.2s 淡出）与 VP-C（分割位置无就地读数）、VP-D（时间线滚轮丢刻度）为 P1。不在此表重复登记每条细节 |
+| IMG-P2-a…f | 待处理（P2） | 图片侧 6 条 P2（空格焦点归属、键盘缩放入口、帮助表缺项、裁剪按钮不可聚焦、工具光标无反馈、宽档错误无 tooltip）见计划批次 2；审计未发现图片 P0/P1，一条 B 半幅写入 A 的 P1 假设已被源码复核否决 |
+| BP-12…BP-18 | 待处理（流程） | 流程报告：无改动构建仍约 7s/次重编重链、头依赖门禁每次 2 次、ctest 发现 2–2.5s、MainQmlContractTests 172 个 `RUN_SERIAL` 用例占切片 93% 等；提案与守卫（qrc 一致性、门禁逐条退出码、vcpkg 基线、`NOMINMAX`）见计划批次 3 |
+
 ### 2026-11-01 复核记录
 
 复核基线：目录重组提交 `315ac65` 之前的 `c0dba16` 工作树，加上当天新增的测试与文档。方法为只读

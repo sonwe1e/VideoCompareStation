@@ -361,10 +361,18 @@ Item {
 
             objectName: "transportPlaybackLayer"
             readonly property real firstRowHeight: Math.max(playbackLeftCell.implicitHeight, buttons.implicitHeight, playbackRightCell.implicitHeight)
+            readonly property real columnGap: Theme.spaceMain
             readonly property bool compactWrap: control.compactChrome && playbackLeftCell.x + playbackLeftCell.width + playbackRightCell.spacing + playbackRightCell.width > width
+            // The three columns each need their horizontal room: the playback-rate combo, the
+            // symmetric navigation row and the walk-rate + continuity group. When they no
+            // longer fit, the right group wraps to its own line. Keeping it pinned to the
+            // right edge painted it over next/next-five/next-second/last and swallowed their
+            // clicks in a legal 1200 px window (VP-A). implicitWidth, not laid-out width, so
+            // the decision is available before the first polish.
+            readonly property bool wrapsColumns: control.compactChrome ? compactWrap : width < playbackLeftCell.implicitWidth + buttons.implicitWidth + playbackRightCell.implicitWidth + columnGap * 2
             width: parent.width
             implicitWidth: Math.max(playbackLeftCell.implicitWidth, buttons.implicitWidth, playbackRightCell.implicitWidth)
-            implicitHeight: firstRowHeight + (compactWrap ? Theme.spaceMicro + playbackRightCell.implicitHeight : 0)
+            implicitHeight: firstRowHeight + (wrapsColumns ? Theme.spaceMicro + playbackRightCell.implicitHeight : 0)
             height: implicitHeight
 
             Row {
@@ -443,10 +451,15 @@ Item {
                 x: {
                     if (control.compactChrome)
                         return Theme.spaceMain * 2;
-                    const gap = Theme.spaceMain;
+                    const gap = parent.columnGap;
                     const leftEdge = playbackLeftCell.width + gap;
-                    const rightEdge = parent.width - playbackRightCell.width - gap - width;
                     const centred = (parent.width - width) / 2;
+                    // Wrapped right column: it is not on this row, so only the left column
+                    // constrains the centring. Clamping against it anyway is what used to
+                    // push the row under the right column.
+                    if (parent.wrapsColumns)
+                        return Math.max(leftEdge, centred);
+                    const rightEdge = parent.width - playbackRightCell.width - gap - width;
                     return Math.max(leftEdge, Math.min(rightEdge, centred));
                 }
 
@@ -651,8 +664,8 @@ Item {
                 spacing: control.compact ? 4 : 6
                 // Compact tier follows the left group or wraps below it; the big window pins
                 // this column to the layer's right edge.
-                x: control.compactChrome ? (parent.compactWrap ? Theme.spaceMain * 2 : playbackLeftCell.x + playbackLeftCell.width + spacing) : parent.width - width
-                y: parent.compactWrap ? parent.firstRowHeight + Theme.spaceMicro : (parent.firstRowHeight - height) / 2
+                x: control.compactChrome ? (parent.wrapsColumns ? Theme.spaceMain * 2 : playbackLeftCell.x + playbackLeftCell.width + spacing) : parent.width - width
+                y: parent.wrapsColumns ? parent.firstRowHeight + Theme.spaceMicro : (parent.firstRowHeight - height) / 2
 
                 // E04 walk-rate selector for the long-press step walk. The labels carry the 长按逐帧
                 // prefix because a bare "1×" beside the playback-rate combo would be ambiguous, and
