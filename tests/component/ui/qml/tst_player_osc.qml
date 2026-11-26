@@ -1548,6 +1548,47 @@ Item {
         // host action. The case below proves delivery and the explanation path in the disabled
         // state; this one proves the enabled path is pointer-reachable too, which the C++ contract
         // test cannot show because its synthetic press never arrives.
+        // A mouse-only control is invisible to keyboard users and no other case would notice:
+        // forceActiveFocus() skips the Tab chain, so a chip that lost activeFocusOnTab would still
+        // pass every existing focus test. This audits the property itself across the transport.
+        function test_transport_chips_stay_in_the_tab_chain() {
+            osc.revealActive = true;
+            osc.playing = false;
+            osc.rangeExportVisible = true;
+            // Mark a range first: the clear chip only exists while there is something to clear, and
+            // an invisible chip is correctly absent from the Tab chain. Auditing without the
+            // precondition would report a false positive - which is what the first version did.
+            osc.inFrame = 0;
+            osc.outFrame = 5;
+            wait(0);
+            try {
+                const names = ["transportExpandToggle", "firstButton", "previousSecondButton",
+                    "previousFiveButton", "previousButton", "playbackButton", "nextButton",
+                    "nextFiveButton", "nextSecondButton", "lastButton",
+                    "transportClearRangeButton", "transportExportRangeButton"];
+                const offenders = [];
+                let visibleChips = 0;
+                for (let i = 0; i < names.length; ++i) {
+                    const chip = findChild(osc, names[i]);
+                    if (chip === null || !chip.visible)
+                        continue;
+                    ++visibleChips;
+                    if (!chip.activeFocusOnTab)
+                        offenders.push(names[i]);
+                }
+                verify(visibleChips >= 8, "the audit must see the transport chips, saw " + visibleChips);
+                compare(offenders.length, 0,
+                    "these visible transport chips left the Tab chain: " + offenders.join(", "));
+            } finally {
+                osc.revealActive = false;
+                osc.rangeExportVisible = false;
+                osc.inFrame = -1;
+                osc.outFrame = -1;
+                mouseMove(root, 2, 2);
+                wait(600);
+            }
+        }
+
         function test_export_chip_requests_the_range_when_enabled() {
             osc.revealActive = true;
             osc.playing = false;
