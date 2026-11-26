@@ -96,6 +96,7 @@ $testGroups = @{
     Ui = '^ui[.]'
     Build = '^quality[.]'
     Shell = '^(shell_windows|app)[.]'
+    Persistence = '^persistence_json[.]'
 }
 if ($TestGroup) { $TestRegex = $testGroups[$TestGroup] }
 if ($TestOnly -and (-not $TestRegex -or $Fresh -or $Configure -or $UseInstalledDependencies -or $Target.Count -gt 0)) {
