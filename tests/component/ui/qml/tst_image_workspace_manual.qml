@@ -860,6 +860,33 @@ Item {
             workspace.imageEdit = null;
         }
 
+        // IMG-P2-b: keyboard zoom parity with the wheel - Ctrl+= in, Ctrl+- out, Ctrl+0 fit -
+        // and the chords stay out of the way while an edit session owns the canvas.
+        function test_keyboard_zoom_steps_and_resets() {
+            imageReview.compareMode = 0;
+            workspace.singleViewShowSecondary = false;
+            imageReview.resetView();
+            waitForPolish(workspace);
+            const base = imageReview.zoom;
+            keyClick(Qt.Key_Equal, Qt.ControlModifier);
+            tryVerify(() => imageReview.zoom > base + 0.001, 5000, "Ctrl+= must zoom in");
+            keyClick(Qt.Key_Minus, Qt.ControlModifier);
+            tryVerify(() => Math.abs(imageReview.zoom - base) < 0.001, 5000, "Ctrl+- must zoom back out");
+            keyClick(Qt.Key_Equal, Qt.ControlModifier);
+            tryVerify(() => imageReview.zoom > base + 0.001, 5000, "a second Ctrl+= zooms again");
+            keyClick(Qt.Key_0, Qt.ControlModifier);
+            tryVerify(() => Math.abs(imageReview.zoom - base) < 0.001, 5000, "Ctrl+0 must restore fit");
+
+            // Editing owns the canvas: a chord must not move the picture under a stroke.
+            workspace.imageEdit = imageEditMock;
+            verify(workspace.beginImageEdit());
+            tryCompare(workspace, "editModeActive", true);
+            keyClick(Qt.Key_Equal, Qt.ControlModifier);
+            compare(imageReview.zoom, base);
+            workspace.finishImageEdit();
+            workspace.imageEdit = null;
+        }
+
         function test_space_does_not_switch_while_editing_or_in_a_text_field() {
             workspace.imageEdit = imageEditMock;
             imageEditMock.beginSession(2, "mock", "mock");

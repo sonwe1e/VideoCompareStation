@@ -2199,6 +2199,29 @@ Rectangle {
         control.imageReview.wipePosition = Math.max(0, Math.min(1, current + delta));
     }
 
+    // IMG-P2-b: the picture had a wheel and buttons but no keyboard zoom. Ctrl+= / Ctrl+-
+    // step the same 15 % the wheel uses, anchored at the centre; Ctrl+0 restores fit, the same
+    // verb as the reset button. All three stay off while an edit session owns the canvas, where
+    // the Ctrl chords belong to the annotation tools.
+    Shortcut {
+        sequences: ["Ctrl+=", "Ctrl++"]
+        context: Qt.ApplicationShortcut
+        enabled: !!control.imageReview && !control.editModeActive
+        onActivated: control.imageReview.zoomBy(1.15, 0.5, 0.5)
+    }
+    Shortcut {
+        sequence: "Ctrl+-"
+        context: Qt.ApplicationShortcut
+        enabled: !!control.imageReview && !control.editModeActive
+        onActivated: control.imageReview.zoomBy(1 / 1.15, 0.5, 0.5)
+    }
+    Shortcut {
+        sequence: "Ctrl+0"
+        context: Qt.ApplicationShortcut
+        enabled: !!control.imageReview && !control.editModeActive
+        onActivated: control.imageReview.resetView()
+    }
+
     Shortcut {
         sequence: "Alt+Left"
         context: Qt.ApplicationShortcut
