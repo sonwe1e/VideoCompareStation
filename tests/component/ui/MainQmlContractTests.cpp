@@ -12278,6 +12278,10 @@ TEST(MainQmlContractTests, ShortcutHelpMatchesBoundShortcuts) {
     EXPECT_EQ(descriptionFor(playerModel, QStringLiteral("Ctrl+← / →")),
               QStringLiteral("快退 / 快进 30 秒"));
     EXPECT_FALSE(descriptionFor(playerModel, QStringLiteral(", / .")).isEmpty());
+    // VP-K: the timeline wheel has three meanings by zoom state and used to be undocumented.
+    // Pin the row so a later editing pass cannot drop it again.
+    EXPECT_EQ(descriptionFor(playerModel, QStringLiteral("时间线滚轮")),
+              QStringLiteral("Ctrl+滚轮 缩放时间轴；缩放后滚轮平移；未缩放时逐帧（Shift 五帧）"));
     const QVariantList frameModel = helpPairs(false);
     EXPECT_EQ(descriptionFor(frameModel, QStringLiteral("Ctrl+← / →")),
               QStringLiteral("后退 / 前进 1 秒"));
