@@ -163,3 +163,6 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
   （`ImageWorkspace.qml:5500` 附近），菜单文本 `Ctrl+Shift+Z / Ctrl+Y` 只是显示。
   下一步实验：在全量负载下重复该套件 5 次并记录 `keyClick` 时的 `activeFocus`；
   若复现，检查 `Ctrl+Shift+Z` 是否与其它 `Shortcut` 或输入法抢同一序列。
+- **A3（提示与停靠面板）**：**收盘，无缺口**。`noticeWidth = stageRight − stageLeft − 48` 且栈右对齐 `stageRight − 16`，
+  故栈左边缘 ≥ `stageLeft + 32`，构造上不可能盖住面板；`tst_player_osc` 的
+  `test_refused_open_notice_announces_its_reason` 守住宽度钳制（反例：去掉钳制后实测 552 → 失败）。

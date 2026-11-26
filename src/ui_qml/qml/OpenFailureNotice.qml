@@ -21,13 +21,25 @@ Rectangle {
     color: Theme.errorPanel
     border.color: Theme.errorBorder
     height: label.implicitHeight + 26
-    width: Math.max(0, Math.min(label.implicitWidth + 34, maxWidth))
+    // The width must come from the text laid out without wrapping. Measuring the wrapped label
+    // instead is circular - its implicit width depends on the width this binding sets - and it
+    // produced a panel that ignored maxWidth.
+    width: Math.max(0, Math.min(measure.implicitWidth + 34, maxWidth))
 
     // The width the owner allows; the stage clamps it so the notice never covers a panel.
     property real maxWidth: 560
 
     Accessible.role: Accessible.StaticText
     Accessible.name: message
+
+    Text {
+        id: measure
+
+        visible: false
+        text: control.message
+        font.pixelSize: Theme.fontBody
+        wrapMode: Text.NoWrap
+    }
 
     Text {
         id: label

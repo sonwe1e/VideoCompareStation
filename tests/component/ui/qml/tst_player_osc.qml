@@ -417,8 +417,9 @@ Item {
     Dvs.OpenFailureNotice {
         id: failureNotice
 
+        // No width here: an explicit width on the instance would override the binding the
+        // component uses to clamp itself, and the case below checks that clamp.
         visible: false
-        width: 320
     }
     Dvs.TransportBar {
         id: narrowTransport
@@ -763,6 +764,20 @@ Item {
         failureNotice.dismissed();
         compare(dismissed, 1, "tapping must dismiss so the notice does not stay forever");
         failureNotice.dismissed.disconnect(onDismissed);
+        // A3: the notice must stay inside the width its owner allows, because the owner derives
+        // that width from the free stage area to the left of the docked panel. A notice that ignores
+        // the cap covers the panel; a long reason must wrap instead of growing sideways.
+        failureNotice.maxWidth = 240;
+        failureNotice.message = qsTr("视频与图片不能一起打开，请只选择同类型的素材；一次最多三路视频或两张图片。");
+        wait(30);
+        compare(failureNotice.width, 240, "a long reason clamps to the allowed width, got "
+                + failureNotice.width);
+        verify(failureNotice.height > 26, "the wrapped reason grows downwards instead");
+        failureNotice.maxWidth = 10000;
+        wait(30);
+        verify(failureNotice.width < 1000, "a short reason keeps its natural width: "
+               + failureNotice.width);
+
         failureNotice.message = "";
         compare(failureNotice.noticeVisible, false, "clearing the message hides it again");
     }
