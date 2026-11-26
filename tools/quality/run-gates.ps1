@@ -39,7 +39,7 @@ foreach ($required in @($wrapper)) {
 $gates = @(
     @{ name = 'format-cpp'; args = @('-Target', 'format-check-changed') },
     @{ name = 'format-qml'; args = @('-Target', 'dvs_format_check_qml', 'dvs_lint_qml') },
-    @{ name = 'quality-scripts'; args = @('-TestOnly', '-TestRegex', '^quality\.(build-scripts|script-integrity|hardcoded-paths|qml-resources|vcpkg-baseline|global-define-duplicates)$') }
+    @{ name = 'quality-scripts'; args = @('-TestOnly', '-TestRegex', '^quality\.(build-scripts|script-integrity|hardcoded-paths|qml-resources|vcpkg-baseline|global-define-duplicates|entry-tests)$') }
 )
 $planned = $gates.Count
 $executed = 0

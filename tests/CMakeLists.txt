@@ -130,6 +130,20 @@ if(DVS_BUILD_DESKTOP)
             -File "${PROJECT_SOURCE_DIR}/tools/quality/check-global-define-duplicates.ps1"
     )
 
+    # The entry-point smoke tests are the only place the shipped binaries are started for real; a
+    # renamed or deleted one leaves the suite green while the entry points stop being exercised.
+    dvs_add_test(
+        NAME quality.entry-tests
+        LAYER unit
+        MODULE app
+        TIMEOUT 120
+        COMMAND
+            "${DVS_POWERSHELL_EXECUTABLE}"
+            -NoLogo
+            -NoProfile
+            -File "${PROJECT_SOURCE_DIR}/tools/quality/check-entry-tests.ps1"
+            -BuildDirectory "${CMAKE_BINARY_DIR}"
+    )
     # Design-token drift ratchet: no QML font size, radius, duration, spacing or sub-32px
     # interactive target may grow past the recorded baseline without a token behind it.
     dvs_add_test(
