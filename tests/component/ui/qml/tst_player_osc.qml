@@ -686,7 +686,41 @@ Item {
             narrowTransport.width = 646;
         }
 
-        function test_compact_layout_does_not_overlap() {
+        // SCRUB-01: a scrub publishes a local preview for every pointer move and issues exactly one
+    // seek on release. A seek per move would queue decoder work the user never asked for, and the
+    // frame text already tells them the jump happens on release.
+    function test_scrub_previews_while_dragging_and_seeks_once_on_release() {
+        const transport = findChild(osc, "transportBar");
+        verify(transport, "the transport must exist");
+        const timeline = findChild(osc, "timelineSlider");
+        verify(timeline, "the timeline must exist");
+        timeline.totalFrames = 300;
+        timeline.progress = 0.2;
+        waitForRendering(timeline);
+
+        let seeks = 0;
+        let previews = 0;
+        const onSeek = function() {
+            ++seeks;
+        };
+        const onPreview = function() {
+            ++previews;
+        };
+        timeline.seekRequested.connect(onSeek);
+        timeline.previewRequested.connect(onPreview);
+        const midY = timeline.height / 2;
+        mousePress(timeline, timeline.width * 0.2, midY);
+        mouseMove(timeline, timeline.width * 0.5, midY);
+        mouseMove(timeline, timeline.width * 0.8, midY);
+        compare(seeks, 0, "a drag must not seek");
+        verify(previews >= 2, "each move must publish a preview, saw " + previews);
+        mouseRelease(timeline, timeline.width * 0.8, midY);
+        compare(seeks, 1, "the release issues exactly one seek");
+        timeline.seekRequested.disconnect(onSeek);
+        timeline.previewRequested.disconnect(onPreview);
+    }
+
+    function test_compact_layout_does_not_overlap() {
             osc.revealActive = true;
             const timeline = findChild(osc, "timelineSlider");
             const transport = findChild(osc, "transportBar");
