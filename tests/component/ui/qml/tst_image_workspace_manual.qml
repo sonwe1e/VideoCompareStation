@@ -820,6 +820,46 @@ Item {
             imageReview.compareMode = 0;
         }
 
+        // IMG-P2-e: the canvas used to keep the plain arrow for every drawing tool, so the
+        // pointer never said what a press would do. Each tool family now has its cursor, and a
+        // magnified picture advertises that it can be dragged.
+        function test_canvas_cursor_names_the_armed_tool() {
+            workspace.singleViewShowSecondary = false;
+            imageReview.compareMode = 0;
+            const canvas = findChild(workspace, "imageCanvasMouseArea-2");
+            verify(canvas !== null, "the primary canvas must expose its pointer area");
+            imageReview.resetView();
+            verify(!workspace.imageMagnified);
+            compare(canvas.cursorShape, Qt.ArrowCursor);
+
+            // Magnified: the open hand announces the pan before the grab (the closed hand is
+            // the pre-existing drag state inside the viewport delegate).
+            imageReview.setZoom(4.0);
+            tryVerify(() => workspace.imageMagnified);
+            compare(canvas.cursorShape, Qt.OpenHandCursor);
+            imageReview.resetView();
+
+            workspace.imageEdit = imageEditMock;
+            verify(workspace.beginImageEdit());
+            tryCompare(workspace, "editModeActive", true);
+            // Aiming tools share the crosshair; the text tool takes the I-beam; selection
+            // tools stay neutral so clicking a label does not read as drawing.
+            workspace.editTool = "crop";
+            compare(canvas.cursorShape, Qt.CrossCursor);
+            workspace.editTool = "mosaic";
+            compare(canvas.cursorShape, Qt.CrossCursor);
+            workspace.editTool = "fill";
+            compare(canvas.cursorShape, Qt.CrossCursor);
+            workspace.editTool = "text";
+            compare(canvas.cursorShape, Qt.IBeamCursor);
+            workspace.editTool = "select";
+            compare(canvas.cursorShape, Qt.ArrowCursor);
+            workspace.editTool = "arrow";
+            compare(canvas.cursorShape, Qt.ArrowCursor);
+            workspace.finishImageEdit();
+            workspace.imageEdit = null;
+        }
+
         function test_space_does_not_switch_while_editing_or_in_a_text_field() {
             workspace.imageEdit = imageEditMock;
             imageEditMock.beginSession(2, "mock", "mock");

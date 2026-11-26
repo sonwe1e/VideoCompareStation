@@ -3730,9 +3730,19 @@ Rectangle {
                 if (viewport.dragActive)
                     return Qt.ClosedHandCursor;
                 if (control.editModeActive) {
-                    if (control.editTool === "brush" || control.editTool === "crop" || control.editTool === "smart_select")
-                        return Qt.CrossCursor;
+                    // IMG-P2-e: the canvas says what the armed tool will do to the pixel under
+                    // the pointer - aiming tools take the crosshair, the text tool the I-beam,
+                    // and the selection tools keep the neutral arrow.
+                    if (control.editTool === "text")
+                        return Qt.IBeamCursor;
+                    if (control.editTool === "arrow" || control.editTool === "select")
+                        return Qt.ArrowCursor;
+                    return Qt.CrossCursor;
                 }
+                // A magnified picture can be dragged to pan; the open hand says so before the
+                // grab, and dragActive swaps it for the closed one.
+                if (control.imageMagnified)
+                    return Qt.OpenHandCursor;
                 return Qt.ArrowCursor;
             }
             onClicked: mouse => {
