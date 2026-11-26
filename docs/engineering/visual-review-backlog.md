@@ -19,7 +19,7 @@
 | ENG-03（10-18 审计遗留） | 待复核 | `FileAssociationRegistration` 注册写入后的回滚记录分配、`WindowsPaths` 构造路径异常时的 `CoTaskMem` 释放曾有异常安全风险。按当前实现补故障注入后定性；不因普通成功路径测试而关闭 |
 | S03 / EX-05 | 部分实现，待修复/验证 | SAM2 仍在 `ImageEditController::smartSegmentRect` 调用链同步编码/推理，可能阻塞 GUI；模型失败后的缓存有效性也需覆盖。软 Alpha、小目标处理与空 mask 报错已实现，真实模型边缘质量待验。发布 ZIP 不含模型/运行库的当前策略见 D-019 |
 | V04（路线） | 工作区已实现，真实操作体验待验 | 2026-10-27 新增「与原图比较」：独立临时 RGBA8 快照，A 原图、B 含标注结果，同版复用、新版隔离；沿用任务数/工作集预算。像素、版本隔离、预算失败与主窗接线已有行为测试；见[实施方案](../plans/ux-continuity-2026-10-27.md)。快照不直接持久化问题记录，保留原图不可变 |
-| SCRUB-01 | 待复核 | 旧审查提出高频 scrub 缺少 latest-wins 合并；当前逐帧导航和悬停缩略图已有各自的合并机制，不能据此推断时间线拖动是否仍有缺口。旧禁用探针删除不代表功能完成；需按实际拖动路径复核请求数量、最终目标和过期结果 |
+| SCRUB-01 | **已复核：无缺口**（2026-11-26） | 按实际拖动路径读源码确认：`TimelineTracks.qml` 的 `onPositionChanged` **只发 `previewRequested`**（本地预览，不发 seek），`onReleased` 发**恰好一次** `seekRequested`——拖动期间根本没有请求洪流，强于 latest-wins 合并。预览缩略图另有 latest-wins：`PreviewThumbnailController::request` 命中缓存直接返回、否则覆盖 `pendingFrame_` 并重启 debounce，批示拖动只解码最后一帧。用户可见承诺已有用例锁定（`frameText` 含「松开跳转」）。**仍缺**：无用例断言「拖动期间 seek 数为 0、松开为 1」，是本条下一次补测的接缝 |
 | A11Y-01 | 待实现/验证 | 时间线已有可访问角色、名称与焦点；向读屏器提供当前位置值仍需自定义可访问接口或等效实现。Wipe 手柄键盘路径已落地；焦点环、读屏、触摸和系统高对比度需真实环境走查 |
 | A3（旧界面收口） | 待复核 | 通知栈与窄窗右侧面板可能重叠的旧观察未复现也未关闭；五工作区改版后先检查 `Main.qml` 的舞台边界，不能照旧截图直接修改 |
 | A-01 | 持续维护 | 保留分层、单一协调循环、完整 FrameSet、呈现 ACK 与异步身份。Facade 已是 playback/comparison/shell 三 capability 组合；其余 `var` 服务按功能迁移为类型化接口，不为局部修复强制全量重构。见 [ADR 0006](../adr/0006-qml-type-registration.md) |
