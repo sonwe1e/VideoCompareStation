@@ -486,6 +486,26 @@ Item {
         // on every transport seek (scrubbing the bar, the wheel over the bar), so a countdown that
         // ignores the cursor fades the progress bar out from under the pointer. This is the defect
         // the user reported: hovering the bar used to make it disappear.
+        // VP-L: the hover popup waits for the pointer to rest instead of flashing on a
+        // pass-through, and leaving the timeline takes it away at once.
+        function test_thumbnail_popup_waits_for_a_resting_pointer() {
+            const timeline = findChild(osc, "timelineSlider");
+            const popup = findChild(osc, "timelineThumbnailPopup");
+            verify(timeline !== null, "the timeline slider must exist");
+            verify(popup !== null, "the thumbnail popup must exist");
+            osc.revealActive = true;
+            // Start from a clean hover state: an earlier case in the same process may have left
+            // the pointer resting on the timeline, in which case a fresh move is not a new hover.
+            mouseMove(root, 4, 4);
+            tryCompare(popup, "visible", false, 1000);
+            mouseMove(timeline, timeline.width * 0.4, timeline.height / 2);
+            wait(60);
+            verify(!popup.visible, "a passing pointer must not flash the popup");
+            tryCompare(popup, "visible", true, 2000);
+            mouseMove(root, 4, 4);
+            tryCompare(popup, "visible", false, 1000);
+        }
+
         function test_hovering_the_progress_bar_keeps_it_visible_under_the_cursor() {
             const panel = findChild(osc, "oscPanel");
             const timeline = findChild(osc, "timelineSlider");

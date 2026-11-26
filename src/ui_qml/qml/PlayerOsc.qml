@@ -728,7 +728,28 @@ Item {
             id: thumbnailPopup
 
             objectName: "timelineThumbnailPopup"
-            visible: tracks.hoverFrame >= 0 && control.totalFrames > 0 && (control.previewThumbnailSource.toString().length > 0 || control.previewTimecode.length > 0)
+            // VP-L: a pointer merely crossing the timeline used to flash the popup. It now waits
+            // until the pointer rests on the timeline for a moment and leaves the instant the
+            // hover ends - 260 ms is long enough to skip a pass-through and short enough that a
+            // deliberate hover does not feel ignored.
+            property bool dwellElapsed: false
+            readonly property bool pointerRests: tracks.hoverFrame >= 0
+            visible: dwellElapsed && control.totalFrames > 0 && (control.previewThumbnailSource.toString().length > 0 || control.previewTimecode.length > 0)
+            onPointerRestsChanged: {
+                if (pointerRests) {
+                    dwellTimer.restart();
+                } else {
+                    dwellTimer.stop();
+                    dwellElapsed = false;
+                }
+            }
+            Timer {
+                id: dwellTimer
+
+                interval: 260
+                repeat: false
+                onTriggered: thumbnailPopup.dwellElapsed = true
+            }
             previewFrame: Math.max(0, control.previewFrame)
             previewTimecode: control.previewTimecode
             thumbnailSource: control.previewThumbnailSource
