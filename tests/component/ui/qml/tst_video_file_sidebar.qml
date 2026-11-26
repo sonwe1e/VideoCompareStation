@@ -481,7 +481,7 @@ Item {
             sidebar.errorText = "视频已被移动或无法读取，请检查文件路径后重新打开，原视频保持不变。";
             wait(30);
             const list = findChild(sidebar, "videoFolderFileList");
-            verify(list.height >= 42);
+            verify(list.height >= 42, "folder list height " + list.height + " (sidebar " + sidebar.height + ", error lines " + Math.round(sidebar.errorText.length) + ")");
             const row = list.itemAtIndex(1);
             verify(row !== null);
             verify(row.highlighted);
