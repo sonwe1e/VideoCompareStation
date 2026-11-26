@@ -130,6 +130,19 @@ if(DVS_BUILD_DESKTOP)
             -File "${PROJECT_SOURCE_DIR}/tools/quality/check-global-define-duplicates.ps1"
     )
 
+    # Accessibility metadata is inherited and invisible: a dropped binding still draws and clicks,
+    # it just goes silent for a screen reader. No behaviour test notices that.
+    dvs_add_test(
+        NAME quality.accessibility-anchors
+        LAYER unit
+        MODULE app
+        TIMEOUT 60
+        COMMAND
+            "${DVS_POWERSHELL_EXECUTABLE}"
+            -NoLogo
+            -NoProfile
+            -File "${PROJECT_SOURCE_DIR}/tools/quality/check-accessibility-anchors.ps1"
+    )
     # The entry-point smoke tests are the only place the shipped binaries are started for real; a
     # renamed or deleted one leaves the suite green while the entry points stop being exercised.
     dvs_add_test(
