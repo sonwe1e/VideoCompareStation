@@ -1591,6 +1591,22 @@ Item {
                 const ratio = contrast(label.color, chip.color);
                 verify(ratio >= 4.5, "chip label contrast " + ratio.toFixed(2)
                     + ":1 is below the 4.5:1 WCAG AA threshold");
+                // The disabled state is where legibility matters most - it carries the reason the
+                // action is unavailable - and it is also the state most likely to be dimmed too far.
+                osc.rangeExportEnabled = false;
+                wait(0);
+                let disabledLabel = null;
+                for (let i = 0; i < chip.children.length; ++i) {
+                    const child = chip.children[i];
+                    if (child.text !== undefined && child.text.length > 0) {
+                        disabledLabel = child;
+                        break;
+                    }
+                }
+                verify(disabledLabel !== null);
+                const disabledRatio = contrast(disabledLabel.color, chip.color);
+                verify(disabledRatio >= 4.5, "disabled chip label contrast "
+                    + disabledRatio.toFixed(2) + ":1 is below the 4.5:1 WCAG AA threshold");
             } finally {
                 osc.revealActive = false;
                 osc.rangeExportVisible = false;
