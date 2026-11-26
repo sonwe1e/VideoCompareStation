@@ -1732,6 +1732,11 @@ Rectangle {
         checkable: true
         checked: selectGroup === 0 ? control.compareMode === modeValue : selectGroup === 1 ? control.viewMode === modeValue : control.backgroundMode === modeValue
         mirrorsState: true
+        // Hand the focus back to the workspace after activation, for the same reason as
+        // ImageCommandButton below: a held Button maps Space to its own activation, so
+        // leaving focus on the chip would re-fire the mode instead of toggling A/B as the
+        // shortcut help promises.
+        focusTarget: control
         // Same metrics as the video CompareModeBar's ModeButton: the two workspaces' mode
         // rows must read as one segmented-control language (32 px band, fontBody labels).
         implicitHeight: Theme.hitAreaMinimum

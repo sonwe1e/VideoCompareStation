@@ -12334,7 +12334,19 @@ TEST(MainQmlContractTests, ImageShortcutHelpDescribesTheRealEntries) {
     // IMG-08: a magnified picture pans on the arrow keys and PageUp/PageDown keep the folder
     // walk reachable, so the help must describe both meanings instead of only the old one.
     EXPECT_TRUE(descriptionFor(model, QStringLiteral("方向键")).contains(QStringLiteral("平移")));
-    EXPECT_TRUE(descriptionFor(model, QStringLiteral("PageUp / PageDown")).contains(QStringLiteral("放大")));
+    EXPECT_TRUE(descriptionFor(model, QStringLiteral("PageUp / PageDown"))
+                    .contains(QStringLiteral("放大")));
+    // IMG-P2-c: image-only keys that exist in ImageWorkspace.qml must be discoverable here.
+    // W and Alt+arrows drive the wipe split line (compare mode 5: W flips the axis,
+    // Alt+arrows nudge it on that axis, Shift+Alt takes the larger step); Enter/Esc apply or
+    // cancel the active edit selection. Pinning the exact text keeps a later row edit from
+    // silently dropping them back out of the table.
+    EXPECT_EQ(descriptionFor(model, QStringLiteral("W")),
+              QStringLiteral("分割线模式：左右 / 上下 切换分割方向"));
+    EXPECT_EQ(descriptionFor(model, QStringLiteral("Alt+方向键")),
+              QStringLiteral("分割线模式：微调分割线位置（Shift+Alt 加大步长）"));
+    EXPECT_EQ(descriptionFor(model, QStringLiteral("Enter / Esc")),
+              QStringLiteral("编辑选区：Enter 应用，Esc 取消"));
     // The removed duplicate must not be documented as if it still existed.
     for (const QVariant& entry : model) {
         const QVariantList pair = entry.toList();

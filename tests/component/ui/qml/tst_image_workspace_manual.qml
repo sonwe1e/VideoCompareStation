@@ -694,6 +694,28 @@ Item {
             compare(workspace.singleViewShowSecondary, true);
         }
 
+        // IMG-P2-a: activating a mode chip must hand the keyboard back to the workspace. A
+        // focused Button maps Space to its own activation, so a chip without focusTarget keeps
+        // the focus and Space re-fires the chip instead of reaching the workspace's
+        // Keys.onSpacePressed. Without the fix, both the focus assertion and the A/B toggle
+        // assertions below fail: compareMode stays 1 and singleViewShowSecondary stays false.
+        function test_mode_chip_activation_hands_space_back_to_the_ab_toggle() {
+            const chip = findChild(workspace, "imageModeSide");
+            verify(chip !== null);
+            verify(chip.visible);
+            // Keyboard activation is the realistic path: Tab to the chip, Space to press it.
+            chip.forceActiveFocus();
+            verify(chip.activeFocus, "the case starts on the mode chip");
+            keyClick(Qt.Key_Space);
+            tryCompare(imageReview, "compareMode", 1);
+            // The click handler must restore the workspace root as the focus item.
+            tryCompare(workspace, "activeFocus", true);
+            // The next Space is the documented A/B toggle, not a second chip activation.
+            keyClick(Qt.Key_Space);
+            compare(imageReview.compareMode, 0, "Space after a mode chip must toggle A/B");
+            compare(workspace.singleViewShowSecondary, true, "Space must flip to the B side");
+        }
+
         // UX-15: the image split line used to be drag-only while the video surface had
         // Alt+arrows since E1. Same chords, same steps, same axis gate as ReviewShortcuts.
         // They are application Shortcuts for the same reason the video side uses them: arrow
