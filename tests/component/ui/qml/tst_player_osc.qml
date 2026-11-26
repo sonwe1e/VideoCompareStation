@@ -1566,6 +1566,12 @@ Item {
                 exportRangeSpy.clear();
                 mouseClick(chip, chip.width / 2, chip.height / 2);
                 compare(exportRangeSpy.count, 1, "an enabled click must reach the host action");
+                // The disabled-state case pins keyboard parity for the explanation path; the
+                // enabled path needs it too, or the action is mouse-only in practice.
+                chip.forceActiveFocus(Qt.TabFocusReason);
+                verify(chip.activeFocus, "an enabled chip stays reachable by Tab");
+                keyClick(Qt.Key_Return);
+                compare(exportRangeSpy.count, 2, "Return must fire the same host action");
             } finally {
                 osc.revealActive = false;
                 osc.inFrame = -1;
