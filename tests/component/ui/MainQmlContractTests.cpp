@@ -9728,7 +9728,11 @@ TEST(MainQmlContractTests, StartupVideoOpenCommitsWorkspaceOnlyAfterSuccess) {
         harness.settle();
         EXPECT_EQ(harness.root->property("workspaceMode").toInt(), 1);
         EXPECT_EQ(session->property("commitRevision").toInt(), revisionBefore);
-        EXPECT_TRUE(imageWorkspace->hasActiveFocus());
+        // Focus lands when the open commits, and under load that is a frame or two after the
+        // request. The harness already has waitUntil for exactly this; asserting instantly turned a
+        // slow frame into a failure when two contract tests shared the CPU.
+        EXPECT_TRUE(harness.waitUntil([&] { return imageWorkspace->hasActiveFocus(); }, 2000))
+            << "the workspace must take focus once the open commits";
         // The real open command needs a first-frame ACK before its successful terminal.
         // Its surface must render beneath the retained image task without accepting input.
         EXPECT_TRUE(viewport->isVisible());
