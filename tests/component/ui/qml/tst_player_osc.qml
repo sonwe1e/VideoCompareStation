@@ -1548,6 +1548,47 @@ Item {
         // host action. The case below proves delivery and the explanation path in the disabled
         // state; this one proves the enabled path is pointer-reachable too, which the C++ contract
         // test cannot show because its synthetic press never arrives.
+        // A control smaller than the theme's minimum hit area is hard to hit with a touchpad and
+        // worse with a touch screen, and no existing case measures size - they assert behaviour.
+        // The constant mirrors Theme.hitAreaMinimum (the test tree cannot import VcsTheme.js).
+        function test_primary_controls_meet_the_minimum_hit_area() {
+            const minimum = 32;
+            const previousWidth = osc.width;
+            osc.width = 700;
+            osc.revealActive = true;
+            osc.playing = false;
+            osc.inFrame = 0;
+            osc.outFrame = 5;
+            osc.rangeExportVisible = true;
+            wait(0);
+            try {
+                const names = ["firstButton", "previousButton", "playbackButton", "nextButton",
+                    "lastButton", "transportClearRangeButton", "transportExportRangeButton"];
+                const undersized = [];
+                let measured = 0;
+                for (let i = 0; i < names.length; ++i) {
+                    const chip = findChild(osc, names[i]);
+                    if (chip === null || !chip.visible)
+                        continue;
+                    ++measured;
+                    if (chip.width < minimum || chip.height < minimum)
+                        undersized.push(names[i] + " " + Math.round(chip.width) + "x"
+                            + Math.round(chip.height));
+                }
+                verify(measured >= 5, "the audit must measure the controls, measured " + measured);
+                compare(undersized.length, 0,
+                    "below the " + minimum + " px hit area: " + undersized.join(", "));
+            } finally {
+                osc.width = previousWidth;
+                osc.revealActive = false;
+                osc.rangeExportVisible = false;
+                osc.inFrame = -1;
+                osc.outFrame = -1;
+                mouseMove(root, 2, 2);
+                wait(600);
+            }
+        }
+
         // The ring is drawn outside the chip (margins -2) and is keyboard-only. A unit test that
         // only checks activeFocus cannot see whether the ring is actually rendered at the compact
         // width, where the chip is smallest and the ring is easiest to lose.
