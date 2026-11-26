@@ -42,6 +42,7 @@ pwsh tools/build/build.ps1 -Preset dev -Target lint
 pwsh tools/quality/check-build-scripts.ps1
 pwsh tools/quality/check-script-integrity.ps1
 pwsh tools/quality/check-hardcoded-paths.ps1
+pwsh tools/quality/check-qml-resources.ps1
 ```
 
 `-Doctor` 只读检查所选工具、缓存路径、已有生产对象的头文件依赖和下方环境自检结论；没有对象时
@@ -51,6 +52,9 @@ pwsh tools/quality/check-hardcoded-paths.ps1
 默认构建所有目标。定向测试用 `-Test -TestRegex 'ui.ImageReviewControllerTests'`，
 零项匹配会失败。`-TestOnly -TestRegex ...` 只用于源码与二进制已一致的情况。
 包装器以仓库为工作目录；从其他目录调用时使用脚本的完整路径。
+`check-qml-resources.ps1` 双向核对 `src/ui_qml/qml` 与模块 qrc（`quality.qml-resources`）：
+未登记的 QML/JS 文件、以及指向已删文件的条目都会失败——漏登记在运行时表现为整窗加载失败，
+而构建仍然绿（批次 B 教训 1）。
 
 ### 开发循环与完整验收
 

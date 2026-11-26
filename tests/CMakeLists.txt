@@ -87,6 +87,21 @@ if(DVS_BUILD_DESKTOP)
             -File "${PROJECT_SOURCE_DIR}/tools/quality/check-hardcoded-paths.ps1"
     )
 
+    # A QML/JS file nobody registers in the module qrc leaves the window unable to load while
+    # the build stays green, then shows up as a pile of unrelated red tests (batch-B lesson).
+    # The guard keeps the qrc and the source tree identical in both directions.
+    dvs_add_test(
+        NAME quality.qml-resources
+        LAYER unit
+        MODULE app
+        TIMEOUT 60
+        COMMAND
+            "${DVS_POWERSHELL_EXECUTABLE}"
+            -NoLogo
+            -NoProfile
+            -File "${PROJECT_SOURCE_DIR}/tools/quality/check-qml-resources.ps1"
+    )
+
     # Design-token drift ratchet: no QML font size, radius, duration, spacing or sub-32px
     # interactive target may grow past the recorded baseline without a token behind it.
     dvs_add_test(
