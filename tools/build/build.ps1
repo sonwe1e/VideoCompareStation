@@ -94,9 +94,10 @@ $testGroups = @{
     Playback = '^(application[.]|media[.](SoftwareDecoderTests|SourceDecodeActorTests|MultiSourceFrameProviderTests)[.]|ui[.](Jog|ReviewControllerTests[.]|PreviewThumbnailControllerTests[.]|player_osc$|timeline_tracks$|timeline_thumbnail_cache$|ReviewActions$|MainQmlContractTests[.](Transport|Startup|.*(Scrub|Jog|Range|Playback))))'
     Sidebar = '^ui[.](VideoFolderModelTests[.]|video_file_sidebar[.]|ReviewControllerTests[.].*(History|Recent|Folder|Browser)|MainQmlContractTests[.].*(Sidebar|Recent|History|VideoFolder|NonBrowser|AutoBrowse))'
     Ui = '^ui[.]'
-    Build = '^quality[.]'
+    Build = '^(quality|package)[.]'
     Shell = '^(shell_windows|app)[.]'
     Persistence = '^persistence_json[.]'
+    Hardware = '^(hardware|performance|metrics-performance)[.]'
 }
 if ($TestGroup) { $TestRegex = $testGroups[$TestGroup] }
 if ($TestOnly -and (-not $TestRegex -or $Fresh -or $Configure -or $UseInstalledDependencies -or $Target.Count -gt 0)) {

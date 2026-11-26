@@ -156,7 +156,23 @@ if(DVS_BUILD_DESKTOP)
             -NoProfile
             -File "${PROJECT_SOURCE_DIR}/tools/quality/check-accessibility-anchors.ps1"
     )
-    # The entry-point smoke tests are the only place the shipped binaries are started for real; a
+    # A test that no development group selects is still covered by an unfiltered run, but the
+    # documented loop would skip it: the author runs their group, sees green, and never exercised
+    # the change. The list has to come from ctest, because gtest cases only exist once it runs.
+    dvs_add_test(
+        NAME quality.test-group-coverage
+        LAYER unit
+        MODULE app
+        TIMEOUT 180
+        COMMAND
+            "${DVS_POWERSHELL_EXECUTABLE}"
+            -NoLogo
+            -NoProfile
+            -File "${PROJECT_SOURCE_DIR}/tools/quality/check-test-group-coverage.ps1"
+            -BinaryDir "${CMAKE_BINARY_DIR}"
+            -BuildScript "${PROJECT_SOURCE_DIR}/tools/build/build.ps1"
+            -CTestExecutable "${CMAKE_CTEST_COMMAND}"
+    )    # The entry-point smoke tests are the only place the shipped binaries are started for real; a
     # renamed or deleted one leaves the suite green while the entry points stop being exercised.
     dvs_add_test(
         NAME quality.entry-tests
