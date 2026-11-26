@@ -293,11 +293,42 @@ private:
 
 } // namespace
 
+namespace {
+
+int g_bindingLoopWarnings = 0;
+QtMessageHandler g_previousMessageHandler = nullptr;
+
+// A binding loop means the layout graph settles by recomputation instead of by construction: in
+// the product it shows as jank, and in a test log it is a warning nobody reads. Counting them turns
+// "the suite passed" into "the suite passed without layout thrash", which is the property the
+// transport work needed and had no guard for.
+void countBindingLoops(const QtMsgType type,
+                       const QMessageLogContext& context,
+                       const QString& message) {
+    if (type == QtWarningMsg && message.contains(QStringLiteral("Binding loop detected"))) {
+        ++g_bindingLoopWarnings;
+    }
+    if (g_previousMessageHandler != nullptr) {
+        g_previousMessageHandler(type, context, message);
+    }
+}
+
+} // namespace
+
 int main(int argc, char** argv) {
     dvs::ui::configureGraphicsBackend();
+    g_previousMessageHandler = qInstallMessageHandler(countBindingLoops);
     QGuiApplication application{argc, argv};
     ImageWorkspaceQmlTestSetup setup;
-    return quick_test_main_with_setup(argc, argv, "image_workspace_manual", nullptr, &setup);
+    const int suiteResult =
+        quick_test_main_with_setup(argc, argv, "image_workspace_manual", nullptr, &setup);
+    if (g_bindingLoopWarnings > 0) {
+        std::fprintf(stderr,
+                     "binding-loop guard: %d QML binding loop warning(s) during the suite\n",
+                     g_bindingLoopWarnings);
+        return suiteResult == 0 ? 1 : suiteResult;
+    }
+    return suiteResult;
 }
 
 #include "ImageWorkspaceQmlTestMain.moc"
