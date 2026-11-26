@@ -36,6 +36,18 @@ Item {
     height: 42
     clip: true
     activeFocusOnTab: enabled
+    // U12 focus contract: the timeline is a Tab stop, but its pointer area takes focus on a
+    // press (the press seeks, so removing that focus would break the keyboard follow-up).
+    // A plain activeFocus ring would therefore stay behind every click. The pointer path
+    // records itself and any key press re-arms the ring, which is the same keyboard-only
+    // rule the controls in FocusRing.js follow.
+    property bool pointerFocus: false
+    readonly property bool keyboardFocusRing: activeFocus && !pointerFocus
+    onActiveFocusChanged: {
+        if (!activeFocus)
+            pointerFocus = false;
+    }
+    Keys.onPressed: control.pointerFocus = false
     Accessible.role: Accessible.Slider
     Accessible.name: qsTr("视频时间轴")
 
@@ -377,6 +389,7 @@ Item {
                 control.hoverFrame = -1;
         }
         onPressed: mouse => {
+            control.pointerFocus = true;
             control.forceActiveFocus();
             control.dragging = true;
             control.previewRequested(control.frameAt(mouse.x / width));
@@ -465,5 +478,19 @@ Item {
             control.resetZoom();
             event.accepted = true;
         }
+    }
+
+    // U12: the keyboard focus ring. An overlay rather than a border on the rails, so a ring
+    // can never shift track geometry, and above the rails so the 2 px outline stays readable
+    // over the markers.
+    Rectangle {
+        objectName: "timelineFocusRing"
+        anchors.fill: parent
+        z: 100
+        radius: Theme.radiusSmall
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.focus
+        visible: control.keyboardFocusRing
     }
 }

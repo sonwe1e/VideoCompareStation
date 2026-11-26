@@ -38,6 +38,30 @@ Item {
             verify(expected < tracks.windowStartFrame + tracks.visibleFrameCount);
         }
 
+        // U12/VP-F: the timeline is a Tab stop and takes input, so it must show the keyboard
+        // focus; a click on the rail also focuses it but must not leave a ring behind.
+        function test_keyboard_focus_draws_the_ring_but_a_click_does_not() {
+            const ring = findChild(tracks, "timelineFocusRing");
+            verify(ring !== null, "the timeline must own a focus ring");
+            tracks.forceActiveFocus();
+            tryCompare(ring, "visible", true);
+
+            // A press on the rail takes focus for the seek; the ring must stay off.
+            mouseClick(tracks, tracks.width / 2, tracks.height / 2);
+            verify(tracks.activeFocus);
+            verify(!ring.visible, "a mouse-held focus must not leave a keyboard ring");
+
+            // The first key press re-arms it: from then on the user is on the keyboard.
+            keyClick(Qt.Key_Home);
+            verify(ring.visible, "a key press on the focused timeline must light the ring");
+
+            // Losing focus clears the pointer state, so the next keyboard arrival is honest.
+            tracks.focus = false;
+            verify(!ring.visible);
+            tracks.forceActiveFocus();
+            verify(ring.visible, "a fresh keyboard arrival must light the ring");
+        }
+
         // E4: the whole-timeline position strip mirrors the visible window inside the rail
         // while zoomed, and disappears at full-timeline zoom (there is no "somewhere else").
         // Geometry must stay finite and in-bounds even for degenerate timelines (0/1 frames),
