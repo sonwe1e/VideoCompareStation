@@ -866,7 +866,7 @@ ApplicationWindow {
         revealOsc();
 
         if (!chromeVisible && currentFrame >= 0)
-            showImmersiveHud(playing ? qsTr("播放中 · %1").arg(frameText) : qsTr("已暂停 · %1").arg(frameText));
+            showImmersiveHud(immersivePlaybackHudText(playing, frameText));
     }
 
     // Only an unsaved image working copy needs a close guard. Review state and background
@@ -4319,6 +4319,15 @@ ApplicationWindow {
         if (!shell.stageSources(urls, reference))
             return false;
         return Boolean(shell.openStagedSources(true));
+    }
+
+    // VP-G (decision 2026-11-26): the immersive view had no playback-rate or dropped-frame
+    // readout, so a stutter had to be diagnosed by eye. The transient HUD now carries the same
+    // words the transport uses for the same numbers, one source at a time.
+    function immersivePlaybackHudText(playingNow, frameLabel) {
+        const rate = qsTr("目标 %1× · 实际 %2×").arg(root.playbackTargetRate.toFixed(2)).arg(root.playbackPresentationRate.toFixed(2));
+        const state = playingNow ? qsTr("播放中 · %1").arg(frameLabel) : qsTr("已暂停 · %1").arg(frameLabel);
+        return qsTr("%1 · %2 · 丢帧 %3").arg(state).arg(rate).arg(root.droppedFrames);
     }
 
     function showImmersiveHud(message) {
