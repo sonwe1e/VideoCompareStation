@@ -47,7 +47,23 @@ Item {
             verify(!hiddenOsc.visible);
         }
 
-        function test_entry_points_remain_inside_card_at_supported_sizes() {
+        // The first screen and the File menu must name the same keys. The catalog is the single source
+    // for both, and this case keeps the card's help texts tied to it rather than to a stale copy.
+    function test_entry_help_texts_name_their_catalog_shortcut() {
+        const expected = [
+            ["emptyOpenFilesButton", "Ctrl+O"],
+            ["emptyOpenFolderButton", "Ctrl+Alt+O"],
+            ["emptyOpenImagePairButton", "Ctrl+Shift+I"],
+            ["emptyCompareFoldersButton", "Ctrl+Shift+F"]
+        ];
+        for (let index = 0; index < expected.length; ++index) {
+            const button = findChild(emptyView, expected[index][0]);
+            verify(button, expected[index][0]);
+            verify(button.helpText.indexOf(expected[index][1]) >= 0,
+                   expected[index][0] + " must name " + expected[index][1] + ", got: " + button.helpText);
+        }
+    }
+    function test_entry_points_remain_inside_card_at_supported_sizes() {
             const names = ["emptyOpenFilesButton", "emptyOpenFolderButton", "emptyOpenImagePairButton", "emptyCompareFoldersButton"];
             const sizes = [[960, 640], [1280, 720], [1920, 1080]];
             const card = findChild(emptyView, "emptyReviewCard");

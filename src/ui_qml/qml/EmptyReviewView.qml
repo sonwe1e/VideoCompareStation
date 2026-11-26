@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "VcsTheme.js" as Theme
+import "ShortcutCatalog.js" as ShortcutCatalog
 
 Rectangle {
     id: control
@@ -122,7 +123,7 @@ Rectangle {
                     // from extra height - it shares the card's 36 px entry band.
                     implicitHeight: 36
                     prominent: true
-                    helpText: qsTr("选择视频或图片；多选两三个视频进入对比，两张图片自动配对。")
+                    helpText: qsTr("选择视频或图片；多选两三个视频进入对比，两张图片自动配对。（%1）").arg(ShortcutCatalog.openVideos)
                     onClicked: control.openFilesRequested()
                 }
             }
@@ -175,7 +176,7 @@ Rectangle {
                     leftPadding: 6
                     rightPadding: 6
                     flat: true
-                    helpText: qsTr("从文件夹中选择视频或图片，支持上一项与下一项。")
+                    helpText: qsTr("从文件夹中选择视频或图片，支持上一项与下一项。（%1）").arg(ShortcutCatalog.openVideoFolder)
                     onClicked: control.openVideoFolderRequested()
                 }
 
@@ -190,7 +191,7 @@ Rectangle {
                     leftPadding: 6
                     rightPadding: 6
                     flat: true
-                    helpText: qsTr("选择两张图片，并排、分割线、单图 A/B 或淡化比较。")
+                    helpText: qsTr("选择两张图片，并排、分割线、单图 A/B 或淡化比较。（%1）").arg(ShortcutCatalog.openImagePair)
                     onClicked: control.openImagePairRequested()
                 }
 
@@ -204,7 +205,7 @@ Rectangle {
                     leftPadding: 6
                     rightPadding: 6
                     flat: true
-                    helpText: qsTr("选择两个图片文件夹，按配对列表逐一比较。")
+                    helpText: qsTr("选择两个图片文件夹，按配对列表逐一比较。（%1）").arg(ShortcutCatalog.compareImageFolders)
                     onClicked: control.compareFoldersRequested()
                 }
             }
