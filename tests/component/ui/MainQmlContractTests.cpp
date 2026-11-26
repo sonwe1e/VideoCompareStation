@@ -699,17 +699,21 @@ namespace {
 int g_bindingLoopWarnings = 0;
 QtMessageHandler g_previousMessageHandler = nullptr;
 
-// A binding loop settles the layout by recomputation instead of by construction. The report below
-// carries the count instead of failing on it: the transport's compact x binding still loops, the
-// fix is bracketed by two constraints (see the plan), and a permanently red witness would hide the
-// other captures. Recording the number makes the debt visible on every run instead of invisible.
+// A binding loop settles the layout by recomputation instead of by construction. This comment used
+// to say the transport's compact x binding still looped and that the count was only recorded; all
+// three loops are fixed now, so the rule is enforced instead of measured for the whole binary: the
+// environment below installs this handler for every case and fails the run on any loop. That makes
+// the rule independent of the witness's geometry report, which is only written on some runs.
 void countBindingLoops(const QtMsgType type,
                        const QMessageLogContext& context,
                        const QString& message) {
     if (type == QtWarningMsg && message.contains(QStringLiteral("Binding loop detected"))) {
         ++g_bindingLoopWarnings;
     }
-    if (g_previousMessageHandler != nullptr) {
+    // Never forward to ourselves: the environment below installs this handler for the whole binary
+    // and the per-case counter installs it again, so the saved previous handler can end up being
+    // this function - forwarding to it recursed until the stack overflowed inside the witness.
+    if (g_previousMessageHandler != nullptr && g_previousMessageHandler != countBindingLoops) {
         g_previousMessageHandler(type, context, message);
     }
 }
@@ -725,6 +729,28 @@ public:
 
     [[nodiscard]] int count() const { return g_bindingLoopWarnings; }
 };
+
+// The loop rule has to hold for every case in this binary, at whatever size the case happens to
+// use, and it must not depend on an evidence file being written: this environment runs the handler
+// for the whole suite and turns any loop into a teardown failure.
+class BindingLoopEnvironment final : public ::testing::Environment {
+public:
+    void SetUp() override { counter_ = std::make_unique<BindingLoopCounter>(); }
+
+    void TearDown() override {
+        const int loops = counter_ != nullptr ? counter_->count() : -1;
+        EXPECT_EQ(loops, 0) << "QML reported a binding loop during this suite; a loop settles the "
+                               "layout by recomputation instead of by construction";
+    }
+
+private:
+    std::unique_ptr<BindingLoopCounter> counter_;
+};
+
+[[maybe_unused]] const bool kBindingLoopEnvironmentRegistered = [] {
+    ::testing::AddGlobalTestEnvironment(new BindingLoopEnvironment);
+    return true;
+}();
 
 } // namespace
 

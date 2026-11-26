@@ -70,7 +70,7 @@ endfunction()
 # defaults ON so local selector runs get that time back; CI is unaffected because
 # CTEST_PARALLEL_LEVEL=1 still runs one test at a time. Revert to OFF - and record why - if any
 # parallel run times out or flakes; the flag exists for exactly that.
-option(DVS_UI_TESTS_PARALLEL "Allow RUN_SERIAL gtest cases to run concurrently" ON)
+option(DVS_UI_TESTS_PARALLEL "Allow RUN_SERIAL gtest cases to run concurrently" OFF)
 
 function(dvs_add_gtest)
     cmake_parse_arguments(
