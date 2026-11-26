@@ -371,3 +371,38 @@ TEST(ImageTaskHostTests, ImageUrlCarriesTheTaskTokenForTheProviderRouter) {
     EXPECT_EQ(host.controllerForToken(token), host.activeController());
     EXPECT_TRUE(host.activeController()->imageUrl(2).contains(QStringLiteral("?w=") + token));
 }
+
+// The video host has this test; the image host enforces the same limit through a constant that no
+// test pinned, so a change to kMaximumImageTasks would have gone unnoticed. The number in the
+// message matters as much as the refusal: the user is told how many tabs are allowed.
+TEST(ImageTaskHostTests, ThirteenthImageTaskIsRejectedUntilOneCloses) {
+    ensureCoreApplication();
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    dvs::ui::ImageTaskHost host{nullptr};
+    QString failure;
+    QObject::connect(&host,
+                     &dvs::ui::ImageTaskHost::openFailed,
+                     &host,
+                     [&failure](const QString& error) { failure = error; });
+
+    const auto urlFor = [&directory](const QString& name) {
+        return QUrl::fromLocalFile(directory.filePath(name));
+    };
+    for (int index = 0; index < 12; ++index) {
+        const QUrl url = urlFor(QStringLiteral("shot%1.png").arg(index));
+        ASSERT_EQ(host.openImages(QVariantList{url}), index) << "task " << index;
+    }
+    EXPECT_EQ(host.count(), 12);
+    EXPECT_TRUE(failure.isEmpty());
+
+    const QUrl thirteenth = urlFor(QStringLiteral("13th.png"));
+    EXPECT_EQ(host.openImages(QVariantList{thirteenth}), -1);
+    EXPECT_EQ(host.count(), 12);
+    ASSERT_FALSE(failure.isEmpty());
+    EXPECT_TRUE(failure.contains(QStringLiteral("12"))) << failure.toStdString();
+
+    ASSERT_TRUE(host.closeAt(0));
+    EXPECT_EQ(host.openImages(QVariantList{thirteenth}), 11);
+    EXPECT_EQ(host.count(), 12);
+}
