@@ -8665,6 +8665,11 @@ Rectangle {
                 objectName: "imageMarqueeNotice"
                 visible: control.marqueeNoticeText.length > 0
                 text: control.marqueeNoticeText
+                // Copying a colour is confirmed only by this line, so it has to be announced: a
+                // screen reader user would otherwise never learn whether the sample reached the
+                // clipboard, and the notice disappears again after a couple of seconds.
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: control.marqueeNoticeText
                 color: Theme.secondaryText
                 font.pixelSize: Theme.fontSecondary
                 elide: Text.ElideRight

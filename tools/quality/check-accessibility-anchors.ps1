@@ -44,6 +44,11 @@ $anchors = @(
     },
     @{
         file = 'ImageWorkspace.qml'
+        pattern = 'Accessible\.name: control\.marqueeNoticeText'
+        why = 'copying a colour is confirmed only by this transient line'
+    },
+    @{
+        file = 'ImageWorkspace.qml'
         pattern = 'Accessible\.name: imageDiffUnavailableText\.text'
         why = 'the bar says why the image difference is unavailable'
     },
@@ -109,7 +114,7 @@ foreach ($anchor in $anchors) {
 }
 
 # A pattern list that silently shrank would pass every check above.
-if ($anchors.Count -lt 14) {
+if ($anchors.Count -lt 15) {
     throw "only $($anchors.Count) accessibility anchors are declared; the list lost entries"
 }
 
