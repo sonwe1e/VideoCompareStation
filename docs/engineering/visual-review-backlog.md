@@ -157,7 +157,7 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 新问题更新对应行；关闭时记录解决行为、提交/差异、验证范围与结果，以及剩余限制。
 局部修复按影响范围验收，不要求先清完本页。历史取证可用
 `git show 4ca3abb:docs/engineering/visual-review-backlog.md`，更早状态用 `git log -- <路径>` 查找。
-- **UX-IMG-REDO-01（待复核，间歇）**：`ui.ImageWorkspaceManual` 的
+- **UX-IMG-REDO-01（待复核，间歇；2026-11-27 已加焦点前置断言，下次失败会区分"和弦未送达"与"处理函数未执行"）**：`ui.ImageWorkspaceManual` 的
   `test_ctrl_z_and_ctrl_y_drive_the_edit_history` 在**全量**里失败过一次，断言是
   `Ctrl+Shift+Z redoes`（`redoCalls` 期望 1）。同一套件**隔离连跑 2/2 通过**，
   另一次全量里该套件也通过过。目前**机制未知**：已确认只有一处重做 `Shortcut` 注册

@@ -990,9 +990,14 @@ Item {
             imageEditMock.canUndo = true;
             imageEditMock.canRedo = true;
 
+            // The chords only reach the handler while the workspace owns focus. A full run once lost
+            // it - the case then reported "redo did nothing", which reads like a broken handler.
+            // Stating the precondition separates "the chord never arrived" from "the handler ignored it".
+            verify(workspace.activeFocus, "the workspace must hold focus or the chord is never delivered");
             keyClick(Qt.Key_Z, Qt.ControlModifier);
             compare(imageEditMock.undoCalls, 1, "Ctrl+Z undoes");
             compare(imageEditMock.redoCalls, 0);
+            verify(workspace.activeFocus, "focus must survive the first chord, or the next one is lost");
             keyClick(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier);
             // This assertion failed once in a full run and never in isolation. If it fails again the
             // message must say which gate was closed, otherwise the next investigation starts over.
