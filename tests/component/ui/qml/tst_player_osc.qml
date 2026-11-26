@@ -766,6 +766,44 @@ Item {
         failureNotice.message = "";
         compare(failureNotice.noticeVisible, false, "clearing the message hides it again");
     }
+    // The compact transport height is the sum of its visible layers plus one spacing step between
+    // consecutive visible layers. The total alone cannot say which layer is worth shrinking, and
+    // this case first proves the layers are actually laid out here - the earlier attempt at this
+    // measurement silently read four hidden layers and reported a meaningless zero.
+    function test_compact_transport_layers_are_measurable() {
+        osc.revealActive = true;
+        osc.width = 960;
+        waitForRendering(osc);
+        const transport = findChild(osc, "transportBar");
+        verify(transport !== null, "the transport must exist");
+        const names = ["transportPlaybackLayer", "transportRangeRow", "transportProtocolRow",
+                       "transportExpandedLayer"];
+        const parts = [];
+        let sum = 0;
+        let visibleCount = 0;
+        for (const name of names) {
+            const layer = findChild(transport, name);
+            if (!layer) {
+                parts.push(name + "=missing");
+                continue;
+            }
+            parts.push(name + "=" + (layer.visible ? layer.height : "hidden"))
+            if (layer.visible) {
+                sum += layer.height;
+                visibleCount += 1;
+            }
+        }
+        console.log("compact transport:", parts.join(" "), "total", transport.implicitHeight,
+                    "visible", visibleCount);
+        verify(visibleCount > 0, "at least one layer must be laid out: " + parts.join(" "));
+        // The Column separates consecutive visible layers by Theme.spaceMain, so the only height
+        // the layers cannot account for is that spacing.
+        const gap = Theme.spaceMain;
+        const layered = sum + Math.max(0, visibleCount - 1) * gap;
+        compare(layered, transport.implicitHeight,
+                "layers plus spacing must equal the transport: " + parts.join(" ")
+                + " total " + transport.implicitHeight + " visible " + visibleCount);
+    }
     function test_compact_layout_does_not_overlap() {
             osc.revealActive = true;
             const timeline = findChild(osc, "timelineSlider");
