@@ -540,6 +540,16 @@ Item {
             verify(jumpHint.visible, "the refusal must be explained");
             jumpInput.text = "5";
             verify(!jumpHint.visible, "editing clears the hint");
+            // A timecode refused because the media carries no rate must say that, not quote a
+            // frame range the user never asked about.
+            osc.frameRate = 0;
+            jumpInput.forceActiveFocus();
+            jumpInput.text = "00:00:01:00";
+            keyClick(Qt.Key_Return);
+            verify(osc.frameJumpActive, "an unconvertible timecode keeps the field open");
+            verify(osc.frameJumpHint.indexOf(qsTr("帧率")) >= 0,
+                "the hint must name the missing frame rate, not a frame range");
+            jumpInput.text = "5";
             jumpInput.forceActiveFocus();
             keyClick(Qt.Key_Return);
             verify(!osc.frameJumpActive, "an accepted value closes the field");

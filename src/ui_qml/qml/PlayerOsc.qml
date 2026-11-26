@@ -193,8 +193,16 @@ Item {
                     control.frameJumpActive = false;
                 } else {
                     // Keep the field open: closing on a rejected value hid the fact that nothing
-                    // happened, and the user had to start over to find out why.
-                    control.frameJumpHint = control.totalFrames > 0 ? qsTr("无法跳转：请输入 0–%1 的帧号或 HH:MM:SS:FF").arg(control.totalFrames - 1) : qsTr("无法跳转：尚未载入可跳转的媒体");
+                    // happened, and the user had to start over to find out why. A timecode typed
+                    // while the media has no usable rate is refused for a different reason than an
+                    // out-of-range number: the input was understood, just not convertible, so
+                    // quoting a frame range there would mislead.
+                    const looksLikeTimecode = /^\d{1,2}:\d{2}:\d{2}[:;]\d{1,3}$/.test(text.trim());
+                    if (looksLikeTimecode && !(control.frameRate > 0)) {
+                        control.frameJumpHint = qsTr("无法跳转：当前媒体缺少帧率，时间码不可用，请改用帧号");
+                    } else {
+                        control.frameJumpHint = control.totalFrames > 0 ? qsTr("无法跳转：请输入 0–%1 的帧号或 HH:MM:SS:FF").arg(control.totalFrames - 1) : qsTr("无法跳转：尚未载入可跳转的媒体");
+                    }
                 }
             }
             onTextChanged: control.frameJumpHint = ""
