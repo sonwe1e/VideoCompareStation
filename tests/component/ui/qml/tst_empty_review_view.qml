@@ -56,6 +56,23 @@ Item {
         compare(WindowTitle.compose("   ", "2.7.0"), "CompareStation 2.7.0 — 视觉审查",
                 "a blank task title falls back to the product title");
     }
+    // Which task names the window. Exercised here with plain arrays so the precedence rule does not
+    // need a live task; the window wiring has its own contract case.
+    function test_window_title_picks_the_task_that_names_it() {
+        compare(WindowTitle.pickTask([], 0, [], 0), "", "nothing open names nothing");
+        compare(WindowTitle.pickTask(undefined, 0, undefined, 0), "", "absent lists name nothing");
+        const videoTabs = [{ "title": "坑位比对" }];
+        const imageTabs = [{ "title": "第 2 对" }];
+        compare(WindowTitle.pickTask(videoTabs, 0, imageTabs, 0), "坑位比对",
+                "the video workspace wins when it has a named task");
+        compare(WindowTitle.pickTask(videoTabs, 3, imageTabs, 0), "第 2 对",
+                "an index past the end of the video list falls through to the image workspace");
+        const blankVideo = [{ "title": "   " }];
+        compare(WindowTitle.pickTask(blankVideo, 0, imageTabs, 0), "第 2 对",
+                "a blank task title never wins");
+        compare(WindowTitle.pickTask(videoTabs, 0, imageTabs, 9), "坑位比对",
+                "the image index being stale does not drop the video name");
+    }
     function test_empty_state_has_no_transport() {
             verify(emptyView.visible);
             verify(!hiddenOsc.visible);

@@ -184,19 +184,9 @@ ApplicationWindow {
     readonly property int videoTabActiveIndex: root.videoTaskHost ? Number(root.videoTaskHost.activeIndex) : -1
     // The title of the task on screen: the video tab wins when the video workspace is showing,
     // otherwise the image tab, and an empty string when nothing is open.
-    readonly property string documentTitle: {
-        if (root.videoTabActiveIndex >= 0 && root.videoTabActiveIndex < root.videoTabList.length) {
-            const videoTab = root.videoTabList[root.videoTabActiveIndex];
-            if (videoTab && videoTab.title)
-                return String(videoTab.title);
-        }
-        if (root.imageTabActiveIndex >= 0 && root.imageTabActiveIndex < root.imageTabList.length) {
-            const imageTab = root.imageTabList[root.imageTabActiveIndex];
-            if (imageTab && imageTab.title)
-                return String(imageTab.title);
-        }
-        return "";
-    }
+    // Which task the window shows, and how it appears in the title: both rules live in
+    // WindowTitle.js so they can be exercised without a live window.
+    readonly property string documentTitle: WindowTitle.pickTask(root.videoTabList, root.videoTabActiveIndex, root.imageTabList, root.imageTabActiveIndex)
     // One shell open may be in flight per window (design §6): the shell queue replaces
     // queued opens, so a second open while one record is still loading would strand it.
     readonly property bool videoTaskOpenPending: {
