@@ -10,7 +10,11 @@ param(
     [string]$RepositoryRoot = '',
     # Development loop: run only the fast gates. The witness gate drives a real 1440x900 window and
     # costs seconds to tens of seconds, so it belongs to the handoff run rather than every edit.
-    [switch]$SkipWitness
+    [switch]$SkipWitness,
+    # Release acceptance: build the release preset, package the ZIP and verify its contents. The
+    # three steps only make sense together, and doing them by hand invited both a forgotten step
+    # and verifying a ZIP left over from an earlier session.
+    [switch]$IncludeRelease
 )
 
 Set-StrictMode -Version Latest
@@ -89,6 +93,54 @@ if ($SkipWitness) {
     }
 } else {
     Write-Host 'gate=binding-loops skipped: witness binary not built'
+}
+
+# Release acceptance: build, package, verify - and prove the ZIP is the one just built. A ZIP with
+# the same name and the same size already sat in the package directory from an earlier session, so
+# a verifier that reads whatever is lying there can report success for a two-week-old artifact.
+# Steps are planned as they are attempted (like the witness above), so a failure stops the chain
+# instead of making the self-count expect steps that never ran.
+if ($IncludeRelease) {
+    $releaseStarted = Get-Date
+    $planned += 1
+    & pwsh -NoProfile -File $wrapper -Preset 'release'
+    $buildExit = $LASTEXITCODE
+    $executed += 1
+    Write-Host ("gate=release-build exit={0}" -f $buildExit)
+    if ($buildExit -ne 0) {
+        $failedGates.Add('release-build')
+    } else {
+        $planned += 1
+        Push-Location $root
+        try {
+            & cpack --preset release-zip | Out-Null
+            $packageExit = $LASTEXITCODE
+        } finally {
+            Pop-Location
+        }
+        $executed += 1
+        $packageDirectory = Join-Path $root 'out/package/zip'
+        $zip = Get-ChildItem -Path $packageDirectory -Filter 'CompareStation-*-windows-x64.zip' `
+            -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        $fresh = [bool]($zip -and $zip.LastWriteTime -ge $releaseStarted)
+        $zipName = if ($zip) { $zip.Name } else { 'none' }
+        Write-Host ("gate=release-package exit={0} zip={1} fresh={2}" -f $packageExit, $zipName, $fresh)
+        if ($packageExit -ne 0 -or -not $fresh) {
+            $failedGates.Add('release-package')
+        } else {
+            $planned += 1
+            & pwsh -NoProfile -File (Join-Path $root 'tools/release/verify-release-package.ps1') `
+                -ZipPath $zip.FullName | Out-Null
+            $verifyExit = $LASTEXITCODE
+            $executed += 1
+            Write-Host ("gate=release-verify exit={0}" -f $verifyExit)
+            if ($verifyExit -ne 0) {
+                $failedGates.Add('release-verify')
+            }
+        }
+    }
+} else {
+    Write-Host 'gate=release-chain skipped: -IncludeRelease runs it (release acceptance, not the dev loop)'
 }
 
 # A gate that silently disappears (renamed argument, filtered run matching nothing) must not look

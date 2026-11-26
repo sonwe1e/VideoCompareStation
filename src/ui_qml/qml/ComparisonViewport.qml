@@ -1713,7 +1713,7 @@ Rectangle {
                 y: Number(modelData.y) + 12
                 // The plate hugs the file name (46 px letter column + 10 px end inset) and only
                 // elides once the name outgrows the panel or the 280 px cap.
-                width: compactBadge ? 44 : Math.min(280, Math.max(80, panelWidth - 24), Math.max(80, surfaceLabelName.implicitWidth + 56))
+                width: compactBadge ? 44 : Math.min(280, Math.max(80, panelWidth - 24), Math.max(80, surfaceLabelMeasure.implicitWidth + 56))
                 height: compactBadge ? 36 : 42
                 radius: Theme.radiusSmall
                 color: Theme.oscGlass
@@ -1738,6 +1738,17 @@ Rectangle {
                         font.bold: true
                         font.pixelSize: Theme.fontCompact
                     }
+                }
+
+                // Measures the name without being constrained by the plate: the plate's width is
+                // derived from this, so reading implicitWidth off the elided, parent-anchored Text
+                // closed a width loop here (the plate and its label sized each other).
+                Text {
+                    id: surfaceLabelMeasure
+
+                    visible: false
+                    text: surfaceLabelName.text
+                    font: surfaceLabelName.font
                 }
 
                 Text {
