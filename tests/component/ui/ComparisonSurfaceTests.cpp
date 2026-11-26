@@ -4937,6 +4937,121 @@ TEST(ComparisonSurfaceWarpTests, SourcePixelProbeBatchKeepsItsIdentityAcrossPres
     EXPECT_TRUE(actor.shutdown(2s));
 }
 
+// ACK-01: a retry that still finds the acknowledgement queue full must report backpressure again.
+// The first refused push already reports once, but the redraw it schedules can arrive while the
+// queue is still full; a paused or stepping review then produces no new frame to retry on, and the
+// pending acknowledgement waits out its five-second presentation deadline instead.
+//
+// The mailbox holds four entries, so the queue has to be filled before any push is refused, and a
+// refused push reports PresentedAckPending rather than Presented - the frame was drawn, only its
+// acknowledgement is waiting. Treating that as a failure is how the first two attempts at this case
+// went wrong.
+TEST(ComparisonSurfaceWarpTests,
+     RetryReportsBackpressureAgainWhileTheAcknowledgementQueueStaysFull) {
+    Microsoft::WRL::ComPtr<ID3D11Device> device;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+    ASSERT_TRUE(SUCCEEDED(D3D11CreateDevice(nullptr,
+                                            D3D_DRIVER_TYPE_WARP,
+                                            nullptr,
+                                            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                                            nullptr,
+                                            0U,
+                                            D3D11_SDK_VERSION,
+                                            device.GetAddressOf(),
+                                            nullptr,
+                                            context.GetAddressOf())));
+    auto broker = std::make_shared<platform::GraphicsDeviceBroker>();
+    ASSERT_EQ(broker->adoptQtDevice(device.Get(), context.Get()),
+              platform::GraphicsDeviceBrokerResult::Ready);
+    auto mailbox = std::make_shared<platform::FrameMailbox>(domain::DeviceGeneration{1U});
+    auto acknowledgements = std::make_shared<platform::PresentationAckMailbox>();
+    auto budget = std::make_shared<platform::FrameBudget>(16U * 1024U * 1024U);
+    auto sink = std::make_shared<CountingActivitySink>();
+    platform::GpuTransferActor actor{budget, broker, mailbox};
+    platform::D3d11ComparisonRenderer renderer{broker, mailbox, acknowledgements, sink};
+
+    D3D11_TEXTURE2D_DESC description{};
+    description.Width = 128U;
+    description.Height = 64U;
+    description.MipLevels = 1U;
+    description.ArraySize = 1U;
+    description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    description.SampleDesc.Count = 1U;
+    description.BindFlags = D3D11_BIND_RENDER_TARGET;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> target;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> targetView;
+    ASSERT_TRUE(SUCCEEDED(device->CreateTexture2D(&description, nullptr, target.GetAddressOf())));
+    ASSERT_TRUE(SUCCEEDED(
+        device->CreateRenderTargetView(target.Get(), nullptr, targetView.GetAddressOf())));
+    ID3D11RenderTargetView* const boundTarget = targetView.Get();
+    context->OMSetRenderTargets(1U, &boundTarget, nullptr);
+    const D3D11_VIEWPORT viewport{0.0F, 0.0F, 128.0F, 64.0F, 0.0F, 1.0F};
+    context->RSSetViewports(1U, &viewport);
+    platform::SurfaceRenderState state;
+    state.logicalWidth = 128.0F;
+    state.logicalHeight = 64.0F;
+    state.pixelWidth = 128U;
+    state.pixelHeight = 64U;
+    state.clipFromItem = {2.0F / 128.0F,
+                          0.0F,
+                          0.0F,
+                          -1.0F,
+                          1.0F,
+                          0.0F,
+                          0.0F,
+                          0.0F,
+                          0.0F,
+                          1.0F,
+                          0.0F,
+                          0.0F,
+                          0.0F,
+                          0.0F,
+                          0.0F,
+                          1.0F};
+    // The result is the observation here: a refused acknowledgement still presents the frame, so a
+    // helper that only reports "Presented" would throw away exactly what this case asserts.
+    const auto present =
+        [&](const std::int64_t frameId) -> std::optional<platform::ComparisonRenderResult> {
+        auto set = makeSolidSet(*budget, domain::FrameId{frameId}, 64U, 128U);
+        if (!set ||
+            actor.submit(makeContext(), std::move(*set)) !=
+                platform::GpuTransferSubmitResult::Accepted ||
+            !actor.waitUntilIdle(5s)) {
+            return std::nullopt;
+        }
+        return renderer.render(state);
+    };
+    const auto backpressureCount = [&] {
+        return sink->acknowledgementBackpressureNotifications.load(std::memory_order_relaxed);
+    };
+
+    // Fill the mailbox and never pop: capacity plus one pushes make the last one unsafe.
+    for (std::size_t filled = 0U; filled < platform::PresentationAckMailbox::kCapacity; ++filled) {
+        const auto result = present(7 + static_cast<std::int64_t>(filled));
+        ASSERT_TRUE(result.has_value());
+        ASSERT_EQ(*result, platform::ComparisonRenderResult::Presented)
+            << "a queue that still has room accepts the acknowledgement";
+    }
+    EXPECT_EQ(backpressureCount(), 0U) << "an accepted acknowledgement is not backpressure";
+
+    const auto refused = present(97);
+    ASSERT_TRUE(refused.has_value());
+    EXPECT_EQ(*refused, platform::ComparisonRenderResult::PresentedAckPending)
+        << "a refused acknowledgement still presents its frame";
+    ASSERT_EQ(backpressureCount(), 1U) << "the first refused push must report backpressure";
+
+    // A second draw retries the pending acknowledgement; it is still full, so the relay has to be
+    // told again or it stops scheduling and the acknowledgement waits for its deadline.
+    const auto retried = present(98);
+    ASSERT_TRUE(retried.has_value());
+    EXPECT_EQ(*retried, platform::ComparisonRenderResult::PresentedAckPending);
+    EXPECT_EQ(backpressureCount(), 2U)
+        << "a retry that still finds the queue full must report backpressure again";
+
+    renderer.releaseResources();
+    EXPECT_TRUE(actor.shutdown(2s));
+}
+
 // Probe request ids keep the full 64-bit width end to end: an id above UINT32_MAX completes,
 // and a request that shares its low 32 bits but differs in the high half is a different
 // request - it re-issues and completes with its own id instead of inheriting the old answer.
