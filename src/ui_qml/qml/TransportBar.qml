@@ -363,7 +363,11 @@ Item {
             objectName: "transportPlaybackLayer"
             readonly property real firstRowHeight: Math.max(playbackLeftCell.implicitHeight, buttons.implicitHeight, playbackRightCell.implicitHeight)
             readonly property real columnGap: Theme.spaceMain
-            readonly property bool compactWrap: control.compactChrome && playbackLeftCell.x + playbackLeftCell.width + playbackRightCell.spacing + playbackRightCell.width > width
+            // x-free on purpose: the compact flow's room is arithmetic over implicit widths plus the
+            // fixed start offset, so this decision no longer reads a laid-out `x`. Reading that x
+            // closed a cycle - x feeds wrapsColumns, wrapsColumns feeds this layer's height, and the
+            // height feeds the window height that decides compactChrome, which sets x again.
+            readonly property bool compactWrap: control.compactChrome && (Theme.spaceMain * 2 + buttons.implicitWidth + playbackLeftCell.spacing + playbackLeftCell.implicitWidth + playbackRightCell.spacing + playbackRightCell.implicitWidth > width)
             // The three columns each need their horizontal room: the playback-rate combo, the
             // symmetric navigation row and the walk-rate + continuity group. When they no
             // longer fit, the right group wraps to its own line. Keeping it pinned to the
