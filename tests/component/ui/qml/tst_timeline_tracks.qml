@@ -19,6 +19,12 @@ Item {
         anchors.centerIn: root
     }
 
+    SignalSpy {
+        id: seekSpy
+        target: tracks
+        signalName: "seekRequested"
+    }
+
     TestCase {
         name: "TimelineTracks"
         when: windowShown
@@ -36,6 +42,34 @@ Item {
             const expected = tracks.frameAt(0.75);
             verify(expected >= tracks.windowStartFrame);
             verify(expected < tracks.windowStartFrame + tracks.visibleFrameCount);
+        }
+
+        // VP-D: a seek is asynchronous, so several wheel notches arrive while the display
+        // still shows the old frame. They must accumulate from the pending target instead of
+        // repeating the same request, and any other jump must re-base the walk on reality.
+        function test_rapid_wheel_notches_accumulate_while_a_seek_is_in_flight() {
+            reset_window();
+            tracks.totalFrames = 100;
+            tracks.progress = 0.5; // displayed frame 50 of 0..99
+            seekSpy.clear();
+            for (let notch = 0; notch < 3; ++notch)
+                mouseWheel(tracks, tracks.width / 2, tracks.height / 2, 0, -120);
+            compare(seekSpy.count, 3, "every notch must request a step");
+            const targets = [];
+            for (let index = 0; index < seekSpy.count; ++index)
+                targets.push(seekSpy.signalArguments[index][0]);
+            compare(targets.join(","), "49,48,47");
+
+            // A frame jump that is not the pending target wins: the next notch starts from
+            // what is actually on screen, not from the stale target (46 would mean the walk
+            // kept following the abandoned target).
+            tracks.progress = 20 / 99;
+            wait(0);
+            seekSpy.clear();
+            mouseWheel(tracks, tracks.width / 2, tracks.height / 2, 0, -120);
+            compare(seekSpy.count, 1);
+            compare(seekSpy.signalArguments[0][0], 19);
+            reset_window();
         }
 
         // U12/VP-F: the timeline is a Tab stop and takes input, so it must show the keyboard

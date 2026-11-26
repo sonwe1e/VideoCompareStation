@@ -13,6 +13,16 @@ Item {
     property int outFrame: -1
     property int hoverFrame: -1
     property bool dragging: false
+    // The wheel walk is asynchronous: a seek goes to the coordinator and the displayed frame
+    // only moves when it lands. Basing every notch on the displayed frame therefore dropped
+    // notches until the first seek finished (VP-D). The pending target keeps the walk
+    // cumulative and clears when the display catches up - or when anything else wins.
+    property int pendingSeekFrame: -1
+    onProgressChanged: {
+        const displayed = Math.round(progress * Math.max(0, totalFrames - 1));
+        if (pendingSeekFrame >= 0 && displayed !== pendingSeekFrame)
+            pendingSeekFrame = -1;
+    }
     // The pointer is on the timeline, or is dragging its playhead. The OSC's auto-hide countdown
     // asks for this so a bar under the cursor never fades out; the plain-property bridge exists
     // because the timeline's mouse area fills the whole box (so the rail and the empty space above
@@ -408,9 +418,15 @@ Item {
                 control.panFrames(direction * Math.max(1, Math.round(control.visibleFrameCount / 10)));
             } else if (control.totalFrames > 0) {
                 const step = (wheel.modifiers & Qt.ShiftModifier) ? (wheel.angleDelta.y > 0 ? 5 : -5) : (wheel.angleDelta.y > 0 ? 1 : -1);
-                const current = Math.round(control.progress * Math.max(0, control.totalFrames - 1));
+                const displayed = Math.round(control.progress * Math.max(0, control.totalFrames - 1));
+                const current = control.pendingSeekFrame >= 0 ? control.pendingSeekFrame : displayed;
                 const target = Math.max(0, Math.min(control.totalFrames - 1, current + step));
-                control.seekRequested(target);
+                // Already waiting for this frame (the walk hit an end): do not stack duplicate
+                // requests, the coordinator has nothing new to do.
+                if (target !== current) {
+                    control.pendingSeekFrame = target;
+                    control.seekRequested(target);
+                }
             }
             wheel.accepted = true;
         }

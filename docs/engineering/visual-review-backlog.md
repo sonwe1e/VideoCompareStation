@@ -60,7 +60,7 @@ P2 打磨项在该计划内跟踪，不逐条展开。
 | ID | 状态 | 问题、下一步与退出依据 |
 |---|---|---|
 | VP-A | 已修复，待真机走查（P1） | 2026-11-26 修复：非紧凑档走带三列在窄画布放不下时，右列（长按倍率+连续策略）固定贴右边、按钮行退到左列之后，两者在 646 px 宽度上同行重叠 244 px（反例实测：右列 366–646，按钮行 154–610），`next/next-five/next-second/last` 被覆盖、点击被吞。修法：把紧凑档的折行规则下放到非紧凑档——`wrapsColumns` 按三列 `implicitWidth` 判定，折行后按钮行只用左列钳制，层高增加一行。测试 `ui.player_osc::test_narrow_transport_never_stacks_its_columns` 钉住 646 px 必折行、1200 px 必单行；`ui.player_osc` 全绿、QML format/lint 通过（`out/verification/2026-11-26-vpa/`）。仍待：真实窗口/DPI 走查折行后的观感与走带高度变化 |
-| VP-B…VP-L | 待处理（P1/P2） | 按 [计划](../plans/ux-polish-2026-11-26.md) 批次 1 逐条实施；其中 VP-B（暂停时走带仍 1.2s 淡出）与 VP-C（分割位置无就地读数）、VP-D（时间线滚轮丢刻度）为 P1。不在此表重复登记每条细节 |
+| VP-B…VP-L | 待处理（P1/P2） | 按 [计划](../plans/ux-polish-2026-11-26.md) 批次 1 逐条实施；其中 VP-B（暂停时走带仍 1.2s 淡出，涉及产品取舍）与 VP-C（分割位置无就地读数）为 P1。**VP-D 已修（2026-11-26）**：滚轮 seek 现在累积待定目标，其他跳转即清除；反例去掉累积得到 49,49,49、恢复后 49,48,47，`ui.timeline_tracks` 全绿。不在此表重复登记每条细节 |
 | IMG-P2-a…f | 待处理（P2） | 图片侧 6 条 P2（空格焦点归属、键盘缩放入口、帮助表缺项、裁剪按钮不可聚焦、工具光标无反馈、宽档错误无 tooltip）见计划批次 2；审计未发现图片 P0/P1，一条 B 半幅写入 A 的 P1 假设已被源码复核否决 |
 | BP-12…BP-18 | 部分修复（流程） | 流程报告：无改动构建仍约 7s/次重编重链、头依赖门禁每次 2 次、ctest 发现 2–2.5s、MainQmlContractTests 172 个 `RUN_SERIAL` 用例占切片 93% 等。**BP-12 已修**：根因是陈旧 MSVC 依赖记录（sccache 命中不重放 `/showIncludes`，头文件搬家后记录指向已删路径），普通构建每次重编 15 对象/重链 14 EXE/重生成 qmltypes（9.35s）；一次 `SCCACHE_RECACHE=1` 构建修复后 **2.50s、仅 1 个 glob 步**，`quality.msvc_dependencies` 现在会诊断并给出修复命令（契约用例 9/9）。其余提案与守卫（qrc 一致性、门禁逐条退出码、vcpkg 基线、`NOMINMAX`）见计划批次 3 |
 
