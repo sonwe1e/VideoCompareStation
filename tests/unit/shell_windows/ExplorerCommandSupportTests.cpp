@@ -1,9 +1,5 @@
 #include "ExplorerCommandSupport.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 #include <array>
 #include <filesystem>
 #include <gtest/gtest.h>

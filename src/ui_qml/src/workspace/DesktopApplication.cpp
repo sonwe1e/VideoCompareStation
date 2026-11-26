@@ -77,10 +77,6 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 // clang-format off
 #include <windows.h>
 #include <dwmapi.h>

@@ -7,9 +7,6 @@
 #include <algorithm>
 
 #if defined(_WIN32)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 // clang-format off
 #include <windows.h>
 #include <objidl.h>

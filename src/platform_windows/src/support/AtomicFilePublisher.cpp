@@ -8,10 +8,6 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 #include "dvs/platform/WindowsPaths.h"
 
 #include "AtomicFilePublisherTestHooks.h"

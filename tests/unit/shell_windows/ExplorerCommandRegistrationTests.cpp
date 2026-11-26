@@ -3,10 +3,6 @@
 #include "ExplorerCommand.h"
 #include "ExplorerCommandSupport.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 #include <array>
 #include <combaseapi.h>
 #include <filesystem>

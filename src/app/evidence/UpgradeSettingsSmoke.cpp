@@ -1,7 +1,3 @@
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 #include "evidence/UpgradeSettingsSmoke.h"
 
 #include "dvs/ui/ComparisonSurface.h"

@@ -1,7 +1,3 @@
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 #include "dvs/application/PreviewThumbnail.h"
 #include "dvs/media/MediaProbe.h"
 #include "dvs/media/PreviewThumbnailService.h"

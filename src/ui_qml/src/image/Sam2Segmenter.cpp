@@ -1,8 +1,5 @@
 #include "dvs/ui/Sam2Segmenter.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 #define ORT_API_MANUAL_INIT
 #include <QCoreApplication>
 #include <QDir>

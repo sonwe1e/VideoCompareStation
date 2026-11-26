@@ -1,7 +1,3 @@
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 #include "dvs/application/ComparisonMetrics.h"
 #include "dvs/domain/ComparisonValidator.h"
 #include "dvs/media/MediaProbe.h"

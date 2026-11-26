@@ -1,7 +1,3 @@
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 #include "dvs/application/PlaybackTrace.h"
 #include "dvs/application/SessionSnapshot.h"
 #include "dvs/media/ImageColorProfileProbe.h"

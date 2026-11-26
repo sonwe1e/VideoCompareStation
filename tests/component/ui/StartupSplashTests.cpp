@@ -9,9 +9,6 @@
 // bare C1903 with no underlying diagnostic. The assertion and its message must
 // stay on one physical line here.
 #if defined(_WIN32)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 // clang-format off
 #include <windows.h>
 // clang-format on

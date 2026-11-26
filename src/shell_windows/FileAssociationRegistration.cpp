@@ -3,10 +3,6 @@
 #include "ExplorerCommandSupport.h"
 #include "FileAssociationTestHooks.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 #include <algorithm>
 #include <array>
 #include <combaseapi.h>

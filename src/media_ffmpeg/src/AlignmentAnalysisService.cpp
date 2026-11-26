@@ -5,9 +5,6 @@
 #include "SignatureCache.h"
 #include "SignatureDecodeSession.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 #include <Windows.h>
 #include <algorithm>
 #include <atomic>

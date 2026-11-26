@@ -1,7 +1,3 @@
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 #include "dvs/media/MultiSourceFrameProvider.h"
 
 #include "dvs/application/PlaybackTrace.h"

@@ -1,7 +1,3 @@
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 #include "dvs/media/MediaProbe.h"
 #include "dvs/platform/CpuNv12FrameResource.h"
 #include "dvs/platform/CpuP010FrameResource.h"

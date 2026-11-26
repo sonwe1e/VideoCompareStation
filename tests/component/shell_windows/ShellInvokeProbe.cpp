@@ -1,7 +1,3 @@
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 #include <cstddef>
 #include <cstdint>
 #include <cwchar>

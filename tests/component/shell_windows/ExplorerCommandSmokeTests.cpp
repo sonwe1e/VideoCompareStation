@@ -2,10 +2,6 @@
 
 #include "ExplorerCommand.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 #include <array>
 #include <atomic>
 #include <chrono>

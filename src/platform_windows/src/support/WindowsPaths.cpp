@@ -8,10 +8,6 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 // These Windows SDK headers rely on declarations supplied by windows.h. Keep their order.
 // clang-format off
 #include <windows.h>

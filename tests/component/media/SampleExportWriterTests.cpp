@@ -1,7 +1,3 @@
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
 #include "dvs/application/SampleExport.h"
 #include "dvs/application/SampleExportWriter.h"
 #include "dvs/media/MediaProbe.h"

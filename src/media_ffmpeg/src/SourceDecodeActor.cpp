@@ -3,9 +3,6 @@
 #include "dvs/application/PlaybackTrace.h"
 #include "dvs/domain/MediaError.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 #include <Windows.h>
 #include <algorithm>
 #include <chrono>
