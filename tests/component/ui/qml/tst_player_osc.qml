@@ -1515,6 +1515,37 @@ Item {
             osc.width = root.width;
         }
 
+        // EX-08 companion: with a valid range the same chip must carry a real click through to the
+        // host action. The case below proves delivery and the explanation path in the disabled
+        // state; this one proves the enabled path is pointer-reachable too, which the C++ contract
+        // test cannot show because its synthetic press never arrives.
+        function test_export_chip_requests_the_range_when_enabled() {
+            osc.revealActive = true;
+            osc.playing = false;
+            osc.rangeExportVisible = true;
+            osc.rangeExportEnabled = true;
+            osc.inFrame = 0;
+            osc.outFrame = 5;
+            wait(0);
+            try {
+                const chip = findChild(osc, "transportExportRangeButton");
+                verify(chip !== null);
+                tryVerify(() => chip.visible && chip.width > 0);
+                waitForRendering(chip);
+                wait(50);
+                verify(chip.chipEnabled, "a marked range enables the chip");
+                exportRangeSpy.clear();
+                mouseClick(chip, chip.width / 2, chip.height / 2);
+                compare(exportRangeSpy.count, 1, "an enabled click must reach the host action");
+            } finally {
+                osc.revealActive = false;
+                osc.inFrame = -1;
+                osc.outFrame = -1;
+                mouseMove(root, 2, 2);
+                wait(600);
+            }
+        }
+
         // EX-08: the export chip keeps answering while the range is not exportable. The gate
         // stays on `chipEnabled` (so the disabled styling and the C++ contract are unchanged),
         // but a hover names the reason and a click still reaches the host's existing

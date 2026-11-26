@@ -3478,8 +3478,11 @@ TEST(MainQmlContractTests, ExportRangeEnablesAfterAuthoritativeSnapshotArrives) 
     // BP-19: the product chain is real (service bound, synchronous loader) but a synthetic
     // press/release never reached the chip in this harness - clipExportDialog stayed null, so
     // Main.openClipExportDialog() had not run. The enabled state is asserted above, so invoking
-    // the chip's own clicked signal exercises the wiring this case is about; real pointer
-    // delivery is covered by the QML suites, where mouseClick drives the same chips.
+    // the chip's own clicked signal exercises the wiring this case is about.
+    // What the QML suites cover, precisely: tst_player_osc.qml drives a real mouseClick and a
+    // Return key press on this chip at line ~1542, but only in its disabled state - the click is
+    // proven to reach the host's explanation path, not to open the dialog. No test yet delivers a
+    // real click to an enabled chip, so "the dialog opens" rests on this invocation alone.
     ASSERT_TRUE(chip->property("chipEnabled").toBool());
     ASSERT_TRUE(QMetaObject::invokeMethod(chip, "clicked"));
     QCoreApplication::processEvents();
