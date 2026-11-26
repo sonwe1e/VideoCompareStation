@@ -529,7 +529,13 @@ try {
     # dependency gate remain the authority, and failing early would misreport a recoverable
     # machine state as a source problem.
     Assert-BuildEnvironment -FatalErrors $false
-    if (-not $Fresh) { Test-HeaderDependencies }
+    # BP-13: one header-dependency pass per invocation. The post-build check is the authority;
+    # the pre-build pass only earns its second 0.74 s when this invocation will not reach that
+    # check (test-only) or is about to rebuild the state it inspects (configure/fresh/missing).
+    if ($TestOnly -or $Fresh -or $Configure -or $UseInstalledDependencies -or
+        -not (Test-Path -LiteralPath $cacheFile)) {
+        Test-HeaderDependencies
+    }
     if (-not $TestOnly) {
         if ($Fresh -or $Configure -or $UseInstalledDependencies -or -not (Test-Path -LiteralPath $cacheFile)) {
             $configureArgs = @('--preset', $Preset, "-DCMAKE_MAKE_PROGRAM=$env:NINJA_BIN")

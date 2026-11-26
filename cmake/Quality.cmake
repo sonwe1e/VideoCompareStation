@@ -183,7 +183,9 @@ function(dvs_add_quality_targets)
             -P "${PROJECT_SOURCE_DIR}/cmake/RunClangTidyChanged.cmake"
         VERBATIM
     )
-    add_dependencies(lint-changed dvs_check_msvc_dependencies)
+    # No dvs_check_msvc_dependencies dependency here: the wrapper runs exactly one header
+    # dependency pass per invocation (BP-13), so a wrapper-driven lint-changed would pay it
+    # twice. The standalone `lint`/`format-check` entries keep their own dependency.
 
     # Targeted format check for the development loop (BP-04): format-check-changed runs
     # clang-format on exactly the formattable C++ files touched by the working tree
