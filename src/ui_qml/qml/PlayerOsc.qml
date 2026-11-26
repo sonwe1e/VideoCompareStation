@@ -112,6 +112,10 @@ Item {
     // (the timeline thumb strip, a transport chip, the metric lane) and no matter how the reveal
     // was triggered.
     readonly property bool pointerInsidePanel: panelHover.hovered || tracks.pointerInside
+    // VP-B: one place answers "may the countdown run at all?" - an active controller, not docked,
+    // and actually playing. Every arming site used to spell out the same three tests, so a new
+    // site could forget one and bring back "the bar hides while paused" or "while docked".
+    readonly property bool countdownAllowed: controllerState === 1 && !docked && playing
     // VP-01: the timeline is being scrubbed right now. The transport bridges it so the shell
     // can drive the playhead, the frame counter and the timecode from the preview frame
     // instead of the last committed one while the pointer is down.
@@ -173,7 +177,7 @@ Item {
         // visible after a scrub released outside the panel.
         if (control.pointerInsidePanel) {
             hideTimer.stop();
-        } else if (control.controllerState === 1 && control.playing && !control.docked && control.revealActive) {
+        } else if (control.countdownAllowed && control.revealActive) {
             hideTimer.restart();
         }
     }
@@ -907,7 +911,7 @@ Item {
             // The countdown may only fire once the cursor is off the controls. A countdown that
             // ignores the cursor hides the bar while the user is looking straight at it. Paused
             // frames keep the transport visible on purpose (VP-B).
-            if (control.controllerState === 1 && control.playing && !control.docked)
+            if (control.countdownAllowed)
                 control.revealActive = false;
         }
     }
