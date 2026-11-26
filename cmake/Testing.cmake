@@ -62,6 +62,13 @@ function(dvs_add_test)
     set_property(GLOBAL APPEND PROPERTY DVS_REGISTERED_TESTS "${argument_NAME}")
 endfunction()
 
+# Experiment switch (2026-11-26): each RUN_SERIAL gtest case is its own process, and the UI
+# contract suite documents why (a 20 s timeout under a fully parallel gate). Turning this ON lets
+# a caller measure the same cases under -TestJobs 2 via the wrapper's -Define flag; the default
+# keeps today's serial behaviour. Scope is every RUN_SERIAL gtest case, not only the contract
+# suite, so a measurement must be read before anything is relaxed in CI.
+option(DVS_UI_TESTS_PARALLEL "Allow RUN_SERIAL gtest cases to run concurrently (experiment)" OFF)
+
 function(dvs_add_gtest)
     cmake_parse_arguments(
         PARSE_ARGV 0
@@ -89,7 +96,7 @@ function(dvs_add_gtest)
     if(argument_TIMEOUT)
         list(APPEND properties TIMEOUT "${argument_TIMEOUT}")
     endif()
-    if(argument_RUN_SERIAL)
+    if(argument_RUN_SERIAL AND NOT DVS_UI_TESTS_PARALLEL)
         list(APPEND properties RUN_SERIAL TRUE)
     endif()
     if(argument_ENVIRONMENT)

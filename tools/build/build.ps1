@@ -45,7 +45,11 @@ param(
     [string]$VcpkgRoot = '',
     [string]$VcvarsAll = '',
     [string]$CMakeExecutable = '',
-    [string]$NinjaExecutable = ''
+    [string]$NinjaExecutable = '',
+    # Extra `-D` definitions for the configure step, e.g. -Define 'DVS_UI_TESTS_PARALLEL=ON'.
+    # This exists so a cache option can be measured without hand-running cmake and losing the
+    # wrapper's process bound and vcvars setup.
+    [string[]]$Define = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -558,6 +562,9 @@ try {
                 Write-Host "compiler cache: sccache enabled (SCCACHE_DIR=$env:SCCACHE_DIR)"
             }
             if ($Fresh) { $configureArgs += '--fresh' }
+            foreach ($definition in $Define) {
+                $configureArgs += "-D$definition"
+            }
             if ($UseInstalledDependencies) {
                 $configureArgs += '-DVCPKG_MANIFEST_INSTALL=OFF'
                 Write-Host 'Using preinstalled dependencies; CMake will validate required packages.'

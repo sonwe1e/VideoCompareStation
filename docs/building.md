@@ -52,6 +52,8 @@ pwsh tools/quality/check-qml-resources.ps1
 默认构建所有目标。定向测试用 `-Test -TestRegex 'ui.ImageReviewControllerTests'`，
 零项匹配会失败。`-TestOnly -TestRegex ...` 只用于源码与二进制已一致的情况。
 包装器以仓库为工作目录；从其他目录调用时使用脚本的完整路径。
+`-Define` 把 `-D` 定义透传给 configure（例如 `-Define 'DVS_UI_TESTS_PARALLEL=ON'` 用于
+`RUN_SERIAL` 并行实验，默认 OFF 保持当前串行行为），不需要为一次测量手跑 cmake。
 `check-qml-resources.ps1` 双向核对 `src/ui_qml/qml` 与模块 qrc（`quality.qml-resources`）：
 未登记的 QML/JS 文件、以及指向已删文件的条目都会失败——漏登记在运行时表现为整窗加载失败，
 而构建仍然绿（批次 B 教训 1）。
