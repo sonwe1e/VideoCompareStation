@@ -11931,6 +11931,10 @@ TEST(MainQmlContractTests, TimelineUncachedHoverShowsTimecodePillAndGuide) {
     harness.settle();
 
     // With our dual-mode implementation, even uncached frames display the compact timecode pill.
+    // VP-L: the popup waits for a resting pointer, so mark the dwell as elapsed the way a pause
+    // would; the dwell timing itself is pinned by the QML suite's resting-pointer case.
+    popup->setProperty("dwellElapsed", true);
+    harness.settle();
     EXPECT_TRUE(popup->isVisible());
     EXPECT_FALSE(popup->property("hasThumbnail").toBool());
     EXPECT_TRUE(hoverGuide->isVisible());
@@ -13275,11 +13279,12 @@ TEST(MainQmlContractTests, ViewShortcutsSwitchModesZoomAndGenerateHelp) {
         }
         expectedEntries.push_back(row);
     }
-    // Video preset model = filtered media rows + workspace rows + the five static mouse tails.
+    // Video preset model = filtered media rows + workspace rows + the seven static mouse tails
+    // (own the additions: the wheel row (VP-K) and the Ctrl+G row (VP-H) joined the five).
     const QVariantList workspaceEntries = harness.root->property("workspaceHelpEntries").toList();
     // 打开视频+打开图片 merged into one 打开文件 entry (2026-10-14): 8 rows.
     ASSERT_GE(workspaceEntries.size(), 8);
-    ASSERT_EQ(model.size(), expectedEntries.size() + workspaceEntries.size() + 5);
+    ASSERT_EQ(model.size(), expectedEntries.size() + workspaceEntries.size() + 7);
     for (int i = 0; i < expectedEntries.size(); ++i) {
         EXPECT_EQ(model.at(static_cast<qsizetype>(i)).toList().front().toString(),
                   expectedEntries.at(static_cast<qsizetype>(i)).toList().front().toString())
