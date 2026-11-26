@@ -45,3 +45,4 @@
 | D-026 | 返回查看保留编辑会话；编辑结果直接比较采用按版本固定的临时 RGBA8 快照，A 原图、B 含标注结果 | 临时假设 | 用户2026-10-27批准体验改进；[实施方案](../plans/ux-continuity-2026-10-27.md)。同版复用、新版独立，计入图片任务预算；快照不替换源、不伪装为磁盘路径，不直接持久化问题记录。实现与行为测试可验证，真实连续操作体验仍待走查 |
 | D-027 | 暂停时走带常驻；1.2 s 自动淡出只属于播放，恢复播放且指针不在控件上时重新起表 | 已证实 | 用户2026-11-26明确选择"暂停时走带常驻"；`PlayerOsc`、`ui.player_osc` 的 `test_paused_frames_keep_the_transport_visible`（暂停 1.6 s 仍可见、恢复后按倒计时隐藏）；真机连续暂停/播放观感仍待走查 |
 | D-028 | 指标泳道保留两个开关（收起态表头 + 状态行按钮），不做"每状态只露一个" | 已证实 | 用户2026-11-26选择保留双入口；收起态表头开关是键盘可达的唯一入口（`MetricTimelineLane.qml` 注释），`ui.player_osc` 的 `test_metric_lane_toggle_answers_hover_and_keyboard_focus` 与 `test_metrics_summary_row_toggle_expands_the_lane` 分别钉住两条路径；审计把它记为缺陷属误判 |
+| D-029 | UI 契约用例默认允许并行（`DVS_UI_TESTS_PARALLEL=ON`，即不再给这些 gtest 用例挂 `RUN_SERIAL`） | 临时假设 | 2026-11-26 实测 172 用例：串行 420.8 s、并行 226.2 s（快 46%），两轮均 172/172、无超时；10 与 40 用例小批同形。CI 不受影响（`CTEST_PARALLEL_LEVEL=1` 仍逐个跑）。**待定条件**：只有单机证据，未在负载更高的机器或 CI 并行配置下验证；任一并行运行超时或抖动即回退 OFF 并记录 |
