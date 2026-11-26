@@ -102,6 +102,20 @@ if(DVS_BUILD_DESKTOP)
             -File "${PROJECT_SOURCE_DIR}/tools/quality/check-qml-resources.ps1"
     )
 
+    # A dependency edit that swaps a port or version quietly turns into a long rebuild later. The
+    # baseline names every installed package; drift fails here with the exact entries.
+    dvs_add_test(
+        NAME quality.vcpkg-baseline
+        LAYER unit
+        MODULE app
+        TIMEOUT 60
+        COMMAND
+            "${DVS_POWERSHELL_EXECUTABLE}"
+            -NoLogo
+            -NoProfile
+            -File "${PROJECT_SOURCE_DIR}/tools/quality/check-vcpkg-baseline.ps1"
+    )
+
     # Design-token drift ratchet: no QML font size, radius, duration, spacing or sub-32px
     # interactive target may grow past the recorded baseline without a token behind it.
     dvs_add_test(
