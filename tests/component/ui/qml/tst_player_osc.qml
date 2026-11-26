@@ -564,6 +564,23 @@ Item {
             verify(!osc.frameJumpActive, "an accepted value closes the field");
         }
 
+        // A click is delivered at the position sampled when it is queued. A row that re-centres after
+        // a chip joins it - or a polish pass that lands late on a loaded machine - moves the target
+        // between the sample and the delivery, and the click then misses a control the user can see.
+        // Waiting for the mapped origin to repeat in two consecutive samples makes the click land
+        // where the control actually is, without weakening what the case asserts.
+        function waitForStableGeometry(item, budget) {
+            const limit = budget === undefined ? 3000 : budget;
+            const point = () => item.mapToItem(osc, 0, 0);
+            let previous = null;
+            tryVerify(function() {
+                const current = point();
+                const stable = previous !== null && Math.abs(current.x - previous.x) <= 0.5
+                    && Math.abs(current.y - previous.y) <= 0.5;
+                previous = current;
+                return stable;
+            }, limit, "the control must stop moving before a click is mapped onto it");
+        }
         function test_thumbnail_popup_waits_for_a_resting_pointer() {
             const timeline = findChild(osc, "timelineSlider");
             const popup = findChild(osc, "timelineThumbnailPopup");
@@ -1945,7 +1962,7 @@ Item {
                 // The row re-centres when the export chip joins it; a click mapped from the
                 // pre-reflow position would land where the chip no longer is.
                 waitForRendering(chip);
-                wait(50);
+                waitForStableGeometry(chip);
                 verify(!chip.chipEnabled, "an unmarked range keeps the disabled styling");
                 verify(chip.chipHelp.indexOf(qsTr("请先设置有效的区间起点和终点")) >= 0, "the hover text must state the reason before the click is spent");
 
