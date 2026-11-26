@@ -34,7 +34,6 @@ $gates = @(
     @{ name = 'format-qml'; args = @('-Target', 'dvs_format_check_qml', 'dvs_lint_qml') },
     @{ name = 'quality-scripts'; args = @('-TestOnly', '-TestRegex', '^quality\.(build-scripts|script-integrity|hardcoded-paths|qml-resources|vcpkg-baseline)$') }
 )
-
 $planned = $gates.Count
 $executed = 0
 $failedGates = [System.Collections.Generic.List[string]]::new()
@@ -48,6 +47,43 @@ foreach ($gate in $gates) {
     if ($code -ne 0) {
         $failedGates.Add($gate.name)
     }
+}
+
+# Gate: binding-loop ratchet. The transport still carries three known QML binding loops while the
+# layout restructure is pending; the witness records the count in its geometry file, so this gate
+# fails when a change ADDS loops instead of failing the witness itself (which would hide its other
+# captures). Lowering the budget is what a fix looks like; raising it needs a recorded reason.
+$bindingLoopBudget = 3
+$witness = Join-Path $root 'out/build/dev/bin/dvs_main_qml_contract_tests.exe'
+if (Test-Path -LiteralPath $witness) {
+    $planned += 1
+    $evidenceDirectory = Join-Path $root 'out/verification/binding-loops'
+    New-Item -ItemType Directory -Force -Path $evidenceDirectory | Out-Null
+    $env:DVS_REVIEW_EVIDENCE_DIR = $evidenceDirectory
+    try {
+        & pwsh -NoProfile -File $wrapper -Preset $Preset -TestOnly `
+            -TestRegex '^ui\.MainQmlContractTests\.ChromeGeometryAndScreenshotEvidence$' | Out-Null
+        $witnessExit = $LASTEXITCODE
+    } finally {
+        Remove-Item Env:DVS_REVIEW_EVIDENCE_DIR -ErrorAction SilentlyContinue
+    }
+    $executed += 1
+    $loopCount = -1
+    $geometryFile = Join-Path $evidenceDirectory 'chrome-geometry.txt'
+    if (Test-Path -LiteralPath $geometryFile) {
+        $found = Select-String -LiteralPath $geometryFile -Pattern '^binding_loops=(\d+)$' |
+            Select-Object -First 1
+        if ($found) {
+            $loopCount = [int]$found.Matches[0].Groups[1].Value
+        }
+    }
+    Write-Host ("gate=binding-loops exit={0} count={1} budget={2}" -f $witnessExit, $loopCount, $bindingLoopBudget)
+    # A missing count is a failure too: a report without the line proves nothing about loops.
+    if ($witnessExit -ne 0 -or $loopCount -lt 0 -or $loopCount -gt $bindingLoopBudget) {
+        $failedGates.Add('binding-loops')
+    }
+} else {
+    Write-Host 'gate=binding-loops skipped: witness binary not built'
 }
 
 # A gate that silently disappears (renamed argument, filtered run matching nothing) must not look
