@@ -82,21 +82,22 @@ if ($SkipWitness) {
     }
     $executed += 1
     $loopCount = -1
+    $auditFile = Join-Path $evidenceDirectory 'binding-loops.txt'
     $geometryFile = Join-Path $evidenceDirectory 'chrome-geometry.txt'
-    # Freshness matters as much as the number: the witness writes this file only on some
-    # invocations, so without this check an old count would be reported as the current one - the
-    # same failure the release gate's ZIP check exists to stop.
+    # Freshness matters as much as the number: without this check an old count would be reported as
+    # the current one - the same failure the release gate's ZIP check exists to stop.
     $witnessStarted = Get-Date
-    if (Test-Path -LiteralPath $geometryFile) {
-        $freshGeometry = (Get-Item -LiteralPath $geometryFile).LastWriteTime -ge $witnessStarted
-        if (-not $freshGeometry) {
-            Write-Host 'gate=binding-loops: geometry report is older than this run; ignoring it'
-        } else {
-            $found = Select-String -LiteralPath $geometryFile -Pattern '^binding_loops=(\d+)$' |
-                Select-Object -First 1
-            if ($found) {
-                $loopCount = [int]$found.Matches[0].Groups[1].Value
-            }
+    foreach ($candidate in @($auditFile, $geometryFile)) {
+        if ($loopCount -ge 0) { break }
+        if (-not (Test-Path -LiteralPath $candidate)) { continue }
+        if ((Get-Item -LiteralPath $candidate).LastWriteTime -lt $witnessStarted) {
+            Write-Host ("gate=binding-loops: {0} is older than this run; ignoring it" -f (Split-Path $candidate -Leaf))
+            continue
+        }
+        $found = Select-String -LiteralPath $candidate -Pattern '^binding_loops=(\d+)$' |
+            Select-Object -First 1
+        if ($found) {
+            $loopCount = [int]$found.Matches[0].Groups[1].Value
         }
     }
     Write-Host ("gate=binding-loops exit={0} count={1} budget={2}" -f $witnessExit, $loopCount, $bindingLoopBudget)
