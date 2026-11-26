@@ -29,6 +29,7 @@
         <file alias="ToolbarCombo.qml">qml/ToolbarCombo.qml</file>
         <file alias="VcsScrollBar.qml">qml/VcsScrollBar.qml</file>
         <file alias="TransportBar.qml">qml/TransportBar.qml</file>
+        <file alias="OpenFailureNotice.qml">qml/OpenFailureNotice.qml</file>
         <file alias="WipeHandle.qml">qml/WipeHandle.qml</file>
         <file alias="PixelGrid.qml">qml/PixelGrid.qml</file>
         <file alias="EmptyReviewView.qml">qml/EmptyReviewView.qml</file>

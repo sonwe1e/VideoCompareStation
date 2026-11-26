@@ -412,6 +412,14 @@ Item {
     // VP-A: a non-compact transport at the width a 1200 px window leaves after the folder
     // sidebar and the docked inspector. Kept off screen so it still polishes (an invisible
     // subtree never lays out) without becoming a click target for the other cases.
+    // A11Y-02: the refused-open notice must announce itself. It is instantiated here because the
+    // accessible name is only readable from QML, and the notice is a component in its own right.
+    Dvs.OpenFailureNotice {
+        id: failureNotice
+
+        visible: false
+        width: 320
+    }
     Dvs.TransportBar {
         id: narrowTransport
 
@@ -739,6 +747,25 @@ Item {
         compare(timeline.Accessible.description, qsTr("尚无帧"));
     }
 
+    function test_refused_open_notice_announces_its_reason() {
+        compare(failureNotice.noticeVisible, false, "an empty message stays hidden");
+        compare(failureNotice.Accessible.name, "");
+        failureNotice.message = qsTr("视频与图片不能一起打开。");
+        verify(failureNotice.noticeVisible);
+        compare(failureNotice.Accessible.name, qsTr("视频与图片不能一起打开。"),
+                "a screen reader must hear the reason, not just that a panel appeared");
+        compare(failureNotice.Accessible.role, Accessible.StaticText);
+        let dismissed = 0;
+        const onDismissed = function() {
+            ++dismissed;
+        };
+        failureNotice.dismissed.connect(onDismissed);
+        failureNotice.dismissed();
+        compare(dismissed, 1, "tapping must dismiss so the notice does not stay forever");
+        failureNotice.dismissed.disconnect(onDismissed);
+        failureNotice.message = "";
+        compare(failureNotice.noticeVisible, false, "clearing the message hides it again");
+    }
     function test_compact_layout_does_not_overlap() {
             osc.revealActive = true;
             const timeline = findChild(osc, "timelineSlider");
