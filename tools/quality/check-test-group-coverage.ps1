@@ -53,5 +53,29 @@ if ($uncovered.Count -gt 0) {
         [Environment]::NewLine + $sample)
 }
 
-Write-Output "test groups: $($groups.Count) groups cover all $($names.Count) registered tests"
+# A group run narrows the UI matrix to representative style and DPI variants. If a suite only ever
+# registers the narrowed-away variants, the group would run none of it and still report green, so the
+# exclusion has to leave at least one case of every UI suite standing.
+$exclusionMatch = [regex]::Match($buildText, "-E'\s*,\s*'([^']+)'")
+if (-not $exclusionMatch.Success) { throw 'the group matrix exclusion is not in the build script any more' }
+$exclusion = $exclusionMatch.Groups[1].Value
+$uiNames = @($names | Where-Object { $_ -match '^ui[.]' })
+if ($uiNames.Count -lt 200) { throw "found only $($uiNames.Count) ui tests; expected the UI suites" }
+$families = @{}
+foreach ($name in $uiNames) {
+    $parts = $name -split '[.]'
+    $key = if ($parts.Count -ge 2) { "$($parts[0]).$($parts[1])" } else { $parts[0] }
+    $kept = -not ($name -match $exclusion)
+    $entry = $families[$key]
+    if ($null -eq $entry) { $entry = @{ total = 0; kept = 0 } }
+    $entry.total += 1
+    if ($kept) { $entry.kept += 1 }
+    $families[$key] = $entry
+}
+if ($families.Count -lt 20) { throw "found only $($families.Count) ui families; the naming changed" }
+$wiped = @($families.Keys | Where-Object { $families[$_].kept -eq 0 })
+if ($wiped.Count -gt 0) {
+    throw ("$($wiped.Count) ui suites would run zero cases under a group run: " + ($wiped -join ', '))
+}
+Write-Output ("test groups: {0} groups cover all {1} registered tests; {2} ui suites keep a representative case" -f $groups.Count, $names.Count, $families.Count)
 Write-Output 'every registered test is reachable from a documented development group'
