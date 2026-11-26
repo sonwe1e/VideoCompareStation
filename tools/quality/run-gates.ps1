@@ -7,7 +7,10 @@
 param(
     [string]$Preset = 'dev',
     # Checkout override for fixtures; the default is the repository this script lives in.
-    [string]$RepositoryRoot = ''
+    [string]$RepositoryRoot = '',
+    # Development loop: run only the fast gates. The witness gate drives a real 1440x900 window and
+    # costs seconds to tens of seconds, so it belongs to the handoff run rather than every edit.
+    [switch]$SkipWitness
 )
 
 Set-StrictMode -Version Latest
@@ -55,7 +58,9 @@ foreach ($gate in $gates) {
 # captures). Lowering the budget is what a fix looks like; raising it needs a recorded reason.
 $bindingLoopBudget = 3
 $witness = Join-Path $root 'out/build/dev/bin/dvs_main_qml_contract_tests.exe'
-if (Test-Path -LiteralPath $witness) {
+if ($SkipWitness) {
+    Write-Host 'gate=binding-loops skipped: -SkipWitness (development loop; run without it before handoff)'
+} elseif (Test-Path -LiteralPath $witness) {
     $planned += 1
     $evidenceDirectory = Join-Path $root 'out/verification/binding-loops'
     New-Item -ItemType Directory -Force -Path $evidenceDirectory | Out-Null

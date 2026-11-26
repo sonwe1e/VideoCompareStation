@@ -47,6 +47,11 @@ pwsh tools/quality/check-vcpkg-baseline.ps1
 pwsh tools/quality/run-gates.ps1
 ```
 
+`run-gates.ps1` has two speeds: the default runs all four gates including the binding-loop witness
+(measured 63.8 s on this checkout); `-SkipWitness` keeps the fast three (47.9 s) for the edit loop
+and prints why the witness was skipped, so a handoff that only ran the fast set is visible in its
+own output.
+
 `-Doctor` 只读检查所选工具、缓存路径、已有生产对象的头文件依赖和下方环境自检结论；没有对象时
 仍需首次构建。`-Doctor` 在环境自检发现错误时以非 0 退出并打印修复指令——这是**这台机器当前
 不可增量构建**的结论，不是源码问题。缓存仍指向无法解析 manifest 的 vcpkg 根时 `-Doctor` 也会
