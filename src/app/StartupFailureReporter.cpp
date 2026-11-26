@@ -1,7 +1,9 @@
 #include "StartupFailureReporter.h"
 
 #define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
+// NOMINMAX comes from the project's CMake definitions; a second bare #define here is a macro
+// redefinition under /W4 /WX (C4005), which the release preset catches and the dev tree only
+// escaped because this translation unit never rebuilt with the new command line.
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
