@@ -156,6 +156,18 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex '^ui[.]player_osc$'
   实测同一函数 467–509 ms（整套 19–21 s）。C++ 用例本来就按 gtest 拆成独立 CTest 名，直接用
   `-TestRegex 'ui.<Suite>.<Case>'` 即可（`MainQmlContractTests` 单例约 10 s）。`-TestFunction`
   只用于迭代；结束时仍跑受影响套件全量，交付门禁不因此减少。
+- **陈旧依赖记录（每次构建都重编同一批对象）**：`sccache` 命中时编译器不会重放
+  `/showIncludes`，头文件搬家后 Ninja 的依赖记录会继续指向已不存在的路径，相关对象因此
+  “永远脏”。实测症状：连续三次 `-Preset dev` 都重编 15 个对象、重链 14 个 EXE 并重生成
+  qmltypes（9.35 s/次）。`quality.msvc_dependencies` 现在会诊断这种记录并给出修复命令；
+  修复一次即可：
+
+  ```powershell
+  $env:SCCACHE_RECACHE='1'; pwsh tools/build/build.ps1 -Preset dev
+  ```
+
+  之后普通构建应只剩 `Re-checking globbed directories`（实测 9.35 s → 2.50 s）。这不是仓库
+  缺陷，是每个启用了 sccache 的既有构建目录都可能积累的本地状态。
 
 慢检查应读取**本次任务**日志，比较进程 CPU 时间／I/O 在两个采样点之间是否变化，并核对当前
 命令和子进程；不能仅凭进程存在或累计 CPU 时间断言正常推进，也不能把 Ninja 的总步骤数当作

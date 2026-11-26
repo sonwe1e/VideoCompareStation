@@ -53,6 +53,28 @@ function(check_object_dependencies dependencyObject required)
         list(APPEND recordedHeaders "${dependency}")
     endforeach()
 
+    # A record naming a file that no longer exists is stale: a header moved while sccache
+    # answered the compile from its cache and never replayed the compiler's include list.
+    # Ninja then treats the object as dirty on every single build - measured as 15 objects
+    # plus 14 links, about 7 s of work per build, forever. Only a compile that really runs
+    # rewrites the record, so the repair names that instead of a generic reconfigure.
+    # -Fresh still cures a damaged database or a machine-wide move.
+    set(staleDependencies)
+    foreach(header IN LISTS recordedHeaders)
+        if(NOT EXISTS "${header}")
+            list(APPEND staleDependencies "${header}")
+        endif()
+    endforeach()
+    if(staleDependencies)
+        list(LENGTH staleDependencies staleCount)
+        list(SUBLIST staleDependencies 0 3 staleSample)
+        dependency_failure(
+            "the dependency record names ${staleCount} file(s) that no longer exist "
+            "(${staleSample}). The record is stale after a header move and keeps this object "
+            "dirty on every build. Repair once by forcing a real compile: "
+            "$env:SCCACHE_RECACHE=1; pwsh tools/build/build.ps1 -Preset dev")
+    endif()
+
     foreach(header IN LISTS ARGN)
         set(expectedHeader "${DVS_SOURCE_DIR}/${header}")
         file(TO_CMAKE_PATH "${expectedHeader}" expectedHeader)

@@ -40,7 +40,7 @@ endfunction()
 
 set(checkCount 0)
 foreach(case core-only healthy-ui empty-ui missing-header unrecorded-ui
-             healthy-production-ui missing-model-header empty-bridge)
+             healthy-production-ui missing-model-header empty-bridge stale-recorded-header)
     math(EXPR checkCount "${checkCount} + 1")
     set(expectedFailureObject "MainQmlContractTests.cpp.obj")
     set(sourceDir "${fixtureRoot}/${case}/source")
@@ -76,6 +76,15 @@ foreach(case core-only healthy-ui empty-ui missing-header unrecorded-ui
     elseif(case STREQUAL "empty-bridge")
         add_fixture_object("${bridgeObject}")
         set(expectedFailureObject "ImageReviewController.cpp.obj")
+    elseif(case STREQUAL "stale-recorded-header")
+        add_fixture_object("${uiObject}" ${uiHeaders})
+        # A recorded header that no longer exists is the stale-record signature: Ninja marks
+        # the object dirty on every build even though nothing changed, and sccache cache hits
+        # never refresh the record.
+        set(staleHeader "${sourceDir}/src/ui_qml/include/dvs/ui/MovedAway.h")
+        file(READ "${binaryDir}/${uiObject}.input" recordedLine)
+        string(STRIP "${recordedLine}" recordedLine)
+        file(WRITE "${binaryDir}/${uiObject}.input" "${recordedLine} ${staleHeader}\n")
     endif()
     execute_process(
         COMMAND "${DVS_NINJA_EXECUTABLE}" -C "${binaryDir}"
@@ -102,6 +111,6 @@ foreach(case core-only healthy-ui empty-ui missing-header unrecorded-ui
     endif()
     message(STATUS "PASS: ${case}")
 endforeach()
-if(NOT checkCount EQUAL 8)
-    message(FATAL_ERROR "Expected eight MSVC dependency contract cases; ran ${checkCount}.")
+if(NOT checkCount EQUAL 9)
+    message(FATAL_ERROR "Expected nine MSVC dependency contract cases; ran ${checkCount}.")
 endif()
