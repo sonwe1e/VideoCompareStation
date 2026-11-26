@@ -1632,6 +1632,9 @@ Rectangle {
 
         visible: control.chromeVisible && control.differenceMode && effectiveInexactReason.length > 0
         radius: 5
+        // A pairing that is not exact changes how the picture may be read, so the banner has to be audible.
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("对比非精确对应：%1").arg(inexactDifferenceBanner.effectiveInexactReason)
         color: Theme.warningPanel
         border.color: Theme.warningBorder
         border.width: 1

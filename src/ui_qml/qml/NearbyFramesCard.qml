@@ -249,6 +249,9 @@ Rectangle {
                 visible: !control.epochMatches
                 height: 20
                 width: epochText.implicitWidth + 10
+                // The badge says the record came from another session; without a name it is decoration.
+                Accessible.role: Accessible.StaticText
+                Accessible.name: epochText.text
                 color: Theme.warningPanel
                 border.color: Theme.warningBorder
                 border.width: 1
@@ -503,6 +506,9 @@ Rectangle {
                             width: seamTag.implicitWidth + 6
                             height: 14
                             radius: 2
+                            // The seam tag marks where a loop restarts, which a screen reader cannot infer.
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: seamTag.text
                             color: Theme.warningPanel
                             border.color: Theme.warningBorder
                             border.width: 1

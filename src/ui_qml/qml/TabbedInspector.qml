@@ -475,6 +475,9 @@ Rectangle {
                             width: parent.width
                             height: visible ? inexactReasonCol.implicitHeight + Theme.spaceGroup * 2 : 0
                             radius: Theme.radiusSmall
+                            // This block is the only place the reason for an inexact pairing is written down.
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: qsTr("无法精确对应原因。%1").arg(control.controller ? control.controller.currentInexactReason : "")
                             color: Theme.warningPanel
                             border.color: Theme.warningBorder
                             border.width: 1
@@ -1001,6 +1004,9 @@ Rectangle {
                                     width: parent.width
                                     height: indirectWarningCol.implicitHeight + Theme.spaceMain * 2
                                     radius: Theme.radiusMicro
+                                    // Timing numbers read differently in a remote session, and this is the only warning about it.
+                                    Accessible.role: Accessible.StaticText
+                                    Accessible.name: qsTr("间接显示驱动环境。检测到虚拟屏或远控环境，尚未确认系统呈现。")
                                     color: Theme.warningPanel
                                     border.width: 1
                                     border.color: Theme.warningBorder

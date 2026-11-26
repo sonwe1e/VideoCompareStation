@@ -6163,11 +6163,15 @@ Rectangle {
                         right: parent.right
                     }
                     height: 32
+                    // The bar says why the difference is unavailable, which a screen reader cannot see.
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: imageDiffUnavailableText.text
                     color: Theme.warningPanel
                     border.color: Theme.warningBorder
                     border.width: 1
 
                     Text {
+                        id: imageDiffUnavailableText
                         objectName: "imageDiffUnavailableText"
                         anchors {
                             left: parent.left

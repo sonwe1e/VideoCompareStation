@@ -39,6 +39,36 @@ $anchors = @(
     },
     @{
         file = 'ComparisonViewport.qml'
+        pattern = 'Accessible\.name: qsTr\("对比非精确对应'
+        why = 'an inexact pairing changes how the picture may be read'
+    },
+    @{
+        file = 'ImageWorkspace.qml'
+        pattern = 'Accessible\.name: imageDiffUnavailableText\.text'
+        why = 'the bar says why the image difference is unavailable'
+    },
+    @{
+        file = 'NearbyFramesCard.qml'
+        pattern = 'Accessible\.name: epochText\.text'
+        why = 'the badge says a nearby-frame record came from another session'
+    },
+    @{
+        file = 'NearbyFramesCard.qml'
+        pattern = 'Accessible\.name: seamTag\.text'
+        why = 'the seam tag marks where a loop restarts'
+    },
+    @{
+        file = 'TabbedInspector.qml'
+        pattern = 'Accessible\.name: qsTr\("无法精确对应原因'
+        why = 'the inspector block holds the reason for an inexact pairing'
+    },
+    @{
+        file = 'TabbedInspector.qml'
+        pattern = 'Accessible\.name: qsTr\("间接显示驱动环境'
+        why = 'remote sessions change how timing numbers should be read'
+    },
+    @{
+        file = 'ComparisonViewport.qml'
         pattern = 'Accessible\.name: qsTr\("差异不可用。%1"\)'
         why = 'the difference-unavailable panel names which source has no frame for this one'
     },    @{
@@ -79,7 +109,7 @@ foreach ($anchor in $anchors) {
 }
 
 # A pattern list that silently shrank would pass every check above.
-if ($anchors.Count -lt 8) {
+if ($anchors.Count -lt 14) {
     throw "only $($anchors.Count) accessibility anchors are declared; the list lost entries"
 }
 
