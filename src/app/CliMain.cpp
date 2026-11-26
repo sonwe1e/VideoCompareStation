@@ -8,6 +8,8 @@
 #include "dvs/ui/DirectCompare.h"
 #include "dvs/ui/Module.h"
 
+#include "StartupModuleCheck.h"
+
 #include <array>
 #include <charconv>
 #include <cstdint>
@@ -118,7 +120,7 @@ void printUsage() {
         dvs::ui::moduleName(),
     };
 
-    if (kActualModules != kExpectedModules) {
+    if (!dvs::app::startupModulesMatch(kExpectedModules, kActualModules)) {
         std::cerr << "DVS_STARTUP_MODULE_CHECK_FAILED\n";
         return EXIT_FAILURE;
     }

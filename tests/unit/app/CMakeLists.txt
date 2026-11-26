@@ -5,6 +5,7 @@ add_executable(
     PlaybackTraceEnvironmentTests.cpp
     StartupRequestBrokerTests.cpp
     StartupRequestDispatchTests.cpp
+    StartupModuleCheckTests.cpp
     StartupRequestParserTests.cpp
     "${PROJECT_SOURCE_DIR}/src/app/PlaybackTraceEnvironment.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/StartupRequest.cpp"
