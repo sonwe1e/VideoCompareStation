@@ -156,3 +156,10 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 新问题更新对应行；关闭时记录解决行为、提交/差异、验证范围与结果，以及剩余限制。
 局部修复按影响范围验收，不要求先清完本页。历史取证可用
 `git show 4ca3abb:docs/engineering/visual-review-backlog.md`，更早状态用 `git log -- <路径>` 查找。
+- **UX-IMG-REDO-01（待复核，间歇）**：`ui.ImageWorkspaceManual` 的
+  `test_ctrl_z_and_ctrl_y_drive_the_edit_history` 在**全量**里失败过一次，断言是
+  `Ctrl+Shift+Z redoes`（`redoCalls` 期望 1）。同一套件**隔离连跑 2/2 通过**，
+  另一次全量里该套件也通过过。目前**机制未知**：已确认只有一处重做 `Shortcut` 注册
+  （`ImageWorkspace.qml:5500` 附近），菜单文本 `Ctrl+Shift+Z / Ctrl+Y` 只是显示。
+  下一步实验：在全量负载下重复该套件 5 次并记录 `keyClick` 时的 `activeFocus`；
+  若复现，检查 `Ctrl+Shift+Z` 是否与其它 `Shortcut` 或输入法抢同一序列。
