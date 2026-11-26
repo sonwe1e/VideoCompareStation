@@ -634,6 +634,19 @@ runImageFolderEvidence(int& argc, char** argv, const ImageFolderInvocation& invo
     addNumber(QStringLiteral("shutdown_ms"), shutdownMilliseconds);
     const auto encodedReport = QJsonDocument{report}.toJson(QJsonDocument::Compact);
     writeStandardError("DVS_IMAGE_RESULT " + encodedReport.toStdString() + '\n');
+    // A GUI-subsystem process started from a script has no readable stderr, so the console line
+    // above reaches nobody and this harness used to leave no artifact at all - a run looked like a
+    // silent no-op. Mirror the report into the evidence directory when one is given, the same way
+    // the video harness writes its files there.
+    const QString imageEvidenceDirectory = qEnvironmentVariable("DVS_REVIEW_EVIDENCE_DIR");
+    if (!imageEvidenceDirectory.isEmpty() && QDir().mkpath(imageEvidenceDirectory)) {
+        QSaveFile reportFile{
+            QDir{imageEvidenceDirectory}.filePath(QStringLiteral("image-folder-report.json"))};
+        if (reportFile.open(QIODevice::WriteOnly)) {
+            static_cast<void>(reportFile.write(encodedReport));
+            static_cast<void>(reportFile.commit());
+        }
+    }
     if (!shutdownCompleted) {
         writeStandardError("DVS_RUNTIME_SHUTDOWN_TIMEOUT\n");
         std::_Exit(EXIT_FAILURE);
