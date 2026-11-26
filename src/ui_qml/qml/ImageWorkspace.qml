@@ -5216,8 +5216,67 @@ Rectangle {
     // Left/Right/Up/Down walk folder pairs when a comparison list is loaded; with only a single
     // image open they step through that image's own directory instead (FLOW3). Home/End jump to
     // the first/last complete pair, or to the first/last neighbour in the single-image case.
+    // IMG-08: once the picture is magnified past its viewport, the arrow keys pan it -
+    // the standard image-viewer contract, and the only way to reach a zoomed detail
+    // without grabbing the mouse. While the whole picture is visible the arrows keep
+    // their folder-stepping meaning, so the shortcut is never ambiguous about what it
+    // will do. Pair stepping moves to PageUp/PageDown while magnified.
+    //
+    // panBy takes a normalised delta and divides it by the zoom internally, so a fixed
+    // normalised step is what keeps one keypress moving a comparable distance on screen at
+    // every zoom level; Shift doubles it for a long traverse.
+    readonly property bool imageMagnified: Boolean(control.imageReview) && control.imageReview.zoom > 1.001
+
+    // Panning needs visual slack, not merely zoom > 1. panX/panY can always move inside
+    // 0..1, but imageDrawEdge keeps a picture that still fits the viewport centred - so a
+    // key that only changes those numbers would look dead. On an axis that still fits the
+    // arrow keeps its folder-stepping meaning instead, which is the honest answer: there
+    // is nothing to pan there.
+    function imagePanHasSlack(axis) {
+        if (!control.imageMagnified)
+            return false;
+        const image = primaryViewport.visible ? primaryViewport.image : null;
+        if (!image || image.sourceSize.width <= 0)
+            return true;
+        return axis === "x" ? image.drawWidth > primaryViewport.width + 0.5 : image.drawHeight > primaryViewport.height + 0.5;
+    }
+
+    // The direction is the direction the VIEW moves: Right/Down reveal more of the
+    // right/bottom. panBy takes a drag delta, which is the opposite sign, so the step is
+    // negated at the call. Naming the intent once keeps the four arrows from becoming four
+    // sign puzzles.
+    function imagePanByKey(event, axis, direction) {
+        if (!control.imagePanHasSlack(axis) || !control.imageReview)
+            return false;
+        // Shift doubles the step: a long traverse across a 6400% zoom costs half the
+        // keypresses. Read from the event because a Shortcut cannot see modifiers.
+        const step = (event.modifiers & Qt.ShiftModifier) ? 0.2 : 0.1;
+        const before = axis === "x" ? control.imageReview.panX : control.imageReview.panY;
+        if (axis === "x") {
+            control.imageReview.panBy(-direction * step, 0);
+        } else {
+            control.imageReview.panBy(0, -direction * step);
+        }
+        const after = axis === "x" ? control.imageReview.panX : control.imageReview.panY;
+        // IMG-07's lesson: a clamped gesture must say so, or the keypress looks broken.
+        if (Math.abs(after - before) < 0.0005)
+            control.showMarqueeNotice(qsTr("已到画面边缘"));
+        return true;
+    }
+
+    // IMG-08: the arrows pan a magnified picture and keep their folder-stepping meaning
+    // while the whole picture is visible. This is a Keys handler rather than the Shortcut
+    // form UX-15 uses for Alt+arrows, because a Shortcut cannot see the Shift modifier that
+    // doubles the step; the workspace holds focus whenever the canvas is the interaction
+    // target, and the edit ribbon's own controls accept the arrows for their own navigation
+    // only while they own focus.
+    // The sequences are written as key names rather than StandardKey enums: Shortcut.sequence
+    // reports the matched sequence as a string, and comparing that string against the enum
+    // silently never matches (which would leave one axis dead).
     Keys.onLeftPressed: event => {
-        if (control.hasFolders && folderPairSidebar) {
+        if (imagePanByKey(event, "x", -1)) {
+            event.accepted = true;
+        } else if (control.hasFolders && folderPairSidebar) {
             folderPairSidebar.stepPair(-1);
             event.accepted = true;
         } else if (control.folderBrowseActive) {
@@ -5226,7 +5285,9 @@ Rectangle {
         }
     }
     Keys.onRightPressed: event => {
-        if (control.hasFolders && folderPairSidebar) {
+        if (imagePanByKey(event, "x", 1)) {
+            event.accepted = true;
+        } else if (control.hasFolders && folderPairSidebar) {
             folderPairSidebar.stepPair(1);
             event.accepted = true;
         } else if (control.folderBrowseActive) {
@@ -5235,7 +5296,9 @@ Rectangle {
         }
     }
     Keys.onUpPressed: event => {
-        if (control.hasFolders && folderPairSidebar) {
+        if (imagePanByKey(event, "y", -1)) {
+            event.accepted = true;
+        } else if (control.hasFolders && folderPairSidebar) {
             folderPairSidebar.stepPair(-1);
             event.accepted = true;
         } else if (control.folderBrowseActive) {
@@ -5244,7 +5307,9 @@ Rectangle {
         }
     }
     Keys.onDownPressed: event => {
-        if (control.hasFolders && folderPairSidebar) {
+        if (imagePanByKey(event, "y", 1)) {
+            event.accepted = true;
+        } else if (control.hasFolders && folderPairSidebar) {
             folderPairSidebar.stepPair(1);
             event.accepted = true;
         } else if (control.folderBrowseActive) {
@@ -5252,6 +5317,9 @@ Rectangle {
             event.accepted = true;
         }
     }
+    // Pair stepping's home while magnified: PageUp/PageDown keep the walk reachable
+    // without giving up the pan keys. Handled inside onPressed below, because Keys has no
+    // dedicated PageUp/PageDown signals.
     // Manual in-place comparison: Space and T switch to (or flip) the single-source view
     // from every pair mode, not only from the single-image A/B mode.
     Keys.onSpacePressed: event => {
@@ -5269,7 +5337,18 @@ Rectangle {
         }
     }
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Home) {
+        // IMG-08: pair stepping's home while magnified - PageUp/PageDown keep the walk
+        // reachable without giving up the arrow keys to panning.
+        if (control.imageMagnified && (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown)) {
+            const direction = event.key === Qt.Key_PageUp ? -1 : 1;
+            if (control.hasFolders && folderPairSidebar) {
+                folderPairSidebar.stepPair(direction);
+                event.accepted = true;
+            } else if (control.folderBrowseActive) {
+                control.folderStepRequested(direction);
+                event.accepted = true;
+            }
+        } else if (event.key === Qt.Key_Home) {
             if (control.hasFolders && folderPairSidebar) {
                 folderPairSidebar.stepFirst();
                 event.accepted = true;

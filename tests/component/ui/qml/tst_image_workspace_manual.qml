@@ -1206,6 +1206,91 @@ Item {
             verify(!workspace.isBrushArmedTool("text"), "text places a caret, not a stroke");
         }
 
+
+        // ---- IMG-08: arrow keys pan a magnified picture --------------------------------
+
+        // The arrows step folder pairs while the whole picture is visible (their long-standing
+        // meaning), and pan the picture once it is magnified - the only way to reach a zoomed
+        // detail without the mouse. A clamped pan says so instead of looking broken (IMG-07's
+        // lesson), and PageUp/PageDown carry pair stepping while magnified.
+        function test_arrow_keys_pan_a_magnified_picture_and_report_the_edge() {
+            // UX-15: the arrow keys are consumed by whichever child owns them for its own
+            // navigation, so the workspace handler only fires when the workspace itself holds
+            // focus - the same reason the Alt+arrow split-line shortcuts are Shortcuts.
+            workspace.forceActiveFocus();
+            workspace.imageEdit = imageEditMock;
+            verify(workspace.beginImageEdit());
+            tryCompare(workspace, "editModeActive", true);
+            workspace.editTool = "brush";
+            workspace.forceActiveFocus();
+
+            // Not magnified: the arrows keep stepping, and nothing pans.
+            verify(!workspace.imageMagnified, "a fit-sized picture is not magnified");
+            const panBefore = workspace.imageReview ? workspace.imageReview.panX : 0;
+            keyClick(Qt.Key_Right);
+            verify(workspace.imageReview === null || Math.abs(workspace.imageReview.panX - panBefore) < 0.0001,
+                "an unmagnified picture must not pan on an arrow key");
+
+            // Magnify: the same key now pans, and the pan centre moves right.
+            // resetView() first: it restores BOTH zoom and pan, so magnifying before it
+            // would be undone a line later.
+            workspace.imageReview.resetView();
+            workspace.imageReview.setZoom(4.0);
+            tryVerify(() => workspace.imageMagnified);
+            // The canvas must hold focus for the workspace key handler to see the arrows;
+            // the edit ribbon takes focus when the session starts, so re-take it here.
+            workspace.forceActiveFocus();
+            const start = workspace.imageReview.panX;
+            keyClick(Qt.Key_Right);
+            // One plain step is 0.1 normalised divided by the zoom (4) = 0.025. The pan is
+            // committed synchronously, but the binding that republishes panX into the
+            // workspace needs an event-loop turn, so this waits rather than assuming.
+            waitForPolish(workspace);
+            verify(workspace.imageReview.panX > start,
+                "an arrow key must pan a magnified picture (start " + start + ", now " + workspace.imageReview.panX + ")");
+
+            // A clamped pan reports the edge instead of swallowing the key. Drive the pan to
+            // the rightmost position first (panBy's delta is a drag delta, so a negative x
+            // moves the view right), then one more Right must speak up; a loop that stopped
+            // as soon as the edge was reached would stop on the last *moving* press.
+            workspace.imageReview.panBy(-4.0, 0);
+            tryVerify(() => workspace.imageReview.panX >= 0.999);
+            workspace.marqueeNoticeText = "";
+            keyClick(Qt.Key_Right);
+            verify(workspace.marqueeNoticeText.indexOf("边缘") >= 0,
+                "a clamped pan must name the edge: " + workspace.marqueeNoticeText);
+
+            // Left pans back, and the vertical axis is independent.
+            const back = workspace.imageReview.panX;
+            keyClick(Qt.Key_Left);
+            tryVerify(() => workspace.imageReview.panX < back);
+            const yBefore = workspace.imageReview.panY;
+            keyClick(Qt.Key_Down);
+            tryVerify(() => workspace.imageReview.panY > yBefore);
+
+            // Shift doubles the step, so a long traverse costs fewer keypresses. Compare the
+            // distance travelled from the centre, not the absolute pan value: both runs start
+            // at 0.5, so an absolute comparison (0.55 vs 0.525) answers the wrong question.
+            workspace.imageReview.resetView();
+            workspace.imageReview.setZoom(4.0);
+            keyClick(Qt.Key_Right, Qt.ShiftModifier);
+            const shiftedStep = workspace.imageReview.panX - 0.5;
+            workspace.imageReview.resetView();
+            workspace.imageReview.setZoom(4.0);
+            keyClick(Qt.Key_Right);
+            const plainStep = workspace.imageReview.panX - 0.5;
+            verify(shiftedStep > plainStep * 1.5,
+                "Shift must move further than a plain step (" + shiftedStep + " vs " + plainStep + ")");
+
+            // Pair stepping survives on the page keys while magnified: PageDown must never
+            // reach the pan path (there is no vertical page-pan), so the view stays put.
+            verify(workspace.imageMagnified);
+            const pageBeforeY = workspace.imageReview.panY;
+            keyClick(Qt.Key_PageDown);
+            verify(Math.abs(workspace.imageReview.panY - pageBeforeY) < 0.0001,
+                "PageDown steps pairs while magnified; it must not pan");
+        }
+
         // ---- Crop ratio chips and direct size entry ------------------------------------------
 
         function test_crop_ratio_and_direct_size_inputs() {

@@ -12331,6 +12331,10 @@ TEST(MainQmlContractTests, ImageShortcutHelpDescribesTheRealEntries) {
     EXPECT_EQ(descriptionFor(model, QStringLiteral("Ctrl+Z")), QStringLiteral("撤销"));
     EXPECT_EQ(descriptionFor(model, QStringLiteral("Ctrl+Shift+Z / Ctrl+Y")),
               QStringLiteral("重做"));
+    // IMG-08: a magnified picture pans on the arrow keys and PageUp/PageDown keep the folder
+    // walk reachable, so the help must describe both meanings instead of only the old one.
+    EXPECT_TRUE(descriptionFor(model, QStringLiteral("方向键")).contains(QStringLiteral("平移")));
+    EXPECT_TRUE(descriptionFor(model, QStringLiteral("PageUp / PageDown")).contains(QStringLiteral("放大")));
     // The removed duplicate must not be documented as if it still existed.
     for (const QVariant& entry : model) {
         const QVariantList pair = entry.toList();
