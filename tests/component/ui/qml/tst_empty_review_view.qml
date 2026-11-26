@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import "../../../../src/ui_qml/qml" as Dvs
+import "../../../../src/ui_qml/qml/WindowTitle.js" as WindowTitle
 
 Item {
     id: root
@@ -42,7 +43,20 @@ Item {
         name: "EmptyReviewView"
         when: windowShown
 
-        function test_empty_state_has_no_transport() {
+        // A window title that never changes makes two review windows indistinguishable in the taskbar.
+    // The composition is a pure function, so the rule is checked here rather than through a window.
+    function test_window_title_names_the_open_task() {
+        compare(WindowTitle.compose("", "2.7.0"), "CompareStation 2.7.0 — 视觉审查",
+                "with nothing open the title is the product and version");
+        compare(WindowTitle.compose("", ""), "CompareStation — 视觉审查",
+                "a build without a version still gets a complete title");
+        compare(WindowTitle.compose("A ↔ B", "2.7.0"), "A ↔ B — CompareStation",
+                "an open task leads the title, so the taskbar shows what is being reviewed");
+        // Whitespace is not a task: a tab whose title is blank must not produce " — CompareStation".
+        compare(WindowTitle.compose("   ", "2.7.0"), "CompareStation 2.7.0 — 视觉审查",
+                "a blank task title falls back to the product title");
+    }
+    function test_empty_state_has_no_transport() {
             verify(emptyView.visible);
             verify(!hiddenOsc.visible);
         }

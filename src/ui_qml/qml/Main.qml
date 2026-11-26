@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtQuick.Dialogs as NativeDialogs
 import QtQuick.Window
 import "VcsTheme.js" as Theme
+import "WindowTitle.js" as WindowTitle
 import "LayoutMetrics.js" as LayoutMetrics
 import "StageStates.js" as StageStates
 import "LocalPaths.js" as LocalPaths
@@ -30,7 +31,9 @@ ApplicationWindow {
     minimumWidth: windowFit.minimumWidth
     minimumHeight: windowFit.minimumHeight
     visible: false
-    title: Qt.application.version.length > 0 ? qsTr("CompareStation %1 — 视觉审查").arg(Qt.application.version) : qsTr("CompareStation — 视觉审查")
+    // The taskbar and Alt+Tab must be able to tell two review windows apart, so the title names the
+    // open task when there is one. The composition itself lives in WindowTitle.js to stay testable.
+    title: WindowTitle.compose(root.documentTitle, Qt.application.version)
     color: Theme.window
 
     readonly property color panelColor: Theme.menu
@@ -179,6 +182,21 @@ ApplicationWindow {
     readonly property var videoTabList: root.videoTaskHost ? root.videoTaskHost.tabs : []
     readonly property int videoTabCount: root.videoTaskHost ? Number(root.videoTaskHost.count) : 0
     readonly property int videoTabActiveIndex: root.videoTaskHost ? Number(root.videoTaskHost.activeIndex) : -1
+    // The title of the task on screen: the video tab wins when the video workspace is showing,
+    // otherwise the image tab, and an empty string when nothing is open.
+    readonly property string documentTitle: {
+        if (root.videoTabActiveIndex >= 0 && root.videoTabActiveIndex < root.videoTabList.length) {
+            const videoTab = root.videoTabList[root.videoTabActiveIndex];
+            if (videoTab && videoTab.title)
+                return String(videoTab.title);
+        }
+        if (root.imageTabActiveIndex >= 0 && root.imageTabActiveIndex < root.imageTabList.length) {
+            const imageTab = root.imageTabList[root.imageTabActiveIndex];
+            if (imageTab && imageTab.title)
+                return String(imageTab.title);
+        }
+        return "";
+    }
     // One shell open may be in flight per window (design §6): the shell queue replaces
     // queued opens, so a second open while one record is still loading would strand it.
     readonly property bool videoTaskOpenPending: {
