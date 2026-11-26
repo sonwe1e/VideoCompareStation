@@ -8870,7 +8870,10 @@ Rectangle {
                     return parent.width - used;
                 }
                 width: control.compactChrome ? Math.max(60, rowRemainder) : 0
-                height: control.compactChrome && visible ? implicitHeight : 0
+                // One line of text: a fixed line height instead of implicitHeight. implicitHeight
+                // is a layout result, and this row's height feeds back into the window height that
+                // decides compactChrome - which is the cycle Qt reported on this property.
+                height: control.compactChrome && visible ? Math.ceil(Theme.fontSecondary * Theme.lineHeightBody) : 0
 
                 HoverHandler {
                     id: compactErrorHover
@@ -8883,14 +8886,12 @@ Rectangle {
             }
 
             Text {
+                // Hidden below 1120: a positioner skips invisible items, so the caption takes no
+                // space without the width/height overrides that coupled its size back to the row.
                 visible: statusBar.width >= 1120
                 text: qsTr("滚轮缩放 · 拖动平移 · Shift+拖动框选放大")
                 color: Theme.mutedText
                 font.pixelSize: Theme.fontCaption
-                // Compact tier: the hint is width-gated off below 1120 - collapse it instead
-                // of reserving its slot in the single-band row.
-                width: control.compactChrome && !visible ? 0 : implicitWidth
-                height: control.compactChrome && !visible ? 0 : implicitHeight
             }
         }
     }

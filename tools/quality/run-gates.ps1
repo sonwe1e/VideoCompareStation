@@ -56,11 +56,13 @@ foreach ($gate in $gates) {
     }
 }
 
-# Gate: binding-loop ratchet. The transport still carries three known QML binding loops while the
-# layout restructure is pending; the witness records the count in its geometry file, so this gate
-# fails when a change ADDS loops instead of failing the witness itself (which would hide its other
+# Gate: binding-loop ratchet. The compact transport row still loops on its own x while the layout
+# restructure is pending; the witness records the count in its geometry file, so this gate fails
+# when a change ADDS loops instead of failing the witness itself (which would hide its other
 # captures). Lowering the budget is what a fix looks like; raising it needs a recorded reason.
-$bindingLoopBudget = 3
+# 3 -> 2 on 2026-11-26: the two ImageWorkspace text loops are gone (fixed line heights, and a
+# positioner-sized caption), leaving only the transport row.
+$bindingLoopBudget = 2
 $witness = Join-Path $root 'out/build/dev/bin/dvs_main_qml_contract_tests.exe'
 if ($SkipWitness) {
     Write-Host 'gate=binding-loops skipped: -SkipWitness (development loop; run without it before handoff)'
