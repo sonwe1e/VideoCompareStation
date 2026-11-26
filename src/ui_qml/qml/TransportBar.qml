@@ -381,7 +381,10 @@ Item {
                 spacing: control.compact ? 4 : 6
                 // Compact tier flows after the centred buttons (the pre-redesign single row);
                 // the big window pins the column to the layer's left edge.
-                x: control.compactChrome ? buttons.x + buttons.width + spacing : 0
+                // implicitWidth rather than the laid-out width: reading `width` here made the
+                // binding depend on a value the row's own geometry feeds (QML reported a binding
+                // loop on this x), while a Row's implicitWidth comes from its children alone.
+                x: control.compactChrome ? buttons.x + buttons.implicitWidth + spacing : 0
                 y: (parent.firstRowHeight - height) / 2
 
                 ToolbarCombo {
