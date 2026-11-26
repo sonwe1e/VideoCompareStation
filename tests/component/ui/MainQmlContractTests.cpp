@@ -16346,6 +16346,12 @@ TEST(MainQmlContractTests, ChromeGeometryAndScreenshotEvidence) {
     harness.snapshot->playbackState = domain::PlaybackState::kPaused;
     harness.snapshot->displayedFrame = domain::FrameId{41};
     ASSERT_TRUE(harness.create()) << harness.error;
+    // The witness asks for a 1440x900 client area. On a high-DPI desktop whose available height is
+    // only 894 logical pixels, a framed window is clamped 6 px short and the case has to skip -
+    // even though the application itself captures 1440x900 on the same screen
+    // (out/verification/2026-11-26-render: transport y=690..863). A frameless window keeps the
+    // client area it asks for, and grabWindow() records the client area anyway.
+    harness.window->setFlag(Qt::FramelessWindowHint, true);
     harness.window->show();
     harness.settle();
 
