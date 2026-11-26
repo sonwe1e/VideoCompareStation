@@ -445,6 +445,9 @@ Item {
             // immediately wake the panel again when the wake strip becomes visible.
             root.visible = false;
             wait(50);
+            // VP-B: the countdown belongs to playback, so this case has to be playing. A paused
+            // frame deliberately keeps the transport (see the paused-visibility case below).
+            osc.playing = true;
             try {
                 osc.revealActive = false;
                 compare(osc.controlsEnabled, false);
@@ -459,8 +462,24 @@ Item {
                 tryCompare(panel, "enabled", false, 400);
                 tryCompare(panel, "opacity", 0, 1000);
             } finally {
+                osc.playing = false;
                 root.visible = true;
             }
+        }
+
+        // VP-B (product decision 2026-11-26): a paused frame is where the user studies or scrubs,
+        // so the transport stays put while paused; the countdown re-arms when playback resumes
+        // with the cursor away from the controls.
+        function test_paused_frames_keep_the_transport_visible() {
+            osc.playing = false;
+            osc.revealActive = true;
+            wait(1600);
+            verify(osc.revealActive, "a paused frame keeps the bar revealed");
+            verify(osc.controlsEnabled);
+            osc.playing = true;
+            tryCompare(osc, "controlsEnabled", false, 3000);
+            osc.playing = false;
+            osc.revealActive = false;
         }
 
         // The auto-hide gate is a cursor gate, not a timer gate. The host calls transport.reveal()
@@ -497,6 +516,8 @@ Item {
             const timeline = findChild(osc, "timelineSlider");
             verify(timeline !== null);
             osc.revealActive = true;
+            // VP-B: the countdown only belongs to playback now.
+            osc.playing = true;
 
             const scrubX = timeline.width / 2;
             const scrubY = timeline.height / 2;
@@ -515,6 +536,8 @@ Item {
             wait(50);
             verify(!osc.pointerInsidePanel, "released off the controls, the cursor is outside");
             tryCompare(osc, "controlsEnabled", false, 3000);
+            osc.playing = false;
+            osc.revealActive = false;
         }
 
         function mouseXOfPanelOutside() {

@@ -173,8 +173,26 @@ Item {
         // visible after a scrub released outside the panel.
         if (control.pointerInsidePanel) {
             hideTimer.stop();
-        } else if (control.controllerState === 1 && !control.docked && control.revealActive) {
+        } else if (control.controllerState === 1 && control.playing && !control.docked && control.revealActive) {
             hideTimer.restart();
+        }
+    }
+
+    // VP-B (product decision 2026-11-26): a paused frame is where the user studies or scrubs, so
+    // the transport stays put while paused. The countdown belongs to playback and re-arms the
+    // moment playback resumes with the cursor away from the controls.
+    onPlayingChanged: {
+        if (control.controllerState !== 1 || control.docked)
+            return;
+        if (control.playing) {
+            revealActive = true;
+            if (control.pointerInsidePanel)
+                hideTimer.stop();
+            else
+                hideTimer.restart();
+        } else {
+            hideTimer.stop();
+            revealActive = true;
         }
     }
 
@@ -195,7 +213,8 @@ Item {
         // Re-arms the countdown only when the cursor is NOT already on the controls. The host
         // calls this for every transport seek (scrubbing the bar, the wheel on the bar); re-arming
         // the countdown in that case used to fade the bar out from under the cursor 1.2 s later.
-        if (control.pointerInsidePanel)
+        // A paused frame keeps the bar regardless (VP-B).
+        if (control.pointerInsidePanel || !control.playing)
             hideTimer.stop();
         else
             hideTimer.restart();
@@ -865,8 +884,9 @@ Item {
         repeat: false
         onTriggered: {
             // The countdown may only fire once the cursor is off the controls. A countdown that
-            // ignores the cursor hides the bar while the user is looking straight at it.
-            if (control.controllerState === 1 && !control.docked)
+            // ignores the cursor hides the bar while the user is looking straight at it. Paused
+            // frames keep the transport visible on purpose (VP-B).
+            if (control.controllerState === 1 && control.playing && !control.docked)
                 control.revealActive = false;
         }
     }
