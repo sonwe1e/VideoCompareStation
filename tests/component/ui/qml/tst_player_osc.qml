@@ -720,6 +720,25 @@ Item {
         timeline.previewRequested.disconnect(onPreview);
     }
 
+    // A11Y-01: a screen reader must be able to read where the playhead is, not just that the
+    // control is a timeline. The description is a binding, so it has to follow the playhead
+    // rather than freeze at whatever it was when focus arrived.
+    function test_timeline_exposes_the_current_frame_to_a_screen_reader() {
+        const timeline = findChild(osc, "timelineSlider");
+        verify(timeline, "the timeline must exist");
+        compare(timeline.Accessible.role, Accessible.Slider);
+        compare(timeline.Accessible.name, qsTr("视频时间轴"));
+        timeline.totalFrames = 300;
+        timeline.progress = 0;
+        waitForRendering(timeline);
+        compare(timeline.Accessible.description, qsTr("第 1 / 300 帧"));
+        timeline.progress = 1;
+        compare(timeline.Accessible.description, qsTr("第 300 / 300 帧"),
+                "the description must track the playhead");
+        timeline.totalFrames = 0;
+        compare(timeline.Accessible.description, qsTr("尚无帧"));
+    }
+
     function test_compact_layout_does_not_overlap() {
             osc.revealActive = true;
             const timeline = findChild(osc, "timelineSlider");

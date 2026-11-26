@@ -60,6 +60,15 @@ Item {
     Keys.onPressed: control.pointerFocus = false
     Accessible.role: Accessible.Slider
     Accessible.name: qsTr("视频时间轴")
+    // A11Y-01: a slider that announces only its own name leaves a screen reader with no position
+    // to read out. The description carries the current frame, and because it is a binding it
+    // tracks the playhead instead of freezing at focus time.
+    Accessible.description: {
+        if (control.totalFrames <= 0)
+            return qsTr("尚无帧");
+        const current = Math.round(control.progress * Math.max(0, control.totalFrames - 1)) + 1;
+        return qsTr("第 %1 / %2 帧").arg(current).arg(control.totalFrames);
+    }
 
     function frameAt(position) {
         if (totalFrames <= 1)
