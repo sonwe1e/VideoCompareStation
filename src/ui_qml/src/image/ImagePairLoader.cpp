@@ -53,20 +53,20 @@ private:
 [[nodiscard]] bool dimensionsWithinBudget(const int width, const int height, QString* error) {
     if (width <= 0 || height <= 0) {
         if (error) {
-            *error = QObject::tr("Image dimensions are empty.");
+            *error = QObject::tr("图像尺寸为空。");
         }
         return false;
     }
     if (width > kMaximumImageEdge || height > kMaximumImageEdge) {
         if (error) {
-            *error = QObject::tr("Image is larger than %1 px on a side.").arg(kMaximumImageEdge);
+            *error = QObject::tr("图像边长超过 %1 像素。").arg(kMaximumImageEdge);
         }
         return false;
     }
     const qint64 decodedBytes = static_cast<qint64>(width) * static_cast<qint64>(height) * 4LL;
     if (decodedBytes > kMaximumDecodedBytes) {
         if (error) {
-            *error = QObject::tr("Image exceeds the decoded-image memory budget.");
+            *error = QObject::tr("图像超出解码内存预算。");
         }
         return false;
     }
@@ -128,7 +128,7 @@ namespace {
     const QString label = sourceLabel(url);
     if (label.isEmpty()) {
         if (error) {
-            *error = QObject::tr("Invalid image path.");
+            *error = QObject::tr("图像路径无效。");
         }
         return false;
     }
@@ -138,20 +138,20 @@ namespace {
     QFile file(label);
     if (!file.open(QIODevice::ReadOnly)) {
         if (error) {
-            *error = QObject::tr("Could not open image: %1").arg(QFileInfo(label).fileName());
+            *error = QObject::tr("无法打开该图片：%1").arg(QFileInfo(label).fileName());
         }
         return false;
     }
     if (file.size() > kMaximumEncodedBytes) {
         if (error) {
-            *error = QObject::tr("Image file is too large to read.");
+            *error = QObject::tr("图像文件过大，无法读取。");
         }
         return false;
     }
     const QByteArray bytes = file.readAll();
     if (bytes.isEmpty()) {
         if (error) {
-            *error = QObject::tr("Could not open image: %1").arg(QFileInfo(label).fileName());
+            *error = QObject::tr("无法打开该图片：%1").arg(QFileInfo(label).fileName());
         }
         return false;
     }
@@ -202,7 +202,7 @@ namespace {
             if (error) {
                 *error =
                     decoderError.empty()
-                        ? QObject::tr("Could not open image: %1").arg(QFileInfo(label).fileName())
+                        ? QObject::tr("无法打开该图片：%1").arg(QFileInfo(label).fileName())
                         : QString::fromStdString(decoderError);
             }
             return false;
@@ -216,7 +216,7 @@ namespace {
     }
     if (decoded.isNull()) {
         if (error) {
-            *error = QObject::tr("Decoded image is empty.");
+            *error = QObject::tr("解码后的图像为空。");
         }
         return false;
     }
@@ -235,7 +235,7 @@ namespace {
     }
     if (decoded.isNull()) {
         if (error) {
-            *error = QObject::tr("Decoded image conversion failed.");
+            *error = QObject::tr("解码图像转换失败。");
         }
         return false;
     }
@@ -385,13 +385,13 @@ struct DifferenceComputation final {
     DifferenceAnalysis analysis;
     analysis.key = key;
     if (primary.isNull() || secondary.isNull()) {
-        analysis.error = QObject::tr("Image pair is empty.");
+        analysis.error = QObject::tr("图像对为空。");
         return analysis;
     }
     if (primary.width() <= 0 || primary.height() <= 0 || primary.width() > kMaximumImageEdge ||
         primary.height() > kMaximumImageEdge || secondary.width() <= 0 || secondary.height() <= 0 ||
         secondary.width() > kMaximumImageEdge || secondary.height() > kMaximumImageEdge) {
-        analysis.error = QObject::tr("Image pair is empty or too large to diff.");
+        analysis.error = QObject::tr("图像对为空或过大，无法对比。");
         return analysis;
     }
     if (cancelled.load()) {
@@ -404,14 +404,14 @@ struct DifferenceComputation final {
                             ? primary
                             : primary.convertToFormat(QImage::Format_RGBA8888);
     if (left.isNull()) {
-        analysis.error = QObject::tr("Could not normalize the primary image buffer.");
+        analysis.error = QObject::tr("无法归一化 A 侧图像缓冲。");
         return analysis;
     }
     QImage right = secondary.format() == QImage::Format_RGBA8888
                        ? secondary
                        : secondary.convertToFormat(QImage::Format_RGBA8888);
     if (right.isNull()) {
-        analysis.error = QObject::tr("Could not normalize the secondary image buffer.");
+        analysis.error = QObject::tr("无法归一化 B 侧图像缓冲。");
         return analysis;
     }
     if (right.size() != left.size()) {
@@ -429,7 +429,7 @@ struct DifferenceComputation final {
             right = right.convertToFormat(QImage::Format_RGBA8888);
         }
         if (right.isNull()) {
-            analysis.error = QObject::tr("Could not resample the secondary image buffer.");
+            analysis.error = QObject::tr("无法重采样 B 侧图像缓冲。");
             return analysis;
         }
         analysis.resampled = true;
@@ -447,7 +447,7 @@ struct DifferenceComputation final {
     QImage magnitudes(left.width(), left.height(), QImage::Format_RGBA8888);
     QImage signs(left.width(), left.height(), QImage::Format_Grayscale8);
     if (magnitudes.isNull() || signs.isNull()) {
-        analysis.error = QObject::tr("Could not allocate difference image.");
+        analysis.error = QObject::tr("无法分配差异图像。");
         return analysis;
     }
     const auto nativeSampleDelta =
@@ -734,7 +734,7 @@ struct DifferenceJob final {
     QImage rendered = renderDifference(*reused, job.options.compareMode, result.gain, cancelled);
     if (rendered.isNull()) {
         if (!cancelled.load()) {
-            result.error = QObject::tr("Could not allocate difference image.");
+            result.error = QObject::tr("无法分配差异图像。");
         }
         return computation;
     }
