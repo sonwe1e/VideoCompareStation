@@ -26,6 +26,15 @@ if((DVS_BUILD_DESKTOP OR DVS_BUILD_ADAPTERS OR DVS_BUILD_UI) AND NOT WIN32)
     message(FATAL_ERROR "CompareStation supports Windows only.")
 endif()
 
+if(WIN32)
+    # Windows headers define min/max as macros, so any use of std::min/std::max after including
+    # windows.h expands into nonsense. Roughly forty translation units carry a hand-written
+    # NOMINMAX guard today; a new file that forgets it compiles until someone writes std::min and
+    # then produces an error nobody connects to the include. Defining it here makes the rule
+    # structural; the existing per-file guards stay harmless because they are #ifndef-guarded.
+    add_compile_definitions(NOMINMAX)
+endif()
+
 if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
     message(FATAL_ERROR "Use the single-config Ninja generator through CMakePresets.json.")
 endif()
