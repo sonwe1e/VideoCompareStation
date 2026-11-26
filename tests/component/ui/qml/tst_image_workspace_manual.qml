@@ -994,7 +994,12 @@ Item {
             compare(imageEditMock.undoCalls, 1, "Ctrl+Z undoes");
             compare(imageEditMock.redoCalls, 0);
             keyClick(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier);
-            compare(imageEditMock.redoCalls, 1, "Ctrl+Shift+Z redoes");
+            // This assertion failed once in a full run and never in isolation. If it fails again the
+            // message must say which gate was closed, otherwise the next investigation starts over.
+            compare(imageEditMock.redoCalls, 1,
+                    "Ctrl+Shift+Z redoes (editModeActive=" + workspace.editModeActive
+                    + " anyEditDialogOpen=" + workspace.anyEditDialogOpen
+                    + " imageEditSet=" + (workspace.imageEdit !== null) + ")");
             compare(imageEditMock.undoCalls, 1);
             keyClick(Qt.Key_Y, Qt.ControlModifier);
             compare(imageEditMock.redoCalls, 2, "Ctrl+Y redoes");
