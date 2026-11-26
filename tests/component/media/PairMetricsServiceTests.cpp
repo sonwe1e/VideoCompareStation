@@ -18,6 +18,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -466,7 +467,10 @@ TEST_F(PairMetricsServiceTests, RetainedScratchIsReportedAndBoundedPerSession) {
     const domain::ComparisonSource second =
         probeSource(fixture("h265_a_320x180_30fps_12.mp4"), domain::SourceId{2});
 
-    EXPECT_EQ(service.retainedScratchBytes(), 0U);
+    // The retained total is process-wide, so a case that ran earlier in the same binary leaves its
+    // buffers behind. Assert this submission's own contribution instead of assuming a pristine
+    // start: the full-suite run saw 460800 here (exactly two staged frames) from a sibling case.
+    const std::size_t retainedBefore = service.retainedScratchBytes();
 
     const auto sink = std::make_shared<CollectingSink>();
     ASSERT_EQ(service.submit(makeRequest(first, second, 0, 0, 0, 1U), sink),
@@ -477,7 +481,17 @@ TEST_F(PairMetricsServiceTests, RetainedScratchIsReportedAndBoundedPerSession) {
     const std::uint32_t height = first.descriptor.extent.height;
     const std::size_t pixels = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
     const std::size_t perFrame = pixels * 4U;
-    EXPECT_EQ(service.retainedScratchBytes(), perFrame * 2U);
+    // The staging buffer is retained by the decode session, and the session can publish it a
+    // moment after the sink reports completion: in the full suite this read once landed on the
+    // pre-retention instant and saw 0. Waiting for the first non-zero reading keeps the assertion
+    // about retention rather than about publish timing, and the deadline still fails the test when
+    // nothing is ever retained.
+    const auto retentionDeadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+    while (service.retainedScratchBytes() <= retainedBefore
+           && std::chrono::steady_clock::now() < retentionDeadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds{2});
+    }
+    EXPECT_EQ(service.retainedScratchBytes(), retainedBefore + perFrame * 2U);
     // The cap is 64 MiB per session, so a normal source keeps the reuse fast path and an idle
     // service still cannot pin more than the capped amount.
     EXPECT_LT(service.retainedScratchBytes(), std::size_t{64U} * 1024U * 1024U);
