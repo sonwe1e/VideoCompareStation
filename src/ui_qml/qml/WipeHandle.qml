@@ -201,6 +201,41 @@ Item {
         }
     }
 
+    // VP-C: the split position is a number the user is setting, and it lived only in the
+    // inspector or the immersive HUD. The live percentage now rides with the grip while the
+    // handle is in use - hovered, dragged, or keyboard-focused - and leaves with the
+    // interaction. It sits above the grip (vertical split) or left of it (horizontal split),
+    // never on the line being aimed at, and is clamped inside the handle so a split near an
+    // edge cannot push it off the surface.
+    Rectangle {
+        id: positionReadout
+
+        objectName: "wipePositionReadout"
+        Accessible.ignored: true
+        visible: hover.hovered || drag.active || control.activeFocus
+        x: control.horizontal ? Math.max(0, knob.x - width - Theme.spaceMicro) : (control.width - width) / 2
+        y: control.horizontal ? (control.height - height) / 2 : Math.max(0, knob.y - height - Theme.spaceMicro)
+        width: readoutText.implicitWidth + Theme.spaceMain
+        height: readoutText.implicitHeight + Theme.spaceMicro * 2
+        radius: Theme.radiusSmall
+        color: Theme.oscGlass
+        border.width: 1
+        border.color: Theme.oscBorder
+
+        Text {
+            id: readoutText
+
+            objectName: "wipePositionReadoutText"
+            anchors.centerIn: parent
+            // Whole percent matches the accessible description; tabular digits keep the badge
+            // from breathing as the number changes.
+            text: Math.round(control.position * 100) + "%"
+            color: Theme.primaryText
+            font.pixelSize: Theme.fontCompact
+            font.features: Theme.fontFeaturesNumeric
+        }
+    }
+
     DragHandler {
         id: drag
 

@@ -777,6 +777,49 @@ Item {
             compare(imageReview.wipePosition, 0.5);
         }
 
+        // VP-C: the split position is a number the user is setting, but it lived only in the
+        // inspector or the immersive HUD. The handle now shows its own percentage while it is
+        // in use and hides it when the interaction ends.
+        function test_wipe_handle_shows_its_position_while_in_use() {
+            imageReview.compareMode = 5;
+            imageReview.wipeOrientation = 0;
+            imageReview.wipePosition = 0.5;
+            waitForPolish(workspace);
+            const handle = findChild(workspace, "wipeHandle");
+            verify(handle !== null, "the split handle must be reachable");
+            const readout = findChild(handle, "wipePositionReadout");
+            const readoutText = findChild(handle, "wipePositionReadoutText");
+            verify(readout !== null && readoutText !== null);
+            verify(!readout.visible, "no readout while the handle is at rest");
+
+            // Keyboard use: focus is the honest signal (the pointer handlers never take
+            // focus), and the nudge must update the live number.
+            handle.forceActiveFocus(Qt.TabFocusReason);
+            tryVerify(() => handle.activeFocus);
+            tryCompare(readout, "visible", true);
+            compare(readoutText.text, "50%");
+            keyClick(Qt.Key_Right);
+            tryCompare(imageReview, "wipePosition", 0.51);
+            compare(readoutText.text, "51%");
+
+            // Releasing the interaction takes the readout with it.
+            handle.focus = false;
+            tryCompare(readout, "visible", false);
+
+            // The horizontal split mirrors the badge beside the grip and reads the same
+            // position, so the two axes cannot drift.
+            imageReview.wipeOrientation = 1;
+            imageReview.wipePosition = 0.25;
+            waitForPolish(workspace);
+            compare(readoutText.text, "25%");
+            handle.forceActiveFocus(Qt.TabFocusReason);
+            tryCompare(readout, "visible", true);
+            verify(readout.x >= 0 && readout.x + readout.width <= handle.width + 0.5,
+                "the readout stays inside the handle");
+            handle.focus = false;
+            imageReview.compareMode = 0;
+        }
+
         function test_space_does_not_switch_while_editing_or_in_a_text_field() {
             workspace.imageEdit = imageEditMock;
             imageEditMock.beginSession(2, "mock", "mock");
