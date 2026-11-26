@@ -1,5 +1,7 @@
 #include "dvs/platform/WindowsPaths.h"
 
+#include <memory>
+
 #ifndef _WIN32
 #error "WindowsPaths is only supported on Windows."
 #endif
@@ -73,9 +75,11 @@ PlatformResult<ApplicationDataPaths> WindowsPaths::applicationDataPaths() {
                       "SHGetKnownFolderPath(FOLDERID_LocalAppData) failed."));
     }
 
+    // Owning the buffer from the moment it exists: constructing the path below allocates, and a
+    // throwing allocation used to skip the free and leak the shell-allocated string.
+    const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> ownedPath(rawPath, &CoTaskMemFree);
     const std::filesystem::path userDataDirectory =
         std::filesystem::path{rawPath} / L"CompareStation";
-    CoTaskMemFree(rawPath);
 
     return PlatformResult<ApplicationDataPaths>::success(ApplicationDataPaths{
         .userDataDirectory = userDataDirectory,

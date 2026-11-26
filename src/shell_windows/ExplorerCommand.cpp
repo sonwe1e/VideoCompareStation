@@ -4,6 +4,7 @@
 
 #include <array>
 #include <filesystem>
+#include <memory>
 #include <shellapi.h>
 #include <shlwapi.h>
 #include <string>
@@ -37,8 +38,10 @@ namespace {
             paths.clear();
             return paths;
         }
-        std::filesystem::path path{rawPath};
-        CoTaskMemFree(rawPath);
+        // The path construction below allocates and can throw; holding the shell string in an owner
+        // means a failed allocation frees it instead of leaking it.
+        const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> ownedPath(rawPath, &CoTaskMemFree);
+        const std::filesystem::path path{rawPath};
         const DWORD attributes = GetFileAttributesW(path.c_str());
         if (attributes == INVALID_FILE_ATTRIBUTES ||
             (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0U ||
