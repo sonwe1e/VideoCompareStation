@@ -1800,7 +1800,10 @@ Rectangle {
         color: Theme.errorPanel
         border.color: Theme.errorBorder
         z: 40
-        Accessible.name: qsTr("帧未变化。%1").arg(control.errorDetail)
+        // The banner means an open failed while the previous frame stays on stage. Announcing the
+        // symptom ("the frame did not change") hides the cause from a screen reader, so the name
+        // leads with the failure and then names it.
+        Accessible.name: qsTr("无法打开文件。%1").arg(control.errorDetail)
         anchors {
             top: parent.top
             topMargin: alignmentStatus.visible ? control.stageBannerTop + alignmentStatus.height + 8 : control.stageBannerTop
@@ -1865,6 +1868,8 @@ Rectangle {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: control.overlayTitle
+                Accessible.role: Accessible.StaticText
+                Accessible.name: control.overlayTitle
                 color: control.hasErrors && !control.busy ? Theme.errorText : control.primaryTextColor
                 font.pixelSize: Theme.fontStageTitle
                 font.weight: Font.DemiBold
@@ -1873,6 +1878,8 @@ Rectangle {
 
             Text {
                 objectName: "statusDetail"
+                Accessible.role: Accessible.StaticText
+                Accessible.name: control.overlayDetail
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: control.overlayDetail

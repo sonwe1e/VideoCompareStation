@@ -38,6 +38,15 @@ $anchors = @(
         why = 'the timeline reports its current frame through the description binding'
     },
     @{
+        file = 'ComparisonViewport.qml'
+        pattern = 'Accessible\.name: control\.overlayDetail'
+        why = 'the stage overlay explains a failed open; without this name it is silent'
+    },
+    @{
+        file = 'ComparisonViewport.qml'
+        pattern = 'qsTr\("无法打开文件。%1"\)'
+        why = 'the kept-frame banner must announce the failure, not the symptom'
+    },    @{
         file = 'OpenFailureNotice.qml'
         pattern = 'Accessible\.name: message'
         why = 'a refused open explains itself only through this name'
@@ -66,7 +75,7 @@ foreach ($anchor in $anchors) {
 }
 
 # A pattern list that silently shrank would pass every check above.
-if ($anchors.Count -lt 5) {
+if ($anchors.Count -lt 7) {
     throw "only $($anchors.Count) accessibility anchors are declared; the list lost entries"
 }
 
