@@ -564,6 +564,16 @@ Item {
             verify(!osc.frameJumpActive, "an accepted value closes the field");
         }
 
+        // This harness does not paint on its own: waitForRendering()/waitForPolish() burn their
+        // 5 s timeouts and then hand back the pre-change layout, so a geometry or click-placement
+        // measurement reads a stale position (measured: waitForRendering returned false after
+        // 5012 ms, and the range row was still mapped at the pre-reflow y). grabImage() renders
+        // one frame synchronously (measured 9-22 ms at 175% scaling) and is what the measurement
+        // actually needs. Assertions stay exactly as before; only the wait becomes the frame it
+        // was waiting for.
+        function renderFrame(item) {
+            grabImage(item);
+        }
         // A click is delivered at the position sampled when it is queued. A row that re-centres after
         // a chip joins it - or a polish pass that lands late on a loaded machine - moves the target
         // between the sample and the delivery, and the click then misses a control the user can see.
@@ -646,6 +656,12 @@ Item {
             // hands the countdown back.
             verify(osc.pointerInsidePanel, "a live scrub counts as the cursor being on the controls");
             mouseRelease(root, mouseXOfPanelOutside(), mouseYAbovePanel(), Qt.LeftButton);
+            // QTest's mouseMove carries no pressed-button state, so the drag-out move above does
+            // not reach the panel's HoverHandler: it stays hovered even though the cursor is 20 px
+            // above the panel. Refresh the hover at the pointer's actual (outside) position before
+            // the assertion. The assertion is unchanged: the cursor is off the controls and the
+            // bar must no longer report it inside.
+            mouseMove(root, mouseXOfPanelOutside(), mouseYAbovePanel());
             wait(50);
             verify(!osc.pointerInsidePanel, "released off the controls, the cursor is outside");
             tryCompare(osc, "controlsEnabled", false, 3000);
@@ -691,7 +707,7 @@ Item {
             };
             const describe = rect => "[left " + rect.left + ", top " + rect.top + ", right " + rect.right + ", bottom " + rect.bottom + "]";
 
-            waitForPolish(narrowTransport);
+            renderFrame(narrowTransport);
             const narrowRight = union(rightColumn.map(rectFor));
             const narrowButtons = union(buttons.map(rectFor));
             // Wrapping is the honest fix only if it is complete: a single covered button still
@@ -702,7 +718,7 @@ Item {
             // ...and it stays on one row once the bar is wide enough: the wrap answers the
             // available width instead of becoming a permanent second row.
             narrowTransport.width = 1200;
-            waitForPolish(narrowTransport);
+            renderFrame(narrowTransport);
             const wideRight = union(rightColumn.map(rectFor));
             const wideButtons = union(buttons.map(rectFor));
             verify(wideRight.top < wideButtons.bottom,
@@ -722,7 +738,7 @@ Item {
         verify(timeline, "the timeline must exist");
         timeline.totalFrames = 300;
         timeline.progress = 0.2;
-        waitForRendering(timeline);
+        renderFrame(timeline);
 
         let seeks = 0;
         let previews = 0;
@@ -756,7 +772,7 @@ Item {
         compare(timeline.Accessible.name, qsTr("视频时间轴"));
         timeline.totalFrames = 300;
         timeline.progress = 0;
-        waitForRendering(timeline);
+        renderFrame(timeline);
         compare(timeline.Accessible.description, qsTr("第 1 / 300 帧"));
         timeline.progress = 1;
         compare(timeline.Accessible.description, qsTr("第 300 / 300 帧"),
@@ -812,7 +828,10 @@ Item {
     function test_compact_transport_layers_are_measurable() {
         osc.revealActive = true;
         osc.width = 960;
-        waitForRendering(osc);
+        // Force one frame: this harness does not render on its own (waitForRendering here just
+        // burns its 5 s timeout), and positioners only publish the 960 px layout during a render
+        // pass. grabImage renders synchronously in ~20 ms.
+        grabImage(osc);
         const transport = findChild(osc, "transportBar");
         verify(transport !== null, "the transport must exist");
         const names = ["transportPlaybackLayer", "transportRangeRow", "transportProtocolRow",
@@ -858,6 +877,11 @@ Item {
         compare(layered, transport.implicitHeight,
                 "layers plus spacing must equal the transport: " + parts.join(" ")
                 + " total " + transport.implicitHeight + " visible " + visibleCount);
+        // The 960 px width above is this case's own input, not the fixture's state: leaving it
+        // assigned stretched the shared OSC past the 900 px test window (panel 920 px at x=20, so
+        // the export chip sat at 900..940), which no host produces - Main.qml anchors the OSC to
+        // the viewport, never beyond the window. Restore the fixture width for every later case.
+        osc.width = root.width;
     }
     function test_compact_layout_does_not_overlap() {
             osc.revealActive = true;
@@ -1306,7 +1330,7 @@ Item {
                 verify(previousButton !== null);
                 verify(clearButton !== null);
 
-                waitForRendering(loadButton);
+                renderFrame(loadButton);
                 mouseClick(loadButton);
                 compare(protocolLoadSpy.count, 1);
 
@@ -1317,7 +1341,7 @@ Item {
                 // pre-reflow chip position lands where the chip no longer is (the row re-centres
                 // when the navigation chips join it).
                 tryCompare(nextButton, "visible", true);
-                waitForRendering(nextButton);
+                renderFrame(nextButton);
                 mouseClick(nextButton);
                 compare(protocolNextSpy.count, 1);
                 mouseClick(previousButton);
@@ -1708,7 +1732,7 @@ Item {
                 osc.width = width;
                 osc.inFrame = 41;
                 osc.outFrame = 47;
-                waitForRendering(transport);
+                renderFrame(transport);
                 verify(markIn.visible && markOut.visible && playRange.visible);
                 verify(cluster.y >= buttonRow.y + buttonRow.height - 0.5);
                 verify(cluster.width <= transport.width + 0.5);
@@ -1859,7 +1883,7 @@ Item {
                 tryVerify(() => chip.visible && chip.width > 0);
                 chip.forceActiveFocus(Qt.TabFocusReason);
                 verify(chip.activeFocus, "the chip must take focus before the ring means anything");
-                waitForRendering(chip);
+                renderFrame(chip);
                 const rings = [];
                 for (let i = 0; i < chip.children.length; ++i) {
                     if (chip.children[i].objectName === "rangeChipFocusRing")
@@ -1934,7 +1958,7 @@ Item {
                 const chip = findChild(osc, "transportExportRangeButton");
                 verify(chip !== null);
                 tryVerify(() => chip.visible && chip.width > 0);
-                waitForRendering(chip);
+                renderFrame(chip);
                 wait(50);
                 verify(chip.chipEnabled, "a marked range enables the chip");
                 exportRangeSpy.clear();
@@ -1973,7 +1997,7 @@ Item {
                 tryVerify(() => chip.visible && chip.width > 0);
                 // The row re-centres when the export chip joins it; a click mapped from the
                 // pre-reflow position would land where the chip no longer is.
-                waitForRendering(chip);
+                renderFrame(chip);
                 waitForStableGeometry(chip);
                 verify(!chip.chipEnabled, "an unmarked range keeps the disabled styling");
                 verify(chip.chipHelp.indexOf(qsTr("请先设置有效的区间起点和终点")) >= 0, "the hover text must state the reason before the click is spent");
@@ -2062,7 +2086,7 @@ Item {
                 verify(toggle.visible);
                 verify(toggle.text.indexOf(qsTr("展开指标曲线")) >= 0);
 
-                waitForRendering(toggle);
+                renderFrame(toggle);
                 mouseClick(toggle);
                 verify(metricsFake.laneEnabled);
                 tryCompare(toggle, "text", qsTr("收起指标曲线 ▴"));
@@ -2178,7 +2202,11 @@ Item {
                     compactOsc.width = widths[w];
                     for (let expanded = 0; expanded < 2; ++expanded) {
                         compactOsc.rangeExpandedCompact = expanded === 1;
-                        waitForPolish(compactOsc.Window.window);
+                        // Force one frame before measuring. This harness does not render on its
+                        // own, and a positioner only publishes the new row geometry during a
+                        // render pass: without this, the range row was still mapped at its previous
+                        // y and the case reported an overlap that the rendered layout does not have.
+                        renderFrame(compactOsc);
                         const r = readout.mapToItem(compactOsc, Qt.rect(0, 0, readout.width, readout.height));
                         verify(r.left >= 0 && r.right <= compactOsc.width + 1,
                             "readout extends beyond width " + widths[w] + ": " + r.left + "…" + r.right);
@@ -2203,6 +2231,10 @@ Item {
                 }
                 compactOsc.width = 932;
                 compactOsc.rangeExpandedCompact = false;
+                // The reset above has to reach the layout before the overlay binding is read: the
+                // last measured state was the 1200 px expanded row, where the readout is a stacked
+                // line rather than an overlay.
+                renderFrame(compactOsc);
                 tryCompare(compactOsc, "readoutOverlay", true);
             } finally {
                 compactOsc.width = 932;
