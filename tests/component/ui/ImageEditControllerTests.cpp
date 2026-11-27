@@ -1679,6 +1679,43 @@ TEST(ImageEditControllerTests, AsyncSmartSegmentDiscardsAResultForAChangedImage)
     QObject::disconnect(connection);
 }
 
+// The failure branches of the asynchronous entry point are user visible: each one must close
+// the busy window, report finished(false), say why in the status line, and leave no step behind.
+// A producer that finds nothing returns a null mask, which is the cheapest branch to provoke.
+TEST(ImageEditControllerTests, AsyncSmartSegmentReportsAnEmptyMaskWithoutAddingAStep) {
+    ImageEditController controller;
+    setSource(controller, cornerImage(64, 64));
+    ASSERT_TRUE(controller.beginSession(
+        1, QStringLiteral("a.png"), QUrl::fromLocalFile(QStringLiteral("C:/tmp/a.png"))));
+
+    controller.setSmartMaskProducerForTesting([](const QImage& image, const QRect& box) {
+        static_cast<void>(image);
+        static_cast<void>(box);
+        return QImage{};
+    });
+
+    int finishedCount = 0;
+    bool finishedApplied = true;
+    const QMetaObject::Connection connection =
+        QObject::connect(&controller,
+                         &ImageEditController::smartSegmentFinished,
+                         [&finishedCount, &finishedApplied](const bool applied) {
+                             ++finishedCount;
+                             finishedApplied = applied;
+                         });
+
+    ASSERT_TRUE(controller.requestSmartSegmentRect(8, 8, 48, 48, true));
+    ASSERT_TRUE(spinUntilSmartSegmentFinished(finishedCount))
+        << "a failed inference must still report completion";
+    EXPECT_EQ(finishedCount, 1);
+    EXPECT_FALSE(finishedApplied);
+    EXPECT_FALSE(controller.smartSegmentBusy()) << "the busy window must close on failure";
+    EXPECT_EQ(controller.lastStatus(), QStringLiteral("智能抠图失败: 未能生成有效分割。"));
+    EXPECT_FALSE(controller.canUndo()) << "a failure must not leave a step behind";
+    EXPECT_EQ(controller.imageWidth(), 64);
+    EXPECT_EQ(controller.imageHeight(), 64);
+    QObject::disconnect(connection);
+}
 // Matching positive control for the case above: with no intervening edit the same request
 // applies the mask, so the discard above is the guard's decision and not a broken apply path.
 TEST(ImageEditControllerTests, AsyncSmartSegmentAppliesAResultForAnUnchangedImage) {
