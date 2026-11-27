@@ -27,6 +27,11 @@ class JogKeyHandler : public QObject {
     // Player preset adds the ,/. frame-step aliases alongside A/D and Left/Right.
     Q_PROPERTY(bool playerPresetKeys READ playerPresetKeys WRITE setPlayerPresetKeys NOTIFY
                    playerPresetKeysChanged)
+    // When false the bare Left/Right keys are left to their own owner (the accelerated hold
+    // repeater), while A/D and the player-preset ,/. aliases keep jogging. Defaults to true so
+    // the handler on its own still owns every bare frame-step key.
+    Q_PROPERTY(bool arrowKeysEnabled READ arrowKeysEnabled WRITE setArrowKeysEnabled NOTIFY
+                   arrowKeysEnabledChanged)
 
 public:
     explicit JogKeyHandler(QObject* parent = nullptr);
@@ -45,6 +50,8 @@ public:
     void setBackwardEnabled(bool enabled);
     [[nodiscard]] bool playerPresetKeys() const noexcept;
     void setPlayerPresetKeys(bool enabled);
+    [[nodiscard]] bool arrowKeysEnabled() const noexcept;
+    void setArrowKeysEnabled(bool enabled);
 
 Q_SIGNALS:
     void jogPressed(int direction);
@@ -54,6 +61,7 @@ Q_SIGNALS:
     void forwardEnabledChanged();
     void backwardEnabledChanged();
     void playerPresetKeysChanged();
+    void arrowKeysEnabledChanged();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -62,6 +70,8 @@ private:
     // Returns the jog direction for a key event, or 0 when the key is not a jog key for the
     // current preset. Only unmodified (and numpad) variants map.
     [[nodiscard]] int directionFor(const QKeyEvent& event) const noexcept;
+    // The bare arrow keys are the pair a different handler can own; A/D and ,/. always stay.
+    [[nodiscard]] static bool isBareArrowKey(int key) noexcept;
     // True while at least one key of `direction` is still held. The consumer has a single jog
     // slot, so a staggered multi-key hold (A and Left both down) must keep walking until the
     // last key of that direction is up.
@@ -76,6 +86,7 @@ private:
     bool forwardEnabled_ = false;
     bool backwardEnabled_ = false;
     bool playerPresetKeys_ = false;
+    bool arrowKeysEnabled_ = true;
     QSet<int> pressedKeys_;
 };
 

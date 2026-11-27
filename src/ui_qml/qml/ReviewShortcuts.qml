@@ -64,11 +64,12 @@ Item {
     objectName: "reviewShortcuts"
     visible: false
 
-    // E04 held-key jog. The handler owns the bare frame-step sequences while enabled: a press
-    // becomes one immediate step plus a 250 ms hold window, OS auto-repeat is consumed so it
-    // can never re-trigger a jog, and the release (or window deactivation) stops the walk. The
-    // per-repeat Shortcuts this replaces could not see key releases, which is why the walk was
-    // previously keyed to the OS repeat clock instead of the media clock.
+    // E04 held-key jog. The handler owns the bare A/D and player-preset ,/. sequences while
+    // enabled: a press becomes one immediate step plus a 250 ms hold window, OS auto-repeat is
+    // consumed so it can never re-trigger a jog, and the release (or window deactivation) stops
+    // the walk. The per-repeat Shortcuts this replaces could not see key releases, which is why
+    // the walk was previously keyed to the OS repeat clock instead of the media clock. The bare
+    // arrow pair is deliberately given to the accelerated hold repeaters below.
     // qmllint disable import unqualified unresolved-type
     JogKeyHandler {
         id: jogKeys
@@ -78,6 +79,7 @@ Item {
         backwardEnabled: reviewActions.canPrevious
         forwardEnabled: reviewActions.canNext
         playerPresetKeys: control.shortcutPreset === 1
+        arrowKeysEnabled: false
         onJogPressed: direction => reviewActions.jogPress(direction)
         // Only the active direction's release ends the walk: pressing the opposite direction
         // starts a new jog in the single consumer slot, and the old key's staggered release must
@@ -86,6 +88,32 @@ Item {
             if (reviewActions.jogDirection === 0 || reviewActions.jogDirection === direction)
                 reviewActions.jogRelease();
         }
+    }
+    // The bare arrow keys step like a one-off on press and then accelerate: after the 300 ms
+    // repeat delay every 60 ms tick requests five frames from the same actions layer. The
+    // handler owns the timers, so a release, window deactivation, focus loss or a modal
+    // dropping the shortcut gate ends the repeats with the hold - no repeating timer survives.
+    HoldKeyHandler {
+        id: backwardStepHold
+
+        window: control.Window.window
+        // Same availability the jog keys use: at a boundary the key passes through instead of
+        // arming a hold whose steps could only be rejected.
+        enabled: reviewActions.shortcutsEnabled && reviewActions.canPrevious
+        holdKey: Qt.Key_Left
+        repeatEnabled: true
+        onHoldPressed: reviewActions.stepFrames(-1)
+        onRepeatTick: stepFrames => reviewActions.stepFrames(-stepFrames)
+    }
+    HoldKeyHandler {
+        id: forwardStepHold
+
+        window: control.Window.window
+        enabled: reviewActions.shortcutsEnabled && reviewActions.canNext
+        holdKey: Qt.Key_Right
+        repeatEnabled: true
+        onHoldPressed: reviewActions.stepFrames(1)
+        onRepeatTick: stepFrames => reviewActions.stepFrames(stepFrames)
     }
     // qmllint enable import unqualified unresolved-type
 
@@ -164,10 +192,12 @@ Item {
         enabled: reviewActions.shortcutsEnabled && reviewActions.canLast
         onActivated: reviewActions.lastFrame()
     }
-    // Bare A/D and Left/Right are owned by JogKeyHandler above (press = tap step, hold = walk,
-    // release = stop), so they appear here only as help-table rows. The overlay collects these
-    // entries exactly like Shortcut help rows; their per-repeat Shortcut predecessors could not
-    // observe key releases. Multi-frame jumps stay on Shift/Ctrl variants and the ±5/±1s buttons.
+    // Bare A/D and the player-preset ,/. are owned by JogKeyHandler above (press = tap step,
+    // hold = walk, release = stop); bare Left/Right are owned by the accelerated hold repeaters
+    // (press = one step, hold = five frames per 60 ms after a 300 ms delay). All of them appear
+    // here only as help-table rows. The overlay collects these entries exactly like Shortcut
+    // help rows; their per-repeat Shortcut predecessors could not observe key releases.
+    // Multi-frame jumps stay on Shift/Ctrl variants and the ±5/±1s buttons.
     component JogKeyHelpRow: QtObject {
         id: jogKeyHelpRow
 

@@ -5,7 +5,16 @@
 
 namespace dvs::ui {
 
-HoldKeyHandler::HoldKeyHandler(QObject* parent) : QObject(parent) {}
+HoldKeyHandler::HoldKeyHandler(QObject* parent) : QObject(parent) {
+    repeatDelayTimer_.setSingleShot(true);
+    // Precise timers keep the accelerated step cadence out of the coarse-timer bucket.
+    repeatDelayTimer_.setTimerType(Qt::PreciseTimer);
+    repeatIntervalTimer_.setTimerType(Qt::PreciseTimer);
+    QObject::connect(
+        &repeatDelayTimer_, &QTimer::timeout, this, &HoldKeyHandler::onRepeatDelayElapsed);
+    QObject::connect(
+        &repeatIntervalTimer_, &QTimer::timeout, this, &HoldKeyHandler::onRepeatIntervalElapsed);
+}
 
 HoldKeyHandler::~HoldKeyHandler() {
     releaseHold();
@@ -57,7 +66,100 @@ void HoldKeyHandler::setHoldKey(const int key) {
     Q_EMIT holdKeyChanged();
 }
 
+bool HoldKeyHandler::repeatEnabled() const noexcept {
+    return repeatEnabled_;
+}
+
+void HoldKeyHandler::setRepeatEnabled(const bool enabled) {
+    if (repeatEnabled_ == enabled) {
+        return;
+    }
+    repeatEnabled_ = enabled;
+    // Turning the mode off during a hold ends its repeats without ending the hold itself: the
+    // press/release pair stays intact for consumers such as the difference peek.
+    if (!repeatEnabled_) {
+        stopRepeating();
+    }
+    Q_EMIT repeatEnabledChanged();
+}
+
+int HoldKeyHandler::repeatDelayMilliseconds() const noexcept {
+    return repeatDelayMilliseconds_;
+}
+
+void HoldKeyHandler::setRepeatDelayMilliseconds(const int milliseconds) {
+    const int clamped = milliseconds < 0 ? 0 : milliseconds;
+    if (repeatDelayMilliseconds_ == clamped) {
+        return;
+    }
+    repeatDelayMilliseconds_ = clamped;
+    Q_EMIT repeatDelayMillisecondsChanged();
+}
+
+int HoldKeyHandler::repeatIntervalMilliseconds() const noexcept {
+    return repeatIntervalMilliseconds_;
+}
+
+void HoldKeyHandler::setRepeatIntervalMilliseconds(const int milliseconds) {
+    const int clamped = milliseconds < 0 ? 0 : milliseconds;
+    if (repeatIntervalMilliseconds_ == clamped) {
+        return;
+    }
+    repeatIntervalMilliseconds_ = clamped;
+    Q_EMIT repeatIntervalMillisecondsChanged();
+}
+
+int HoldKeyHandler::repeatStepFrames() const noexcept {
+    return repeatStepFrames_;
+}
+
+void HoldKeyHandler::setRepeatStepFrames(const int frames) {
+    const int clamped = frames < 0 ? 0 : frames;
+    if (repeatStepFrames_ == clamped) {
+        return;
+    }
+    repeatStepFrames_ = clamped;
+    Q_EMIT repeatStepFramesChanged();
+}
+
+void HoldKeyHandler::startRepeating() {
+    // A zero interval would make QTimer spin, so repeat mode degrades to "no repeats"; the
+    // press itself still happened. A zero delay is valid and ticks on the next event loop turn.
+    if (!repeatEnabled_ || repeatIntervalMilliseconds_ <= 0) {
+        return;
+    }
+    stopRepeating();
+    repeatDelayTimer_.start(repeatDelayMilliseconds_);
+}
+
+void HoldKeyHandler::stopRepeating() {
+    repeatDelayTimer_.stop();
+    repeatIntervalTimer_.stop();
+}
+
+void HoldKeyHandler::onRepeatDelayElapsed() {
+    if (!holding_ || !repeatEnabled_) {
+        stopRepeating();
+        return;
+    }
+    Q_EMIT repeatTick(repeatStepFrames_);
+    if (holding_ && repeatEnabled_ && repeatIntervalMilliseconds_ > 0) {
+        repeatIntervalTimer_.start(repeatIntervalMilliseconds_);
+    }
+}
+
+void HoldKeyHandler::onRepeatIntervalElapsed() {
+    if (!holding_ || !repeatEnabled_) {
+        stopRepeating();
+        return;
+    }
+    Q_EMIT repeatTick(repeatStepFrames_);
+}
+
 void HoldKeyHandler::releaseHold() {
+    // Single funnel for every hold end - release, disable, window change, hold-key change,
+    // window deactivation and destruction - so a repeat timer can never outlive its hold.
+    stopRepeating();
     if (!holding_) {
         return;
     }
@@ -103,6 +205,9 @@ bool HoldKeyHandler::eventFilter(QObject* watched, QEvent* event) {
         }
         if (!holding_) {
             holding_ = true;
+            // Arm the delay before announcing the press so a consumer that disables the
+            // handler from inside holdPressed() still stops the timers through releaseHold().
+            startRepeating();
             Q_EMIT holdPressed();
         }
         return true;

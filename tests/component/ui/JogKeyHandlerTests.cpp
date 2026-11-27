@@ -136,6 +136,29 @@ TEST_F(JogKeyHandlerTests, DirectionGatePassesDisabledDirectionsThrough) {
     EXPECT_EQ(recorder.pressed(), (std::vector<int>{1}));
 }
 
+// The arrow pair can be handed to another owner (the accelerated hold repeater): its presses,
+// OS auto-repeats and releases then pass through untouched while A/D keep jogging.
+TEST_F(JogKeyHandlerTests, ArrowKeysCanBeLeftToAnotherOwner) {
+    QObject target;
+    JogKeyHandler handler;
+    armHandler(handler, target);
+    handler.setArrowKeysEnabled(false);
+    DirectionRecorder recorder{handler};
+
+    EXPECT_FALSE(sendKey(target, QEvent::KeyPress, Qt::Key_Left));
+    EXPECT_FALSE(sendKey(target, QEvent::KeyPress, Qt::Key_Right));
+    EXPECT_FALSE(sendKey(target, QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier, true));
+    EXPECT_FALSE(sendKey(target, QEvent::KeyRelease, Qt::Key_Left));
+    EXPECT_TRUE(recorder.pressed().empty());
+    EXPECT_TRUE(recorder.released().empty());
+
+    // The non-arrow aliases stay with the jog handler.
+    EXPECT_TRUE(sendKey(target, QEvent::KeyPress, Qt::Key_A));
+    EXPECT_TRUE(sendKey(target, QEvent::KeyRelease, Qt::Key_A));
+    EXPECT_EQ(recorder.pressed(), (std::vector<int>{-1}));
+    EXPECT_EQ(recorder.released(), (std::vector<int>{-1}));
+}
+
 TEST_F(JogKeyHandlerTests, ModifiedKeysAreNotJogKeys) {
     QObject target;
     JogKeyHandler handler;
