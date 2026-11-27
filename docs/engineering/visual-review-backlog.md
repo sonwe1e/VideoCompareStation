@@ -196,3 +196,4 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 | INFRA-COUPLING-01 | **已修（2026-11-28）** | 新增 `EveryImageViewportIsWiredToItsWorkspaceAndCommandHud`：遍历所有带 `workspace`/`commandHud` 的子项并断言非空。负向控制：删掉一个 `workspace: control` → 该用例失败；恢复后通过。 |
 
 | INFRA-NORENDER | **已修（2026-11-28）** | `settleContextMenu()` 现在在测量前循环 `waitForRendering` + `grabImage` 强制渲染一帧。`^ui\.video_file_sidebar\.` 由 24/17 → **全绿**，断言一条未改。 |
+| CQ-TESTSPLIT | 待办（质量） | `tests/component/ui/MainQmlContractTests.cpp` 已 19000+ 行，**release 下触发 C1128**（已用 `/bigobj` 止血）。需按主题拆分到多个翻译单元，避免再触及编译器上限。 |

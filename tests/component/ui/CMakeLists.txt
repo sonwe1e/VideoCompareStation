@@ -292,6 +292,12 @@ target_link_libraries(
 )
 
 dvs_apply_project_warnings(dvs_main_qml_contract_tests)
+
+# This suite is one very large translation unit of real-window cases. Optimized builds hit C1128
+# (the COFF section budget) on it, which broke the release configuration and therefore
+# packaging while debug stayed fine. /bigobj raises only that format limit; it has no runtime
+# effect. Splitting the file is the real fix and is tracked separately.
+target_compile_options(dvs_main_qml_contract_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
 set_target_properties(
     dvs_main_qml_contract_tests
     PROPERTIES FOLDER "Tests/Component/UI"
