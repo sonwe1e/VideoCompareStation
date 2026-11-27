@@ -10,13 +10,18 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
+#include <QFuture>
+#include <QMutexLocker>
 #include <QPainter>
 #include <QPen>
 #include <QPoint>
 #include <QRect>
 #include <QSaveFile>
+#include <QThread>
+#include <QThreadPool>
 #include <QTransform>
 #include <QUndoCommand>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
 #include <cmath>
@@ -775,6 +780,9 @@ public:
     // Test-only override; empty in production. Kept beside the segmenter so both paths share
     // the same post-processing in smartSegmentRect.
     std::function<QImage(const QImage&, const QRect&)> smartMaskProducer;
+    // Async smart segmentation: the destructor waits on this before releasing impl_, so the
+    // inference worker can never reach freed controller state.
+    QFuture<void> smartSegmentFuture;
 
     [[nodiscard]] bool canAddAnnotation() const {
         return annotations.size() < static_cast<std::size_t>(kMaximumAnnotations);
@@ -971,7 +979,14 @@ ImageEditController::ImageEditController(QObject* parent) : QObject(parent), imp
     impl_->history.onChanged = [this] { impl_->extendHistory(); };
 }
 
-ImageEditController::~ImageEditController() = default;
+ImageEditController::~ImageEditController() {
+    // An asynchronous inference holds this controller and impl_ by pointer. Wait for it to
+    // return before the members are released; the queued completion is dropped with the
+    // object, so no callback can run against a half-destroyed controller.
+    if (impl_->smartSegmentFuture.isRunning()) {
+        impl_->smartSegmentFuture.waitForFinished();
+    }
+}
 
 void ImageEditController::setSourceImageProvider(SourceImageProvider provider) {
     impl_->sourceProvider = std::move(provider);
@@ -1133,7 +1148,11 @@ bool ImageEditController::beginSession(const int slot,
     impl_->history.setClean();
     impl_->rebuildComposite();
     ++impl_->revision;
-    impl_->segmenterEncodedCacheKey = 0;
+    // A segmentation started for the previous session must not apply to this one.
+    ++smartSegmentJobToken_;
+    if (!smartSegmentBusy_) {
+        impl_->segmenterEncodedCacheKey = 0;
+    }
     if (!impl_->segmenter.isAvailable()) {
         static_cast<void>(impl_->segmenter.probe());
     }
@@ -1150,8 +1169,13 @@ void ImageEditController::endSession() {
     if (impl_->slot < 0 && impl_->working.isNull()) {
         return;
     }
-    impl_->segmenter.clearCache();
-    impl_->segmenterEncodedCacheKey = 0;
+    // An inference may still hold the segmenter. The completion discards its result and
+    // releases the embedding cache afterwards, so teardown must not block the GUI thread here.
+    ++smartSegmentJobToken_;
+    if (!smartSegmentBusy_) {
+        impl_->segmenter.clearCache();
+        impl_->segmenterEncodedCacheKey = 0;
+    }
     impl_->history.clear();
     impl_->history.setDepthLimit(impl_->sessionHistoryLimit);
     impl_->original = QImage();
@@ -1930,6 +1954,14 @@ QImage ImageEditController::sourceImage() const {
 }
 
 void ImageEditController::setStatus(QString text) {
+    // The inference worker reports its phases through the same status surface. Marshalling
+    // those writes back to the owning thread keeps impl_->status and every QML binding
+    // single-threaded; the queued deliveries preserve the order the worker posted them in.
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(
+            this, [this, text = std::move(text)] { setStatus(text); }, Qt::QueuedConnection);
+        return;
+    }
     if (impl_->status == text) {
         return;
     }
@@ -1987,7 +2019,83 @@ private:
     const std::function<void()> notify_;
 };
 
+// Prompt geometry for one segmentation. Both entry points share it so the synchronous and
+// asynchronous paths feed the encoder the same image. A small target gets an expanded crop:
+// the encoder always sees a 1024-wide downscale, which can leave a small subject at only a
+// handful of pixels, so an expanded crop gives it proportionally more input resolution. The
+// crop is skipped when the expansion covers the whole frame anyway.
+struct SmartPrompt final {
+    QRect cropRect;
+    QRect prompt;
+    bool cropped = false;
+};
+
+[[nodiscard]] SmartPrompt smartPromptFor(const QSize& imageSize, const QRect& bounded) {
+    const QRect imageBounds{QPoint{0, 0}, imageSize};
+    const bool smallTarget =
+        bounded.width() < kSmallTargetShortEdge || bounded.height() < kSmallTargetShortEdge ||
+        static_cast<qreal>(bounded.width()) * static_cast<qreal>(bounded.height()) <
+            kSmallTargetAreaShare * static_cast<qreal>(imageBounds.width()) *
+                static_cast<qreal>(imageBounds.height());
+    SmartPrompt geometry;
+    geometry.cropRect = imageBounds;
+    if (smallTarget) {
+        const int marginX = static_cast<int>(std::lround(bounded.width() * kCropContextMargin));
+        const int marginY = static_cast<int>(std::lround(bounded.height() * kCropContextMargin));
+        geometry.cropRect =
+            bounded.adjusted(-marginX, -marginY, marginX, marginY).intersected(imageBounds);
+    }
+    geometry.cropped = geometry.cropRect != imageBounds;
+    geometry.prompt = bounded.translated(-geometry.cropRect.topLeft());
+    return geometry;
+}
+
 } // namespace
+
+QImage ImageEditController::computeSmartMask(const QImage& working,
+                                             const QImage& inferenceImage,
+                                             const QRect& prompt,
+                                             const QRect& bounded,
+                                             const bool cropped,
+                                             const bool hasProducer) {
+    // The segmenter and its embedding cache are single-instance state. Holding the lock across
+    // the whole inference is what keeps a second call from re-encoding under the first one.
+    const QMutexLocker locker(&smartSegmentMutex_);
+    smartMaskFailureStatus_.clear();
+    if (hasProducer) {
+        return impl_->smartMaskProducer(inferenceImage, prompt);
+    }
+    if (cropped) {
+        // A crop is always a new image, so the whole-frame embedding cannot be reused. Reset
+        // the key as well: leaving it pointed at the last whole-frame encoding would let the
+        // next full-frame request trust the crop's embeddings.
+        impl_->segmenterEncodedCacheKey = 0;
+        setStatus(tr("正在进行特征编码..."));
+        if (!impl_->segmenter.encodeImage(inferenceImage)) {
+            smartMaskFailureStatus_ = impl_->segmenter.statusMessage();
+            setStatus(impl_->segmenter.statusMessage());
+            return {};
+        }
+        setStatus(tr("正在分割目标..."));
+        return impl_->segmenter.segmentBox(prompt);
+    }
+    if (working.cacheKey() != impl_->segmenterEncodedCacheKey) {
+        setStatus(tr("正在进行特征编码..."));
+        if (!impl_->segmenter.encodeImage(working)) {
+            smartMaskFailureStatus_ = impl_->segmenter.statusMessage();
+            setStatus(impl_->segmenter.statusMessage());
+            return {};
+        }
+        impl_->segmenterEncodedCacheKey = working.cacheKey();
+    }
+    setStatus(tr("正在分割目标..."));
+    return impl_->segmenter.segmentBox(bounded);
+}
+
+QString ImageEditController::takeSmartMaskFailureStatus() {
+    const QMutexLocker locker(&smartSegmentMutex_);
+    return std::exchange(smartMaskFailureStatus_, QString());
+}
 
 bool ImageEditController::smartSegmentRect(
     const int x, const int y, const int width, const int height, const bool tightCrop) {
@@ -2017,54 +2125,15 @@ bool ImageEditController::smartSegmentRect(
         return false;
     }
 
-    // Small-target path: the encoder always sees a 1024-wide downscale, which can leave a
-    // small subject at only a handful of pixels. Feed it an expanded crop instead, so the
-    // subject gets proportionally more input resolution. The crop is skipped when the
-    // expansion covers the whole frame anyway.
-    const bool smallTarget =
-        bounded.width() < kSmallTargetShortEdge || bounded.height() < kSmallTargetShortEdge ||
-        static_cast<qreal>(bounded.width()) * static_cast<qreal>(bounded.height()) <
-            kSmallTargetAreaShare * static_cast<qreal>(imageBounds.width()) *
-                static_cast<qreal>(imageBounds.height());
-    QRect cropRect = imageBounds;
-    if (smallTarget) {
-        const int marginX = static_cast<int>(std::lround(bounded.width() * kCropContextMargin));
-        const int marginY = static_cast<int>(std::lround(bounded.height() * kCropContextMargin));
-        cropRect = bounded.adjusted(-marginX, -marginY, marginX, marginY).intersected(imageBounds);
-    }
-    const bool cropped = cropRect != imageBounds;
-    const QImage inferenceImage = cropped ? impl_->working.copy(cropRect) : impl_->working;
-    const QRect prompt = bounded.translated(-cropRect.topLeft());
+    const SmartPrompt geometry = smartPromptFor(impl_->working.size(), bounded);
+    const QImage inferenceImage =
+        geometry.cropped ? impl_->working.copy(geometry.cropRect) : impl_->working;
 
-    QImage mask;
-    if (hasProducer) {
-        mask = impl_->smartMaskProducer(inferenceImage, prompt);
-    } else if (cropped) {
-        // A crop is always a new image, so the whole-frame embedding cannot be reused. Reset
-        // the key as well: leaving it pointed at the last whole-frame encoding would let the
-        // next full-frame request trust the crop's embeddings.
-        impl_->segmenterEncodedCacheKey = 0;
-        setStatus(tr("正在进行特征编码..."));
-        if (!impl_->segmenter.encodeImage(inferenceImage)) {
-            setStatus(impl_->segmenter.statusMessage());
-            return false;
-        }
-        setStatus(tr("正在分割目标..."));
-        mask = impl_->segmenter.segmentBox(prompt);
-    } else {
-        if (impl_->working.cacheKey() != impl_->segmenterEncodedCacheKey) {
-            setStatus(tr("正在进行特征编码..."));
-            if (!impl_->segmenter.encodeImage(impl_->working)) {
-                setStatus(impl_->segmenter.statusMessage());
-                return false;
-            }
-            impl_->segmenterEncodedCacheKey = impl_->working.cacheKey();
-        }
-        setStatus(tr("正在分割目标..."));
-        mask = impl_->segmenter.segmentBox(bounded);
-    }
+    const QImage mask = computeSmartMask(
+        impl_->working, inferenceImage, geometry.prompt, bounded, geometry.cropped, hasProducer);
     if (mask.isNull()) {
-        setStatus(tr("智能抠图失败: 未能生成有效分割。"));
+        const QString failure = takeSmartMaskFailureStatus();
+        setStatus(failure.isEmpty() ? tr("智能抠图失败: 未能生成有效分割。") : failure);
         return false;
     }
 
@@ -2088,14 +2157,14 @@ bool ImageEditController::smartSegmentRect(
     }
     // The command and the annotations live in working-image coordinates; both the tight bbox
     // and the non-tight canvas have to be offset back out of the inference crop.
-    if (cropped) {
-        cutoutBbox.translate(cropRect.topLeft());
+    if (geometry.cropped) {
+        cutoutBbox.translate(geometry.cropRect.topLeft());
     }
-    if (cropped && !tightCrop) {
+    if (geometry.cropped && !tightCrop) {
         QImage composed(impl_->working.size(), QImage::Format_ARGB32);
         composed.fill(Qt::transparent);
         QPainter painter(&composed);
-        painter.drawImage(cropRect.topLeft(), cutout);
+        painter.drawImage(geometry.cropRect.topLeft(), cutout);
         painter.end();
         cutout = composed;
     }
@@ -2106,6 +2175,138 @@ bool ImageEditController::smartSegmentRect(
                   .arg(tightCrop && cutoutBbox.isValid()
                            ? tr("，尺寸为 %1×%2").arg(cutoutBbox.width()).arg(cutoutBbox.height())
                            : QString()));
+    return true;
+}
+
+bool ImageEditController::requestSmartSegmentRect(
+    const int x, const int y, const int width, const int height, const bool tightCrop) {
+    if (!active()) {
+        setStatus(tr("没有正在编辑的图片。"));
+        return false;
+    }
+    if (smartSegmentBusy_) {
+        setStatus(tr("智能抠图正在进行中，请稍候。"));
+        return false;
+    }
+    const bool hasProducer = impl_->smartMaskProducer != nullptr;
+    if (!hasProducer && !impl_->segmenter.isAvailable()) {
+        const bool probed = impl_->segmenter.probe();
+        emit smartSegmentStateChanged();
+        if (!probed) {
+            setStatus(impl_->segmenter.statusMessage());
+            return false;
+        }
+    }
+    if (width <= 0 || height <= 0) {
+        setStatus(tr("选区无效。"));
+        return false;
+    }
+    const QRect imageBounds{0, 0, impl_->working.width(), impl_->working.height()};
+    const QRect bounded = QRect{x, y, width, height}.intersected(imageBounds);
+    if (bounded.isEmpty()) {
+        setStatus(tr("选区超出图片范围。"));
+        return false;
+    }
+
+    // Snapshot what the worker needs. QImage copies are implicitly shared: a GUI-side edit
+    // afterwards detaches a new buffer, so the worker keeps reading an immutable snapshot.
+    const SmartPrompt geometry = smartPromptFor(impl_->working.size(), bounded);
+    const QImage working = impl_->working;
+    const QImage inferenceImage = geometry.cropped ? working.copy(geometry.cropRect) : working;
+    const int startRevision = revision();
+    const quint64 job = ++smartSegmentJobToken_;
+    smartSegmentBusy_ = true;
+    emit smartSegmentStateChanged();
+
+    impl_->smartSegmentFuture = QtConcurrent::run(
+        QThreadPool::globalInstance(),
+        [this,
+         working,
+         inferenceImage,
+         prompt = geometry.prompt,
+         bounded,
+         cropped = geometry.cropped,
+         cropRect = geometry.cropRect,
+         tightCrop,
+         hasProducer,
+         job,
+         startRevision] {
+            const QImage mask =
+                computeSmartMask(working, inferenceImage, prompt, bounded, cropped, hasProducer);
+            QMetaObject::invokeMethod(
+                this,
+                [this, mask, inferenceImage, cropped, cropRect, tightCrop, job, startRevision] {
+                    const bool applied = [&] {
+                        // Generation guard: revision covers an edit or undo in the same
+                        // session, the token covers a replaced session and active() an ended
+                        // one. A stale mask belongs to an image the user can no longer see.
+                        if (job != smartSegmentJobToken_ || startRevision != revision() ||
+                            !active()) {
+                            if (job != smartSegmentJobToken_) {
+                                // Teardown deferred the segmenter release while this inference
+                                // held it; there is no worker now, so release it here.
+                                const QMutexLocker locker(&smartSegmentMutex_);
+                                impl_->segmenter.clearCache();
+                                impl_->segmenterEncodedCacheKey = 0;
+                            }
+                            setStatus(tr("图片已更改，分割结果已丢弃。"));
+                            return false;
+                        }
+                        if (mask.isNull()) {
+                            const QString failure = takeSmartMaskFailureStatus();
+                            setStatus(failure.isEmpty() ? tr("智能抠图失败: 未能生成有效分割。")
+                                                        : failure);
+                            return false;
+                        }
+                        // Degenerate masks are errors, not steps: a fully transparent frame or
+                        // a no-op cutout on the undo stack would look like success and give the
+                        // user nothing to undo meaningfully.
+                        const qreal coverage = Sam2Segmenter::solidCoverage(mask);
+                        if (coverage <= kMinimumSolidCoverage) {
+                            setStatus(tr("智能抠图失败: 未识别到目标，请调整选区后重试。"));
+                            return false;
+                        }
+                        if (coverage > kMaximumSolidCoverage) {
+                            setStatus(tr("智能抠图失败: 选区覆盖了整张图片，请缩小选区后重试。"));
+                            return false;
+                        }
+                        QRect cutoutBbox;
+                        QImage cutout = Sam2Segmenter::applyCutout(
+                            inferenceImage, mask, tightCrop, &cutoutBbox);
+                        if (cutout.isNull()) {
+                            setStatus(tr("智能抠图失败: 目标为空。"));
+                            return false;
+                        }
+                        // The command and the annotations live in working-image coordinates;
+                        // both the tight bbox and the non-tight canvas have to be offset back
+                        // out of the inference crop.
+                        if (cropped) {
+                            cutoutBbox.translate(cropRect.topLeft());
+                        }
+                        if (cropped && !tightCrop) {
+                            QImage composed(impl_->working.size(), QImage::Format_ARGB32);
+                            composed.fill(Qt::transparent);
+                            QPainter painter(&composed);
+                            painter.drawImage(cropRect.topLeft(), cutout);
+                            painter.end();
+                            cutout = composed;
+                        }
+                        impl_->pushStep(std::make_unique<Impl::SmartCutoutCommand>(
+                            impl_.get(), std::move(cutout), cutoutBbox, tightCrop));
+                        setStatus(tr("已完成智能抠图%1")
+                                      .arg(tightCrop && cutoutBbox.isValid()
+                                               ? tr("，尺寸为 %1×%2")
+                                                     .arg(cutoutBbox.width())
+                                                     .arg(cutoutBbox.height())
+                                               : QString()));
+                        return true;
+                    }();
+                    smartSegmentBusy_ = false;
+                    emit smartSegmentStateChanged();
+                    emit smartSegmentFinished(applied);
+                },
+                Qt::QueuedConnection);
+        });
     return true;
 }
 

@@ -1030,11 +1030,15 @@ Rectangle {
         if (!imageEdit || !imageEdit.active || !control.cropSelection)
             return false;
         const selection = control.cropSelection;
+        if (control.editTool === "smart_select") {
+            // SAM 2.1 inference runs on the thread pool now. The selection and the view are
+            // cleaned up by onSmartSegmentFinished only when the mask actually lands, so a
+            // discarded or failed request leaves the user's rectangle in place.
+            return Boolean(imageEdit.requestSmartSegmentRect(selection.x, selection.y, selection.width, selection.height, control.smartSegmentTightCrop));
+        }
         let applied = false;
         if (control.editTool === "mosaic") {
             applied = Boolean(imageEdit.mosaicImageRect(selection.x, selection.y, selection.width, selection.height, control.mosaicBlock));
-        } else if (control.editTool === "smart_select") {
-            applied = Boolean(imageEdit.smartSegmentRect(selection.x, selection.y, selection.width, selection.height, control.smartSegmentTightCrop));
         } else {
             applied = Boolean(imageEdit.cropToImageRect(selection.x, selection.y, selection.width, selection.height));
         }
@@ -9030,6 +9034,17 @@ Rectangle {
         function onHistoryChanged() {
             // Committed edits and undo/redo retire rectangles from the previous image state.
             control.cropSelection = null;
+        }
+
+        // The smart-selection mask only exists once this fires. A false value means the
+        // request failed or its result was discarded for a changed image, so the selection
+        // stays visible for another try.
+        function onSmartSegmentFinished(applied) {
+            if (!applied)
+                return;
+            control.cropSelection = null;
+            if (control.imageReview)
+                control.imageReview.resetView();
         }
     }
 

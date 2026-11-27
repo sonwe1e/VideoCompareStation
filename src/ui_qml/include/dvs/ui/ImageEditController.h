@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QImage>
+#include <QMutex>
 #include <QObject>
 #include <QRect>
 #include <QString>
@@ -62,8 +63,8 @@ class ImageEditController final : public QObject {
     Q_PROPERTY(
         bool smartSegmentAvailable READ smartSegmentAvailable NOTIFY smartSegmentStateChanged)
     Q_PROPERTY(QString smartSegmentStatus READ smartSegmentStatus NOTIFY smartSegmentStateChanged)
-    // True while a segmentation runs. Today the work is still synchronous, so a caller can only
-    // observe this from inside a test producer; the asynchronous path will drive it for real.
+    // True while a segmentation runs, synchronous or asynchronous. The request path keeps it
+    // set from launch until the mask has been applied or discarded.
     Q_PROPERTY(bool smartSegmentBusy READ smartSegmentBusy NOTIFY smartSegmentStateChanged)
 public:
     enum class ImageTransform {
@@ -211,6 +212,12 @@ public:
     [[nodiscard]] bool smartSegmentBusy() const;
     Q_INVOKABLE bool probeSmartSegment(const QString& explicitDir = QString());
     Q_INVOKABLE bool smartSegmentRect(int x, int y, int width, int height, bool tightCrop = true);
+    // Same segmentation, but the inference runs on the global thread pool and the result is
+    // applied back on the GUI thread. Returns false without starting when the session or the
+    // selection is invalid, or while a previous request is still running; smartSegmentFinished
+    // reports whether a mask was applied (false covers both errors and discarded stale results).
+    Q_INVOKABLE bool
+    requestSmartSegmentRect(int x, int y, int width, int height, bool tightCrop = true);
     // Test seam: substitutes mask inference so the post-processing can be exercised without
     // the ONNX models. Production never sets it. The producer receives the image actually fed
     // to the encoder (a crop on the small-target path) and the prompt box in that image's
@@ -225,14 +232,37 @@ signals:
     void annotationsChanged();
     void statusChanged();
     void smartSegmentStateChanged();
+    // Emitted on the GUI thread once an asynchronous request has been applied or discarded.
+    void smartSegmentFinished(bool applied);
 
 private:
     class Impl;
 
     void setStatus(QString text);
 
-    // Set for the duration of smartSegmentRect; the asynchronous path will own the same flag.
+    // Blocking half of a segmentation: the producer or the encoder/decoder pair only. The
+    // prompt geometry and both images arrive as values, so the worker never reads impl_ state
+    // except through smartSegmentMutex_. Returns a null image when inference fails and leaves
+    // the specific failure text in smartMaskFailureStatus_ for the caller's status line.
+    QImage computeSmartMask(const QImage& working,
+                            const QImage& inferenceImage,
+                            const QRect& prompt,
+                            const QRect& bounded,
+                            bool cropped,
+                            bool hasProducer);
+    // Consumes the encode-failure text recorded by computeSmartMask. Empty means the mask was
+    // null for a producer/decoder reason, so the caller uses its generic message.
+    QString takeSmartMaskFailureStatus();
+
+    // Set for the duration of a segmentation, synchronous or asynchronous.
     bool smartSegmentBusy_ = false;
+    // Identity of the in-flight asynchronous request. A completion whose token no longer
+    // matches belongs to a session that has since been replaced.
+    quint64 smartSegmentJobToken_ = 0;
+    // Serialises inference: the segmenter and its embedding cache are single-instance state, so
+    // two inferences must never touch them at once. Also protects the failure text below.
+    QMutex smartSegmentMutex_;
+    QString smartMaskFailureStatus_;
 
     std::unique_ptr<Impl> impl_;
 };

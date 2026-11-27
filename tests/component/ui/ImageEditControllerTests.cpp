@@ -2,12 +2,16 @@
 #include "dvs/ui/Sam2Segmenter.h"
 
 #include <QColor>
+#include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QPoint>
+#include <QSemaphore>
 #include <QTemporaryDir>
 #include <QUrl>
 
@@ -69,6 +73,33 @@ void setSource(ImageEditController& controller, const QImage& image) {
         static_cast<void>(slot);
         return image;
     });
+}
+
+// Spins this thread's event loop until the queued completion arrives. The inference worker
+// posts its result with a queued invocation, so blocking on the signal directly would deadlock
+// the only thread that can deliver it.
+[[nodiscard]] bool spinUntilSmartSegmentFinished(const int& finishedCount,
+                                                 const int timeoutMs = 10000) {
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (finishedCount == 0 && elapsed.elapsed() < timeoutMs) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+    return finishedCount > 0;
+}
+
+// A mask with a centred solid square: solidCoverage() stays above the degenerate limit and
+// below the full-frame limit, and a tight cutout is exactly that square.
+[[nodiscard]] QImage centredMask(const QImage& image) {
+    QImage mask(image.size(), QImage::Format_Grayscale8);
+    mask.fill(0);
+    const int inset = std::max(1, std::min(image.width(), image.height()) / 8);
+    for (int y = inset; y < image.height() - inset; ++y) {
+        for (int x = inset; x < image.width() - inset; ++x) {
+            mask.scanLine(y)[x] = 255;
+        }
+    }
+    return mask;
 }
 
 } // namespace
@@ -1590,4 +1621,96 @@ TEST(ImageEditControllerTests, SmartSegmentBusyCoversTheInferenceAndClearsOnFail
     EXPECT_FALSE(controller.smartSegmentRect(8, 8, 48, 48, true));
     EXPECT_TRUE(busyInsideTheProducer) << "the inference must run inside the busy window";
     EXPECT_FALSE(controller.smartSegmentBusy()) << "an error path must clear the flag";
+}
+
+// The asynchronous path must throw away a mask computed against a revision the user has
+// already left. Without the generation guard the stale cutout lands on the changed image.
+TEST(ImageEditControllerTests, AsyncSmartSegmentDiscardsAResultForAChangedImage) {
+    ImageEditController controller;
+    setSource(controller, cornerImage(64, 64));
+    ASSERT_TRUE(controller.beginSession(
+        1, QStringLiteral("a.png"), QUrl::fromLocalFile(QStringLiteral("C:/tmp/a.png"))));
+    ASSERT_FALSE(controller.canUndo());
+
+    QSemaphore entered;
+    QSemaphore release;
+    controller.setSmartMaskProducerForTesting(
+        [&entered, &release](const QImage& image, const QRect& box) {
+            static_cast<void>(box);
+            entered.release();
+            release.acquire();
+            return centredMask(image);
+        });
+
+    int finishedCount = 0;
+    bool finishedApplied = true;
+    const QMetaObject::Connection connection =
+        QObject::connect(&controller,
+                         &ImageEditController::smartSegmentFinished,
+                         [&finishedCount, &finishedApplied](const bool applied) {
+                             ++finishedCount;
+                             finishedApplied = applied;
+                         });
+
+    ASSERT_TRUE(controller.requestSmartSegmentRect(8, 8, 48, 48, true));
+    ASSERT_TRUE(entered.tryAcquire(1, 10000)) << "the producer must start on the pool";
+    EXPECT_TRUE(controller.smartSegmentBusy()) << "the busy window covers the inference";
+
+    // The image changes while the mask is still being computed, so the captured revision is
+    // stale when the result comes back.
+    ASSERT_TRUE(controller.fillImageRect(0, 0, 4, 4, QColor(Qt::blue)));
+    const int changedRevision = controller.revision();
+    EXPECT_GT(changedRevision, 0);
+
+    release.release();
+    ASSERT_TRUE(spinUntilSmartSegmentFinished(finishedCount))
+        << "the discarded completion must still arrive";
+    EXPECT_EQ(finishedCount, 1);
+    EXPECT_FALSE(finishedApplied);
+    EXPECT_FALSE(controller.smartSegmentBusy());
+    EXPECT_EQ(controller.lastStatus(), QStringLiteral("图片已更改，分割结果已丢弃。"));
+    // The fill is the only history entry. A stale tight cutout would be a second, later step
+    // and would also have shrunk the image from 64x64 to the mask's 48x48 bbox.
+    EXPECT_EQ(controller.undoLabel(), QStringLiteral("填充"));
+    EXPECT_EQ(controller.imageWidth(), 64);
+    EXPECT_EQ(controller.imageHeight(), 64);
+    ASSERT_TRUE(controller.undo());
+    EXPECT_FALSE(controller.canUndo());
+    QObject::disconnect(connection);
+}
+
+// Matching positive control for the case above: with no intervening edit the same request
+// applies the mask, so the discard above is the guard's decision and not a broken apply path.
+TEST(ImageEditControllerTests, AsyncSmartSegmentAppliesAResultForAnUnchangedImage) {
+    ImageEditController controller;
+    setSource(controller, cornerImage(64, 64));
+    ASSERT_TRUE(controller.beginSession(
+        1, QStringLiteral("a.png"), QUrl::fromLocalFile(QStringLiteral("C:/tmp/a.png"))));
+
+    controller.setSmartMaskProducerForTesting([](const QImage& image, const QRect& box) {
+        static_cast<void>(box);
+        return centredMask(image);
+    });
+
+    int finishedCount = 0;
+    bool finishedApplied = false;
+    const QMetaObject::Connection connection =
+        QObject::connect(&controller,
+                         &ImageEditController::smartSegmentFinished,
+                         [&finishedCount, &finishedApplied](const bool applied) {
+                             ++finishedCount;
+                             finishedApplied = applied;
+                         });
+
+    ASSERT_TRUE(controller.requestSmartSegmentRect(8, 8, 48, 48, true));
+    ASSERT_TRUE(spinUntilSmartSegmentFinished(finishedCount));
+    EXPECT_EQ(finishedCount, 1);
+    EXPECT_TRUE(finishedApplied);
+    EXPECT_FALSE(controller.smartSegmentBusy());
+    EXPECT_TRUE(controller.canUndo());
+    EXPECT_EQ(controller.undoLabel(), QStringLiteral("智能抠图"));
+    // A tight crop keeps the mask's 48x48 bbox instead of the 64x64 canvas.
+    EXPECT_EQ(controller.imageWidth(), 48);
+    EXPECT_EQ(controller.imageHeight(), 48);
+    QObject::disconnect(connection);
 }
