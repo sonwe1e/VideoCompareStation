@@ -135,6 +135,7 @@ TEST_F(JogStateMachineTests, WalkStepsOneFrameThenFiveFramesAfterTheAcceleration
     EXPECT_TRUE(jog.press(1, atMilliseconds(0)));
     ASSERT_EQ(host.submittedSteps, std::vector<std::int64_t>{1}) << "a tap must stay one frame";
     ASSERT_EQ(jog.phase(), JogStateMachine::Phase::Pressing);
+    EXPECT_EQ(jog.stepFrames(), 1) << "a tap carries one frame; it never accelerates";
 
     // The walk starts at the hold threshold. Polls every 8 ms - half the pacing tick - keep the
     // two-frame presentation lead from throttling the demand, so the submitted count is demand.
@@ -143,11 +144,16 @@ TEST_F(JogStateMachineTests, WalkStepsOneFrameThenFiveFramesAfterTheAcceleration
         walkStart + JogStateMachine::kAccelerationThreshold.count();
     jog.poll(atMilliseconds(walkStart));
     ASSERT_EQ(jog.phase(), JogStateMachine::Phase::Jogging);
+    EXPECT_EQ(jog.stepFrames(), 1) << "the walk starts at one frame per frame interval";
     for (std::int64_t milliseconds = walkStart + 8; milliseconds < accelerationStart;
          milliseconds += 8) {
         jog.poll(atMilliseconds(milliseconds));
     }
+    EXPECT_EQ(jog.stepFrames(), 1)
+        << "the honest step must stay one until the acceleration threshold is crossed";
     jog.poll(atMilliseconds(accelerationStart));
+    EXPECT_EQ(jog.stepFrames(), JogStateMachine::kAcceleratedStepFrames)
+        << "the published step must match the accelerated walk, not just the submitted command";
     // 300 ms of walking at 30 fps: nine frames of one frame per frame interval.
     ASSERT_EQ(host.submittedSteps.size(), 10U)
         << "the unaccelerated walk must step one frame per frame interval";
@@ -177,6 +183,7 @@ TEST_F(JogStateMachineTests, WalkStepsOneFrameThenFiveFramesAfterTheAcceleration
     // interval later, a surviving walk would have stepped again.
     jog.release();
     ASSERT_EQ(jog.phase(), JogStateMachine::Phase::Idle);
+    EXPECT_EQ(jog.stepFrames(), 1) << "release ends the accelerated step with the walk";
     const std::size_t stepsAtRelease = host.submittedSteps.size();
     const std::int64_t displayedAtRelease = host.displayed;
     jog.poll(atMilliseconds(acceleratedEnd + 2 * JogStateMachine::kPacingTick.count()));

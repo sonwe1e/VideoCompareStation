@@ -26,22 +26,34 @@ Item {
     // E04 long-press walk rate, mirrored from the controller by Main.qml like `playbackRate`.
     property real jogRate: 1
     // VP-03: whether a long-press walk is running and which way it walks. The rate alone
-    // (jogRate) is the setting; these two are the live state, and together they are what the
+    // (jogRate) is the setting; these are the live state, and together they are what the
     // jog HUD reads.
     property bool jogActive: false
     property int jogDirection: 0
+    // UX-JOG-01: frames one walk interval currently carries, projected from the controller's
+    // jog state machine (1 while unaccelerated, 5 once the walk has crossed its acceleration
+    // threshold). The HUD reads it only to name the step; the threshold itself stays in C++.
+    property int jogStepFrames: 1
     // VP-03 jog HUD text: "◀◀ 2.0×" / "▶▶ 0.5×". One decimal always, so the pill keeps its
     // width while the rate changes and the readout does not shuffle the row (UX-18).
+    // UX-JOG-01: an accelerated walk appends the effective step ("▶▶ 1.0× · 5 帧/步"). The rate
+    // stays the setting it always was; without the step the number would be confidently wrong
+    // exactly while the user relies on it. Unaccelerated and released states keep the old text.
     readonly property string jogHudText: {
         if (!control.jogActive || control.jogDirection === 0)
             return "";
         const arrow = control.jogDirection < 0 ? "\u25C0\u25C0 " : "\u25B6\u25B6 ";
-        return arrow + Number(control.jogRate).toFixed(1) + "\u00D7";
+        let text = arrow + Number(control.jogRate).toFixed(1) + "\u00D7";
+        if (control.jogStepFrames > 1)
+            text += qsTr(" \u00B7 %1 帧/步").arg(control.jogStepFrames);
+        return text;
     }
     readonly property string jogHudAccessibleText: {
         if (!control.jogActive || control.jogDirection === 0)
             return "";
         const direction = control.jogDirection < 0 ? qsTr("反向") : qsTr("正向");
+        if (control.jogStepFrames > 1)
+            return qsTr("%1 %2 倍，每步 %3 帧").arg(direction).arg(Number(control.jogRate).toFixed(1)).arg(control.jogStepFrames);
         return qsTr("%1 %2 倍").arg(direction).arg(Number(control.jogRate).toFixed(1));
     }
     // C-07 playback status rail. Bound by Main.qml; defaults keep standalone QML tests working.
@@ -547,11 +559,12 @@ Item {
                 // shuffling sideways on every frame (UX-18).
                 font.features: Theme.fontFeaturesNumeric
             }
-            // VP-03: the jog HUD. A held walk (E04) shows its direction and rate here, on the
-            // same row as the frame counter it is stepping, so "which way, how fast" is one
-            // glance away without opening anything. One decimal always, so switching 1.0x to
-            // 2.0x does not reshuffle the row. Hidden outside a walk: the rate selector in the
-            // transport stays the place to *set* the rate, this is only the live readout.
+            // VP-03: the jog HUD. A held walk (E04) shows its direction, rate and — once the walk
+            // accelerates — the effective step here, on the same row as the frame counter it is
+            // stepping, so "which way, how fast, how far per interval" is one glance away without
+            // opening anything. One decimal always, so switching 1.0x to 2.0x does not reshuffle
+            // the row. Hidden outside a walk: the rate selector in the transport stays the place
+            // to *set* the rate, this is only the live readout.
             Text {
                 id: jogHud
 

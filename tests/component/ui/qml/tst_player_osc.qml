@@ -977,6 +977,18 @@ Item {
             osc.jogDirection = -1;
             compare(hud.text, "\u25C0\u25C0 0.5\u00D7");
 
+            // UX-JOG-01: while the walk is accelerated the nominal rate alone would be a
+            // confident half-truth - each frame interval carries five frames. The HUD names
+            // the effective step, the screen-reader text says it in words, and clearing the
+            // step restores today's exact string.
+            osc.jogDirection = 1;
+            osc.jogRate = 1;
+            osc.jogStepFrames = 5;
+            compare(hud.text, "\u25B6\u25B6 1.0\u00D7 \u00B7 5 \u5E27/\u6B65");
+            compare(osc.jogHudAccessibleText, "\u6B63\u5411 1.0 \u500D\uFF0C\u6BCF\u6B65 5 \u5E27");
+            osc.jogStepFrames = 1;
+            compare(hud.text, "\u25B6\u25B6 1.0\u00D7");
+
             // Releasing the walk hides the readout again; direction alone is not a walk.
             osc.jogActive = false;
             compare(hud.visible, false);

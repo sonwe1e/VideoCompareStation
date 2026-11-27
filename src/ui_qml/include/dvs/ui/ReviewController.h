@@ -84,6 +84,10 @@ class ReviewController final : public QObject {
     Q_PROPERTY(bool jogActive READ jogActive NOTIFY jogStateChanged)
     Q_PROPERTY(int jogDirection READ jogDirection NOTIFY jogStateChanged)
     Q_PROPERTY(qreal jogRate READ jogRate WRITE setJogRate NOTIFY jogStateChanged)
+    // D-044/UX-JOG-01: the effective step of the running walk (1, or 5 once accelerated). The
+    // state machine owns the threshold; this projection exists so the jog HUD can name the
+    // honest step and is notified through the same jogStateChanged signal as the rest.
+    Q_PROPERTY(int jogStepFrames READ jogStepFrames NOTIFY jogStateChanged)
     Q_PROPERTY(qint64 playbackRangeIn READ playbackRangeIn NOTIFY stateChanged)
     Q_PROPERTY(qint64 playbackRangeOut READ playbackRangeOut NOTIFY stateChanged)
     Q_PROPERTY(bool playbackRangeLoop READ playbackRangeLoop NOTIFY stateChanged)
@@ -222,6 +226,9 @@ public:
     [[nodiscard]] bool jogActive() const noexcept;
     [[nodiscard]] int jogDirection() const noexcept;
     [[nodiscard]] qreal jogRate() const noexcept;
+    // Frames one walk interval currently carries, projected from the jog state machine (1 while
+    // unaccelerated, 5 while accelerated). Updates with jogStateChanged; QML never polls it.
+    [[nodiscard]] int jogStepFrames() const noexcept;
     [[nodiscard]] qint64 playbackRangeIn() const noexcept;
     [[nodiscard]] qint64 playbackRangeOut() const noexcept;
     [[nodiscard]] bool playbackRangeLoop() const noexcept;

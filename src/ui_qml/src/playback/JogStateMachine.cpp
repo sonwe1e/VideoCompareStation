@@ -28,6 +28,10 @@ std::int64_t JogStateMachine::direction() const noexcept {
     return direction_;
 }
 
+std::int64_t JogStateMachine::stepFrames() const noexcept {
+    return stepFrames_;
+}
+
 bool JogStateMachine::press(const std::int64_t direction, const SteadyClockTime now) {
     if (direction != 1 && direction != -1) {
         return false;
@@ -54,6 +58,7 @@ bool JogStateMachine::press(const std::int64_t direction, const SteadyClockTime 
     }
     phase_ = Phase::Pressing;
     direction_ = direction;
+    stepFrames_ = 1;
     pressTime_ = now;
     jogStart_ = now;
     lastRequestedFrame_ = displayed + direction;
@@ -83,6 +88,14 @@ void JogStateMachine::poll(const SteadyClockTime now) {
         jogStart_ = now;
         jogStartFrame_ = lastRequestedFrame_;
     }
+    // The step size is time-based like the pacing it feeds, so it is published here — before the
+    // boundary and presentation early returns — rather than only when a step is submitted: a
+    // stalled pipeline still walks with the accelerated step and the HUD must say so.
+    const double elapsedSeconds = std::chrono::duration<double>(now - jogStart_).count();
+    const double thresholdSeconds = std::chrono::duration<double>(kAccelerationThreshold).count();
+    stepFrames_ = elapsedSeconds >= thresholdSeconds ? kAcceleratedStepFrames : 1;
+    const double unacceleratedSeconds = std::min(elapsedSeconds, thresholdSeconds);
+    const double acceleratedSeconds = std::max(elapsedSeconds - thresholdSeconds, 0.0);
     // Session gone or boundary reached: the held key can no longer step this direction.
     if (!host_.canJogToward(direction_)) {
         stopFeeding();
@@ -110,10 +123,6 @@ void JogStateMachine::poll(const SteadyClockTime now) {
     // frames per frame interval for the rest of the hold (D-044). The submitted command stays
     // ±1; the larger step is how far the walk asks to be per interval, which keeps the
     // coordinator's single interactive stream intact.
-    const double elapsedSeconds = std::chrono::duration<double>(now - jogStart_).count();
-    const double thresholdSeconds = std::chrono::duration<double>(kAccelerationThreshold).count();
-    const double unacceleratedSeconds = std::min(elapsedSeconds, thresholdSeconds);
-    const double acceleratedSeconds = std::max(elapsedSeconds - thresholdSeconds, 0.0);
     const double walkedFrames =
         (unacceleratedSeconds + acceleratedSeconds * static_cast<double>(kAcceleratedStepFrames)) *
         rate_ * static_cast<double>(framesPerSecond);
@@ -142,6 +151,7 @@ void JogStateMachine::poll(const SteadyClockTime now) {
 void JogStateMachine::stopFeeding() noexcept {
     phase_ = Phase::Idle;
     direction_ = 0;
+    stepFrames_ = 1;
 }
 
 } // namespace dvs::ui

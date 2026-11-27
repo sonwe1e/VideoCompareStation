@@ -22,6 +22,10 @@ QtObject {
     readonly property bool jogActive: Boolean(controller && controller.jogActive)
     readonly property int jogDirection: controller && controller.jogDirection !== undefined ? Number(controller.jogDirection) : 0
     readonly property real jogRate: controller && controller.jogRate !== undefined ? Number(controller.jogRate) : 1
+    // UX-JOG-01: the effective step of the running walk, owned by the controller's state
+    // machine (1, or 5 once accelerated). The HUD reads this instead of re-deriving the
+    // threshold, so the C++ constant stays the only source of truth.
+    readonly property int jogStepFrames: controller && controller.jogStepFrames !== undefined ? Number(controller.jogStepFrames) : 1
 
     signal wipePositionRequested(real position)
     signal manualNavigationRequested

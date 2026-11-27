@@ -11153,6 +11153,79 @@ TEST(MainQmlContractTests, HeldArrowKeyDrivesTheJogHudAndEscapeExactlyLikeTheLet
     harness.settle();
 }
 
+// UX-JOG-01: the rate is the setting, not the distance the walk actually covers. Once a held
+// arrow has walked for kAccelerationThreshold (300 ms after the 250 ms hold threshold) every
+// frame interval carries five frames, so a HUD that keeps saying "1.0x" is confidently wrong
+// exactly while the user relies on it. The step marker must be absent before the threshold,
+// name five frames after it, and be gone after release. The accessible name must say the same
+// thing in words instead of relying on the arrows and the step notation.
+TEST(MainQmlContractTests, HeldArrowKeyJogHudNamesTheAcceleratedStepOnlyWhileAccelerated) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    harness.settle();
+
+    auto* const shortcuts = harness.root->findChild<QObject*>(QStringLiteral("reviewShortcuts"));
+    ASSERT_NE(shortcuts, nullptr);
+    auto* const actions = shortcuts->property("actions").value<QObject*>();
+    ASSERT_NE(actions, nullptr)
+        << "ReviewShortcuts must expose the actions projection the jog HUD reads";
+    auto* const hud = harness.root->findChild<QObject*>(QStringLiteral("jogHud"));
+    ASSERT_NE(hud, nullptr) << "the jog HUD must exist in the review transport";
+
+    const auto hudText = [&] { return hud->property("text").toString(); };
+    const auto accessibleText = [&] {
+        return QQmlProperty(hud, QStringLiteral("Accessible.name"), qmlContext(hud))
+            .read()
+            .toString();
+    };
+    const QString normalText = QStringLiteral("▶▶ 1.0×");
+    const QString acceleratedText = QStringLiteral("▶▶ 1.0× · 5 帧/步");
+
+    QKeyEvent press{QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier};
+    QCoreApplication::sendEvent(harness.window, &press);
+    ASSERT_TRUE(harness.waitUntil([&] { return actions->property("jogActive").toBool(); }, 3000))
+        << "a held frame-step key must arm the jog";
+
+    // Before the acceleration threshold: exactly today's format, with no step marker. The walk
+    // really does carry one frame per interval here, so the nominal rate is the whole truth.
+    EXPECT_EQ(hudText(), normalText) << "the unaccelerated HUD must keep today's format";
+    EXPECT_FALSE(hudText().contains(QStringLiteral("帧/步")))
+        << "the step marker must not appear before the walk accelerates";
+    EXPECT_EQ(accessibleText(), QStringLiteral("正向 1.0 倍"))
+        << "the screen-reader text must keep today's wording before acceleration";
+
+    // After 300 ms of walking: the HUD must name the five-frame step the state machine is
+    // actually integrating, while still reporting the nominal rate setting next to it.
+    ASSERT_TRUE(
+        harness.waitUntil([&] { return hudText().contains(QStringLiteral("5 帧/步")); }, 3000))
+        << "after 300 ms of walking the jog HUD must name the effective five-frame step";
+    EXPECT_EQ(hudText(), acceleratedText);
+    EXPECT_EQ(accessibleText(), QStringLiteral("正向 1.0 倍，每步 5 帧"))
+        << "the screen-reader text must say the accelerated step in words";
+
+    // Release ends the walk: the pill hides and the accessible text clears, exactly as today.
+    QKeyEvent release{QEvent::KeyRelease, Qt::Key_Right, Qt::NoModifier};
+    QCoreApplication::sendEvent(harness.window, &release);
+    ASSERT_TRUE(harness.waitUntil([&] { return !actions->property("jogActive").toBool(); }, 3000))
+        << "releasing the key must end the walk";
+    EXPECT_TRUE(hudText().isEmpty());
+    EXPECT_FALSE(hud->property("visible").toBool());
+    EXPECT_TRUE(accessibleText().isEmpty());
+
+    // A fresh hold starts at today's format again: the marker describes the live step, not the
+    // previous hold, so the HUD can never keep a stale acceleration label.
+    QKeyEvent secondPress{QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier};
+    QCoreApplication::sendEvent(harness.window, &secondPress);
+    ASSERT_TRUE(harness.waitUntil([&] { return actions->property("jogActive").toBool(); }, 3000));
+    EXPECT_EQ(hudText(), normalText)
+        << "a new walk must not inherit the previous walk's step marker";
+    EXPECT_EQ(accessibleText(), QStringLiteral("正向 1.0 倍"));
+    QKeyEvent secondRelease{QEvent::KeyRelease, Qt::Key_Right, Qt::NoModifier};
+    QCoreApplication::sendEvent(harness.window, &secondRelease);
+    harness.settle();
+}
+
 TEST(MainQmlContractTests, CloseCurrentTaskOnlyClosesActiveWorkspace) {
     WorkspaceHarness harness;
     ASSERT_TRUE(harness.create()) << harness.error;

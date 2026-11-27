@@ -73,6 +73,12 @@ public:
     [[nodiscard]] Phase phase() const noexcept;
     // Active direction while not Idle (+1 forward, -1 reverse), otherwise 0.
     [[nodiscard]] std::int64_t direction() const noexcept;
+    // Frames one pacing interval of the current walk carries: 1 while Pressing and through the
+    // unaccelerated walk, kAcceleratedStepFrames once the walk has run kAccelerationThreshold.
+    // Kept current by poll(), never re-derived by callers; the host projects it and notifies its
+    // own jog-state signal when it changes, so QML reads the honest step without polling and the
+    // threshold lives only here.
+    [[nodiscard]] std::int64_t stepFrames() const noexcept;
 
     // Begins a press. The immediate tap step is submitted here. A press while already held in
     // the same direction is an OS auto-repeat or stray second press and is ignored (returns
@@ -95,6 +101,8 @@ private:
     Phase phase_ = Phase::Idle;
     std::int64_t direction_ = 0;
     double rate_ = 1.0;
+    // Effective step of the current walk, mirroring the step size the pacing formula integrates.
+    std::int64_t stepFrames_ = 1;
     SteadyClockTime pressTime_{};
     SteadyClockTime jogStart_{};
     // Newest canonical frame this jog has asked for. Re-synced from the presented frame on

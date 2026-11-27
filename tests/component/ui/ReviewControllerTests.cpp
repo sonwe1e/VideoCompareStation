@@ -1,5 +1,6 @@
 #include "dvs/domain/ComparisonValidator.h"
 #include "dvs/domain/FrameTimeline.h"
+#include "dvs/ui/JogStateMachine.h"
 #include "dvs/ui/ReviewController.h"
 #include "dvs/ui/ReviewShellController.h"
 #include "dvs/ui/SourceIdentity.h"
@@ -2978,6 +2979,50 @@ TEST_F(ReviewControllerTests, JogHoldPacesByMediaClockWithPresentationLeadBound)
     clock.advance(std::chrono::milliseconds{1000});
     controller.refreshProjection();
     EXPECT_EQ(countStepCommands(*backend, 1), 4);
+    controller.stop();
+}
+
+TEST_F(ReviewControllerTests, JogAccelerationProjectsTheEffectiveStep) {
+    auto backend = std::make_shared<FakeBackend>();
+    backend->currentSnapshot = readySnapshot(10, 100U);
+    FakeJogClock clock;
+    ReviewController::Dependencies dependencies = dependenciesFor(backend);
+    dependencies.steadyClock = [&clock] { return clock.now(); };
+    ReviewController controller{std::move(dependencies)};
+
+    int notifications = 0;
+    QObject::connect(&controller,
+                     &ReviewController::jogStateChanged,
+                     &controller,
+                     [&notifications] { ++notifications; });
+
+    // UX-JOG-01: the QML HUD reads the step from this projection, so the projection must move
+    // exactly when the walk's own step does - and notify, or the HUD would keep the old text.
+    ASSERT_TRUE(controller.jogPress(1));
+    EXPECT_EQ(controller.jogStepFrames(), 1);
+    clock.advance(std::chrono::milliseconds{250});
+    controller.refreshProjection();
+    EXPECT_TRUE(controller.jogging());
+    EXPECT_EQ(controller.jogStepFrames(), 1);
+
+    // One millisecond short of the acceleration threshold: still one frame per interval.
+    clock.advance(std::chrono::milliseconds{299});
+    controller.refreshProjection();
+    EXPECT_EQ(controller.jogStepFrames(), 1);
+
+    // Crossing the threshold changes only the step; the jog state signal carries it to QML.
+    const int notificationsBeforeCrossing = notifications;
+    clock.advance(std::chrono::milliseconds{1});
+    controller.refreshProjection();
+    EXPECT_EQ(controller.jogStepFrames(), JogStateMachine::kAcceleratedStepFrames);
+    EXPECT_EQ(notifications, notificationsBeforeCrossing + 1)
+        << "the acceleration crossing must notify the jog projection, not wait for a poll to see "
+           "it";
+
+    // Release resets the projected step with the walk; a stale five would outlive the hold.
+    controller.jogRelease();
+    EXPECT_FALSE(controller.jogActive());
+    EXPECT_EQ(controller.jogStepFrames(), 1);
     controller.stop();
 }
 

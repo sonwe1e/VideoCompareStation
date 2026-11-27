@@ -6546,6 +6546,9 @@ ApplicationWindow {
         // already covers the 250 ms press window), so the transport does not re-derive it.
         jogActive: reviewShortcuts.actions.jogActive
         jogDirection: reviewShortcuts.actions.jogDirection
+        // UX-JOG-01: the effective step of the live walk, so the HUD names five frames per step
+        // during acceleration instead of repeating the nominal rate.
+        jogStepFrames: reviewShortcuts.actions.jogStepFrames
         // I8: the transport tooltips tell the truth about the ±1 s buttons - the player
         // preset makes them ±30 s, and the preset comes from the same preference the
         // bindings read.

@@ -581,6 +581,12 @@ public:
         return jogDirectionProjected_;
     }
 
+    // UX-JOG-01: the effective step, projected so the jog HUD can say five frames per step
+    // instead of only the nominal rate while the walk is accelerated.
+    [[nodiscard]] int jogStepFramesProjected() const noexcept {
+        return jogStepFramesProjected_;
+    }
+
     [[nodiscard]] double jogRate() const noexcept {
         return jog_.rate();
     }
@@ -2550,14 +2556,17 @@ public:
         const bool active = jog_.phase() != JogStateMachine::Phase::Idle;
         const int direction = static_cast<int>(jog_.direction());
         const double rate = jog_.rate();
+        const int stepFrames = static_cast<int>(jog_.stepFrames());
         if (jogging == joggingProjected_ && active == jogActiveProjected_ &&
-            direction == jogDirectionProjected_ && rate == jogRateProjected_) {
+            direction == jogDirectionProjected_ && rate == jogRateProjected_ &&
+            stepFrames == jogStepFramesProjected_) {
             return;
         }
         joggingProjected_ = jogging;
         jogActiveProjected_ = active;
         jogDirectionProjected_ = direction;
         jogRateProjected_ = rate;
+        jogStepFramesProjected_ = stepFrames;
         Q_EMIT owner_.jogStateChanged();
     }
 
@@ -2663,6 +2672,9 @@ public:
     // rate-only change (idle session, combo selection) must still emit jogStateChanged — and a
     // re-set of the already-clamped value must not.
     double jogRateProjected_ = 1.0;
+    // Last notified effective step; the acceleration crossing changes it without touching the
+    // rate, and only this comparison makes that crossing notify the HUD.
+    int jogStepFramesProjected_ = 1;
     std::shared_ptr<const application::SessionSnapshot> snapshot_;
     QString candidateSourceAErrorKey_;
     QString candidateSourceBErrorKey_;
@@ -3265,6 +3277,10 @@ int ReviewController::jogDirection() const noexcept {
 
 qreal ReviewController::jogRate() const noexcept {
     return impl_->jogRate();
+}
+
+int ReviewController::jogStepFrames() const noexcept {
+    return impl_->jogStepFramesProjected();
 }
 
 bool ReviewController::jogPress(const qint64 direction) {
