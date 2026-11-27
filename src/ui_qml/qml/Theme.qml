@@ -37,17 +37,17 @@ QtObject {
 
     readonly property color canvas: highContrast ? Hc.resolvedColour("canvas", highContrast, systemWindow, systemWindowText, Base.canvas) : Base.canvas
     readonly property color window: highContrast ? Hc.resolvedColour("window", highContrast, systemWindow, systemWindowText, Base.window) : Base.window
-    readonly property var headerBackground: Base.headerBackground
+    readonly property color headerBackground: highContrast ? Hc.resolvedColour("headerBackground", highContrast, systemWindow, systemWindowText, Base.headerBackground) : Base.headerBackground
     readonly property color panel: highContrast ? Hc.resolvedColour("panel", highContrast, systemWindow, systemWindowText, Base.panel) : Base.panel
     readonly property color panelElevated: highContrast ? Hc.resolvedColour("panelElevated", highContrast, systemWindow, systemWindowText, Base.panelElevated) : Base.panelElevated
-    readonly property var menu: Base.menu
-    readonly property var raisedPanel: Base.raisedPanel
-    readonly property var disabledPanel: Base.disabledPanel
-    readonly property var raisedPanelHover: Base.raisedPanelHover
+    readonly property color menu: highContrast ? Hc.resolvedColour("menu", highContrast, systemWindow, systemWindowText, Base.menu) : Base.menu
+    readonly property color raisedPanel: highContrast ? Hc.resolvedColour("raisedPanel", highContrast, systemWindow, systemWindowText, Base.raisedPanel) : Base.raisedPanel
+    readonly property color disabledPanel: highContrast ? Hc.resolvedColour("disabledPanel", highContrast, systemWindow, systemWindowText, Base.disabledPanel) : Base.disabledPanel
+    readonly property color raisedPanelHover: highContrast ? Hc.resolvedColour("raisedPanelHover", highContrast, systemWindow, systemWindowText, Base.raisedPanelHover) : Base.raisedPanelHover
     readonly property color control: highContrast ? Hc.resolvedColour("control", highContrast, systemWindow, systemWindowText, Base.control) : Base.control
-    readonly property var controlHover: Base.controlHover
-    readonly property var controlPressed: Base.controlPressed
-    readonly property var controlChecked: Base.controlChecked
+    readonly property color controlHover: highContrast ? Hc.resolvedColour("controlHover", highContrast, systemWindow, systemWindowText, Base.controlHover) : Base.controlHover
+    readonly property color controlPressed: highContrast ? Hc.resolvedColour("controlPressed", highContrast, systemWindow, systemWindowText, Base.controlPressed) : Base.controlPressed
+    readonly property color controlChecked: highContrast ? Hc.resolvedColour("controlChecked", highContrast, systemWindow, systemWindowText, Base.controlChecked) : Base.controlChecked
     readonly property color primaryText: highContrast ? Hc.resolvedColour("primaryText", highContrast, systemWindow, systemWindowText, Base.primaryText) : Base.primaryText
     readonly property color secondaryText: highContrast ? Hc.resolvedColour("secondaryText", highContrast, systemWindow, systemWindowText, Base.secondaryText) : Base.secondaryText
     readonly property color mutedText: highContrast ? Hc.resolvedColour("mutedText", highContrast, systemWindow, systemWindowText, Base.mutedText) : Base.mutedText
@@ -62,10 +62,10 @@ QtObject {
     readonly property var accentBorder: Base.accentBorder
     readonly property color focus: highContrast ? Hc.resolvedColour("focus", highContrast, systemWindow, systemWindowText, Base.focus) : Base.focus
     readonly property color border: highContrast ? Hc.resolvedColour("border", highContrast, systemWindow, systemWindowText, Base.border) : Base.border
-    readonly property var borderHover: Base.borderHover
-    readonly property var controlBorder: Base.controlBorder
-    readonly property var menuBorder: Base.menuBorder
-    readonly property var disabledBorder: Base.disabledBorder
+    readonly property color borderHover: highContrast ? Hc.resolvedColour("borderHover", highContrast, systemWindow, systemWindowText, Base.borderHover) : Base.borderHover
+    readonly property color controlBorder: highContrast ? Hc.resolvedColour("controlBorder", highContrast, systemWindow, systemWindowText, Base.controlBorder) : Base.controlBorder
+    readonly property color menuBorder: highContrast ? Hc.resolvedColour("menuBorder", highContrast, systemWindow, systemWindowText, Base.menuBorder) : Base.menuBorder
+    readonly property color disabledBorder: highContrast ? Hc.resolvedColour("disabledBorder", highContrast, systemWindow, systemWindowText, Base.disabledBorder) : Base.disabledBorder
     readonly property var error: Base.error
     readonly property var errorPanel: Base.errorPanel
     readonly property var errorBorder: Base.errorBorder

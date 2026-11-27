@@ -103,7 +103,9 @@ Item {
         compare(Hc.highContrastFromContext(true), true);
     }
     function test_high_contrast_backgrounds_follow_the_system_window() {
-        const keys = ["canvas", "window", "panel", "panelElevated", "control"];
+        const keys = ["canvas", "window", "panel", "panelElevated", "control", "headerBackground",
+            "menu", "raisedPanel", "disabledPanel", "raisedPanelHover", "controlHover",
+            "controlPressed", "controlChecked"];
         for (let index = 0; index < keys.length; ++index) {
             const colour = Hc.colourFor(keys[index], "#000000", "#ffffff", "#123456");
             compare(String(colour), "#000000", keys[index] + " must follow the system window");
@@ -111,7 +113,8 @@ Item {
     }
 
     function test_high_contrast_text_and_borders_follow_the_system_window_text() {
-        const keys = ["primaryText", "secondaryText", "mutedText", "border", "focus"];
+        const keys = ["primaryText", "secondaryText", "mutedText", "border", "focus", "borderHover",
+            "controlBorder", "menuBorder", "disabledBorder"];
         for (let index = 0; index < keys.length; ++index) {
             const colour = Hc.colourFor(keys[index], "#000000", "#ffffff", "#123456");
             compare(String(colour), "#ffffff", keys[index] + " must follow the system window text");
@@ -124,7 +127,7 @@ Item {
         const kept = Hc.colourFor("accent", "#000000", "#ffffff", "#123456");
         compare(String(kept), "#123456", "an unmapped key must keep the product colour");
         verify(!Hc.isMapped("accent"));
-        verify(Hc.mappedKeys().length >= 10, "the table must map at least ten keys");
+        verify(Hc.mappedKeys().length >= 22, "the table must map at least twenty-two keys");
     }
     function test_control_colours_are_valid_and_text_stays_readable() {
             const colours = [Theme.control, Theme.controlHover, Theme.controlPressed,

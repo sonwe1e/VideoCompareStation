@@ -11,8 +11,15 @@
 // replacing them with the two-colour contrast palette would erase the distinction the product
 // exists to show. A later batch extends this table, not Theme.qml.
 
-var kBackgroundKeys = ["canvas", "window", "panel", "panelElevated", "control"];
-var kTextKeys = ["primaryText", "secondaryText", "mutedText", "border", "focus"];
+// Batch 2 adds the remaining surfaces and dividers. Text colours that carry state rather than
+// contrast - accent, success, warning, error, the source identity hues, inverse text and the
+// disabled tones - stay on the product palette: they encode meaning, or they are deliberately
+// dimmer, and flattening them into a two colour system would remove that.
+var kBackgroundKeys = ["canvas", "window", "panel", "panelElevated", "control", "headerBackground",
+    "menu", "raisedPanel", "disabledPanel", "raisedPanelHover", "controlHover", "controlPressed",
+    "controlChecked"];
+var kTextKeys = ["primaryText", "secondaryText", "mutedText", "border", "focus", "borderHover",
+    "controlBorder", "menuBorder", "disabledBorder"];
 
 function isMapped(key) {
     return kBackgroundKeys.indexOf(key) >= 0 || kTextKeys.indexOf(key) >= 0;
