@@ -182,9 +182,9 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 
 | 编号 | 状态 | 内容 |
 | --- | --- | --- |
-| UX-SIDEBAR-01 | **已定位，待修**（2026-11-28） | 紧凑档侧栏在高 DPI 下：`sidebar 232×320`，**头部占 174 px**、页脚 80 px，文件列表只剩 **26 px**（本该 ≥ 42）。既非阈值问题也非未 stabilise，**是紧凑档头部过高**。修法：紧凑档头部丢掉非必需行或加行数上限。验收：既有 `test_compactFolderKeepsClickableRowsWithError` 转绿。 |
-| UX-SIDEBAR-01 | **已定位，待修**（2026-11-28） | 紧凑档侧栏在高 DPI 下：`sidebar 232×320`，**头部占 174 px**、页脚 80 px，文件列表只剩 **26 px**（本该 ≥ 42）。既非阈值问题也非未 stabilise，**是紧凑档头部过高**。修法：紧凑档头部丢掉非必需行或加行数上限。验收：既有 `test_compactFolderKeepsClickableRowsWithError` 转绿。 |
-| UX-SIDEBAR-01 | **已定位，待修**（2026-11-28） | 紧凑档侧栏在高 DPI 下：`sidebar 232×320`，**头部占 174 px**、页脚 80 px，文件列表只剩 **26 px**（本该 ≥ 42）。既非阈值问题也非未 stabilise，**是紧凑档头部过高**。修法：紧凑档头部丢掉非必需行或加行数上限。验收：既有 `test_compactFolderKeepsClickableRowsWithError` 转绿。 |
+| UX-SIDEBAR-01 | **已修（`fd5b429`）** | 真因不是"头部过高"，而是**测量了未重新布局的中间态**（positioner 只在 polish 阶段更新，harness 不出帧）。头部改为锚定+显式高度，档位几何同帧生效；稳态几何与原本正确值逐像素一致（118/60），信息无损失。用例 PASS，契约 180/180。 |
+| UX-SIDEBAR-01 | **已修（`fd5b429`）** | 真因不是"头部过高"，而是**测量了未重新布局的中间态**（positioner 只在 polish 阶段更新，harness 不出帧）。头部改为锚定+显式高度，档位几何同帧生效；稳态几何与原本正确值逐像素一致（118/60），信息无损失。用例 PASS，契约 180/180。 |
+| UX-SIDEBAR-01 | **已修（`fd5b429`）** | 真因不是"头部过高"，而是**测量了未重新布局的中间态**（positioner 只在 polish 阶段更新，harness 不出帧）。头部改为锚定+显式高度，档位几何同帧生效；稳态几何与原本正确值逐像素一致（118/60），信息无损失。用例 PASS，契约 180/180。 |
 | PERF-01 | **已结案**（`d183eab` + `a95f59f` + D-043） | 上传**暂存**跨帧复用（稳态零增长，有可失败计数测试）；**发布态存储判为设计必需**（不可变帧集 + 旧集仍可被持有的竞争风险），已加守卫用例防"优化掉"。**未验证**：真硬件渲染。 |
 
 | RES-17PX | **已测清（`c61007f`）** | 139 = 4 + 42 + 13 + 76 + 4，残差 0；旧算式的 80 px 是**非紧凑档**栏高。守卫用例钉住分解 + 三个内边距非负。 |
@@ -194,3 +194,5 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 | ~~UX-JOG-02~~ | **已撤回（2026-11-27）** | 按下到加速 550 ms（250 按住 + 300 走带）是**有测试钉住的设计**，且与系统键盘重复约 500 ms 同量级；见 D-045。**没有参照点就判"太慢"是我的错**。 |
 | CQ-01b | 进行中（切片 1 完成，`3c9c481`） | `ImageWorkspace.qml` 约 9131 行（**行数以 `git diff --stat` 为准**，两个行数计数器口径不一致）。切片 1：11 个 `Shortcut` → `ImageWorkspaceShortcuts.qml`（104 行，qrc 已登记，契约套件 179/179）。**下一刀**：`component ImageViewport`（1480 行）搬到独立文件。**搬不动的部分**：根 `Keys` 处理器（焦点附着 + 两个局部 id），需独立切片。 |
 | INFRA-COUPLING-01 | **已修（2026-11-28）** | 新增 `EveryImageViewportIsWiredToItsWorkspaceAndCommandHud`：遍历所有带 `workspace`/`commandHud` 的子项并断言非空。负向控制：删掉一个 `workspace: control` → 该用例失败；恢复后通过。 |
+
+| INFRA-NORENDER | 待办（基础设施） | `tst_video_file_sidebar` 的 17 条失败全在 `settleContextMenu()`：弹窗 `contentItem.height` 需要**渲染一帧**才稳定，而该 harness 的 `wait()` 不产生帧。需要让等待辅助函数强制渲染（如 `waitForRendering` 1 参形式 + `grabImage`），而不是在产品里绕。**不得为此放宽断言。** |
