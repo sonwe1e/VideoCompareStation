@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import "../../../../src/ui_qml/qml/VcsTheme.js" as Theme
+import "../../../../src/ui_qml/qml/ThemeHighContrast.js" as Hc
 
 /*
  * Guards one defect class only: a semantic colour that is byte-identical or near-identical to a
@@ -73,7 +74,34 @@ Item {
         name: "VcsTheme"
         when: windowShown
 
-        function test_control_colours_are_valid_and_text_stays_readable() {
+        // DS-03 (owner decision A): the Windows high-contrast theme is followed, not ignored. The
+    // mapping is a pure table, so it is asserted directly: the first version of these cases
+    // looped over helper functions that did not exist, which made them look green while blind.
+    function test_high_contrast_backgrounds_follow_the_system_window() {
+        const keys = ["canvas", "window", "panel", "panelElevated", "control"];
+        for (let index = 0; index < keys.length; ++index) {
+            const colour = Hc.colourFor(keys[index], "#000000", "#ffffff", "#123456");
+            compare(String(colour), "#000000", keys[index] + " must follow the system window");
+        }
+    }
+
+    function test_high_contrast_text_and_borders_follow_the_system_window_text() {
+        const keys = ["primaryText", "secondaryText", "mutedText", "border", "focus"];
+        for (let index = 0; index < keys.length; ++index) {
+            const colour = Hc.colourFor(keys[index], "#000000", "#ffffff", "#123456");
+            compare(String(colour), "#ffffff", keys[index] + " must follow the system window text");
+        }
+    }
+
+    function test_unmapped_keys_keep_their_product_colour() {
+        // Accent, success and the source identity hues carry meaning; a two colour contrast
+        // palette would erase the distinction this product exists to show.
+        const kept = Hc.colourFor("accent", "#000000", "#ffffff", "#123456");
+        compare(String(kept), "#123456", "an unmapped key must keep the product colour");
+        verify(!Hc.isMapped("accent"));
+        verify(Hc.mappedKeys().length >= 10, "the table must map at least ten keys");
+    }
+    function test_control_colours_are_valid_and_text_stays_readable() {
             const colours = [Theme.control, Theme.controlHover, Theme.controlPressed,
                 Theme.controlChecked, Theme.controlBorder, Theme.accentFill,
                 Theme.accentHover, Theme.accentPressed, Theme.mutedText];
