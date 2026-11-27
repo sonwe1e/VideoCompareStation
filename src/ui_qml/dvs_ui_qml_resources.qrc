@@ -38,6 +38,7 @@
         <file alias="PixelGrid.qml">qml/PixelGrid.qml</file>
         <file alias="EmptyReviewView.qml">qml/EmptyReviewView.qml</file>
         <file alias="ImageWorkspace.qml">qml/ImageWorkspace.qml</file>
+        <file alias="ImageWorkspaceShortcuts.qml">qml/ImageWorkspaceShortcuts.qml</file>
         <file alias="ImageTaskTabs.qml">qml/ImageTaskTabs.qml</file>
         <file alias="VideoTaskTabs.qml">qml/VideoTaskTabs.qml</file>
         <file alias="ImageEditDialogs.qml">qml/ImageEditDialogs.qml</file>

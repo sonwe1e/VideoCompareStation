@@ -2183,96 +2183,12 @@ Rectangle {
         }
     }
 
-    // UX-15: this workspace's split line was drag-only, while the video surface has had
-    // Alt+arrows since E1. These mirror ReviewShortcuts one-for-one - 1 % steps, Shift for 5 %,
-    // axis-gated - so the same chord moves the same control in both workspaces.
-    //
-    // They are application Shortcuts, not extra branches in the workspace key handler: arrow
-    // keys never reach that handler because a focused child (canvas, list) consumes them for
-    // its own navigation, which is exactly why the video side uses Shortcuts too. `W` stays in
-    // the key handler - a bare letter there is what keeps text fields safe; an Alt chord has
-    // no such competition, and edit mode (the only place this workspace has text entry) turns
-    // these off wholesale.
-    readonly property bool wipeKeysActive: control.visible && !control.editModeActive && !control.anyEditDialogOpen && control.compareMode === 5 && control.hasPair
-    readonly property bool wipeHorizontal: control.imageReview ? control.imageReview.wipeOrientation === 1 : false
-
-    function nudgeWipe(delta) {
-        if (!control.imageReview)
-            return;
-        const current = Number(control.imageReview.wipePosition);
-        control.imageReview.wipePosition = Math.max(0, Math.min(1, current + delta));
-    }
-
-    // IMG-P2-b: the picture had a wheel and buttons but no keyboard zoom. Ctrl+= / Ctrl+-
-    // step the same 15 % the wheel uses, anchored at the centre; Ctrl+0 restores fit, the same
-    // verb as the reset button. All three stay off while an edit session owns the canvas, where
-    // the Ctrl chords belong to the annotation tools.
-    Shortcut {
-        sequences: ["Ctrl+=", "Ctrl++"]
-        context: Qt.ApplicationShortcut
-        enabled: !!control.imageReview && !control.editModeActive
-        onActivated: control.imageReview.zoomBy(1.15, 0.5, 0.5)
-    }
-    Shortcut {
-        sequence: "Ctrl+-"
-        context: Qt.ApplicationShortcut
-        enabled: !!control.imageReview && !control.editModeActive
-        onActivated: control.imageReview.zoomBy(1 / 1.15, 0.5, 0.5)
-    }
-    Shortcut {
-        sequence: "Ctrl+0"
-        context: Qt.ApplicationShortcut
-        enabled: !!control.imageReview && !control.editModeActive
-        onActivated: control.imageReview.resetView()
-    }
-
-    Shortcut {
-        sequence: "Alt+Left"
-        context: Qt.ApplicationShortcut
-        enabled: control.wipeKeysActive && !control.wipeHorizontal
-        onActivated: control.nudgeWipe(-0.01)
-    }
-    Shortcut {
-        sequence: "Alt+Right"
-        context: Qt.ApplicationShortcut
-        enabled: control.wipeKeysActive && !control.wipeHorizontal
-        onActivated: control.nudgeWipe(0.01)
-    }
-    Shortcut {
-        sequence: "Shift+Alt+Left"
-        context: Qt.ApplicationShortcut
-        enabled: control.wipeKeysActive && !control.wipeHorizontal
-        onActivated: control.nudgeWipe(-0.05)
-    }
-    Shortcut {
-        sequence: "Shift+Alt+Right"
-        context: Qt.ApplicationShortcut
-        enabled: control.wipeKeysActive && !control.wipeHorizontal
-        onActivated: control.nudgeWipe(0.05)
-    }
-    Shortcut {
-        sequence: "Alt+Up"
-        context: Qt.ApplicationShortcut
-        enabled: control.wipeKeysActive && control.wipeHorizontal
-        onActivated: control.nudgeWipe(-0.01)
-    }
-    Shortcut {
-        sequence: "Alt+Down"
-        context: Qt.ApplicationShortcut
-        enabled: control.wipeKeysActive && control.wipeHorizontal
-        onActivated: control.nudgeWipe(0.01)
-    }
-    Shortcut {
-        sequence: "Shift+Alt+Up"
-        context: Qt.ApplicationShortcut
-        enabled: control.wipeKeysActive && control.wipeHorizontal
-        onActivated: control.nudgeWipe(-0.05)
-    }
-    Shortcut {
-        sequence: "Shift+Alt+Down"
-        context: Qt.ApplicationShortcut
-        enabled: control.wipeKeysActive && control.wipeHorizontal
-        onActivated: control.nudgeWipe(0.05)
+    // UX-15 / IMG-P2-b: the split-line and keyboard-zoom chords are application Shortcuts and
+    // live in ImageWorkspaceShortcuts.qml. They only touch this root's public surface; the
+    // bare-key Keys handler below stays here because it must stay attached to the item that
+    // owns focus.
+    ImageWorkspaceShortcuts {
+        workspace: control
     }
 
     // Status is plain text; only entries that perform an action have a control surface.
