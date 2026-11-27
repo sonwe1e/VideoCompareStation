@@ -41,7 +41,9 @@ namespace {
         // The path construction below allocates and can throw; holding the shell string in an owner
         // means a failed allocation frees it instead of leaking it.
         const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> ownedPath(rawPath, &CoTaskMemFree);
-        const std::filesystem::path path{rawPath};
+        // Not const: the path is moved into the selection list below, and moving a const object
+        // silently copies instead (clang-tidy reports it as an ineffective move).
+        std::filesystem::path path{rawPath};
         const DWORD attributes = GetFileAttributesW(path.c_str());
         if (attributes == INVALID_FILE_ATTRIBUTES ||
             (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0U ||

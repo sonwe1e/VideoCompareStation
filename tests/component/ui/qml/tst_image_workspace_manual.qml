@@ -123,6 +123,16 @@ Item {
         function smartSegmentRect(x, y, w, h, tight) {
             return true;
         }
+        // The product requests segmentation asynchronously and only cleans up when the finished
+        // signal arrives, so the double has to speak that protocol or the harness silently stops
+        // exercising the smart path at all.
+        signal smartSegmentFinished(bool applied)
+        property bool nextRequestAccepted: true
+        function requestSmartSegmentRect(x, y, w, h, tight) {
+            if (nextRequestAccepted)
+                smartSegmentFinished(true);
+            return nextRequestAccepted;
+        }
         function deleteSelectedAnnotation() {
         }
         function clearAnnotations() {
