@@ -517,6 +517,21 @@ public:
         engine->rootContext()->setContextProperty(
             QStringLiteral("systemHighContrast"),
             QVariant::fromValue(dvs::platform::highContrastEnabled()));
+        // DS-03: the two colours a high-contrast theme is built on, published next to the flag.
+        // Qt's SystemPalette is not resolvable inside the QML singleton that consumes them, and
+        // the support library links no Qt, so the platform yields packed RGB and this formats it.
+        const auto toHexColour = [](const std::uint32_t rgb) {
+            return QStringLiteral("#%1%2%3")
+                .arg((rgb >> 16) & 0xFFU, 2, 16, QLatin1Char('0'))
+                .arg((rgb >> 8) & 0xFFU, 2, 16, QLatin1Char('0'))
+                .arg(rgb & 0xFFU, 2, 16, QLatin1Char('0'));
+        };
+        engine->rootContext()->setContextProperty(
+            QStringLiteral("systemWindowColor"),
+            QVariant::fromValue(toHexColour(dvs::platform::systemWindowColourRgb())));
+        engine->rootContext()->setContextProperty(
+            QStringLiteral("systemWindowTextColor"),
+            QVariant::fromValue(toHexColour(dvs::platform::systemWindowTextColourRgb())));
         diagnosticsProbe_ = std::make_unique<DiagnosticsProbe>();
         engine->rootContext()->setContextProperty(QStringLiteral("dvsDiagnostics"),
                                                   diagnosticsProbe_.get());

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace dvs::platform {
 
 // Whether Windows is in a high-contrast theme (SPI_GETHIGHCONTRAST, the "Turn on
@@ -14,5 +16,12 @@ namespace dvs::platform {
 // A failed read is treated as "no high contrast": the product's own palette is the designed
 // default, and only an explicit user setting may take it over.
 [[nodiscard]] bool highContrastEnabled() noexcept;
+
+// The two colours a high-contrast theme is built on, packed as 0x00RRGGBB. This support library
+// links no Qt, and its first two attempts to return a QString did not compile because of it; the
+// caller formats the hex string. Qt's SystemPalette looked like the obvious source, but it is not
+// resolvable inside a QML singleton, and this setting lives on the platform anyway.
+[[nodiscard]] std::uint32_t systemWindowColourRgb() noexcept;
+[[nodiscard]] std::uint32_t systemWindowTextColourRgb() noexcept;
 
 } // namespace dvs::platform

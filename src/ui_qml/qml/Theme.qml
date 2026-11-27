@@ -9,38 +9,40 @@ pragma Singleton
 // gain their high-contrast branch.
 
 import QtQml
+import QtQuick
+
 import "VcsTheme.js" as Base
 import "ThemeHighContrast.js" as Hc
 
 QtObject {
-    // DS-03 (owner decision A): when Windows is in a high-contrast theme the colours below
-    // come from the system palette instead of the product palette, so the interface follows
-    // the request the user actually made. Qt already maps the Windows contrast colours, so
-    // reading SystemPalette is enough - nothing here re-derives them.
-    readonly property SystemPalette systemPalette: SystemPalette {
-        colorGroup: SystemPalette.Active
-    }
+    // DS-03 (owner decision A): when Windows is in a high-contrast theme the colours below come
+    // from the system instead of the product palette, so the interface follows the request the
+    // user actually made. The two system colours are published by DesktopApplication as
+    // "#rrggbb" strings - Qt's SystemPalette is not resolvable inside a singleton, which cost a
+    // full-suite red the first time this was written.
+    readonly property string systemWindow: (typeof systemWindowColor !== "undefined") ? String(systemWindowColor) : Base.canvas
+    readonly property string systemWindowText: (typeof systemWindowTextColor !== "undefined") ? String(systemWindowTextColor) : Base.primaryText
 
     // Published by DesktopApplication from SPI_GETHIGHCONTRAST. Deliberately a plain
     // property, not readonly: a harness assigns it directly to exercise the branch, the same
     // contract Motion.reduced uses. Absent means "the platform said nothing" = product palette.
     property bool highContrast: Hc.highContrastFromContext(typeof systemHighContrast !== "undefined" ? systemHighContrast : undefined)
-    readonly property color canvas: highContrast ? Hc.resolvedColour("canvas", highContrast, systemPalette.window, systemPalette.windowText, Base.canvas) : Base.canvas
-    readonly property color window: highContrast ? Hc.resolvedColour("window", highContrast, systemPalette.window, systemPalette.windowText, Base.window) : Base.window
+    readonly property color canvas: highContrast ? Hc.resolvedColour("canvas", highContrast, systemWindow, systemWindowText, Base.canvas) : Base.canvas
+    readonly property color window: highContrast ? Hc.resolvedColour("window", highContrast, systemWindow, systemWindowText, Base.window) : Base.window
     readonly property var headerBackground: Base.headerBackground
-    readonly property color panel: highContrast ? Hc.resolvedColour("panel", highContrast, systemPalette.window, systemPalette.windowText, Base.panel) : Base.panel
-    readonly property color panelElevated: highContrast ? Hc.resolvedColour("panelElevated", highContrast, systemPalette.window, systemPalette.windowText, Base.panelElevated) : Base.panelElevated
+    readonly property color panel: highContrast ? Hc.resolvedColour("panel", highContrast, systemWindow, systemWindowText, Base.panel) : Base.panel
+    readonly property color panelElevated: highContrast ? Hc.resolvedColour("panelElevated", highContrast, systemWindow, systemWindowText, Base.panelElevated) : Base.panelElevated
     readonly property var menu: Base.menu
     readonly property var raisedPanel: Base.raisedPanel
     readonly property var disabledPanel: Base.disabledPanel
     readonly property var raisedPanelHover: Base.raisedPanelHover
-    readonly property color control: highContrast ? Hc.resolvedColour("control", highContrast, systemPalette.window, systemPalette.windowText, Base.control) : Base.control
+    readonly property color control: highContrast ? Hc.resolvedColour("control", highContrast, systemWindow, systemWindowText, Base.control) : Base.control
     readonly property var controlHover: Base.controlHover
     readonly property var controlPressed: Base.controlPressed
     readonly property var controlChecked: Base.controlChecked
-    readonly property color primaryText: highContrast ? Hc.resolvedColour("primaryText", highContrast, systemPalette.window, systemPalette.windowText, Base.primaryText) : Base.primaryText
-    readonly property color secondaryText: highContrast ? Hc.resolvedColour("secondaryText", highContrast, systemPalette.window, systemPalette.windowText, Base.secondaryText) : Base.secondaryText
-    readonly property color mutedText: highContrast ? Hc.resolvedColour("mutedText", highContrast, systemPalette.window, systemPalette.windowText, Base.mutedText) : Base.mutedText
+    readonly property color primaryText: highContrast ? Hc.resolvedColour("primaryText", highContrast, systemWindow, systemWindowText, Base.primaryText) : Base.primaryText
+    readonly property color secondaryText: highContrast ? Hc.resolvedColour("secondaryText", highContrast, systemWindow, systemWindowText, Base.secondaryText) : Base.secondaryText
+    readonly property color mutedText: highContrast ? Hc.resolvedColour("mutedText", highContrast, systemWindow, systemWindowText, Base.mutedText) : Base.mutedText
     readonly property var disabledText: Base.disabledText
     readonly property var inverseText: Base.inverseText
     readonly property var accent: Base.accent
@@ -50,8 +52,8 @@ QtObject {
     readonly property var accentPressed: Base.accentPressed
     readonly property var accentPanel: Base.accentPanel
     readonly property var accentBorder: Base.accentBorder
-    readonly property color focus: highContrast ? Hc.resolvedColour("focus", highContrast, systemPalette.window, systemPalette.windowText, Base.focus) : Base.focus
-    readonly property color border: highContrast ? Hc.resolvedColour("border", highContrast, systemPalette.window, systemPalette.windowText, Base.border) : Base.border
+    readonly property color focus: highContrast ? Hc.resolvedColour("focus", highContrast, systemWindow, systemWindowText, Base.focus) : Base.focus
+    readonly property color border: highContrast ? Hc.resolvedColour("border", highContrast, systemWindow, systemWindowText, Base.border) : Base.border
     readonly property var borderHover: Base.borderHover
     readonly property var controlBorder: Base.controlBorder
     readonly property var menuBorder: Base.menuBorder
