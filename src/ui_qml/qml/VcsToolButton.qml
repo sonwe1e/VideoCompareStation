@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
-import "VcsTheme.js" as Theme
+import "."
 
 ToolButton {
     id: control

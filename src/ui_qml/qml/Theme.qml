@@ -1,0 +1,190 @@
+pragma Singleton
+
+// Every colour, size and font is delegated to VcsTheme.js so the whole product keeps one source
+// of truth. The indirection exists so a system high-contrast theme can later override the
+// colour keys here, without editing the two thousand call sites.
+//
+// Deliberately untyped (var): R1 of DS-03 must change no pixels, and a wrong `int`/`real`
+// annotation would silently round a value. The colour keys gain their `color` type when they
+// gain their high-contrast branch.
+
+import QtQml
+import "VcsTheme.js" as Base
+
+QtObject {
+    readonly property var canvas: Base.canvas
+    readonly property var window: Base.window
+    readonly property var headerBackground: Base.headerBackground
+    readonly property var panel: Base.panel
+    readonly property var panelElevated: Base.panelElevated
+    readonly property var menu: Base.menu
+    readonly property var raisedPanel: Base.raisedPanel
+    readonly property var disabledPanel: Base.disabledPanel
+    readonly property var raisedPanelHover: Base.raisedPanelHover
+    readonly property var control: Base.control
+    readonly property var controlHover: Base.controlHover
+    readonly property var controlPressed: Base.controlPressed
+    readonly property var controlChecked: Base.controlChecked
+    readonly property var primaryText: Base.primaryText
+    readonly property var secondaryText: Base.secondaryText
+    readonly property var mutedText: Base.mutedText
+    readonly property var disabledText: Base.disabledText
+    readonly property var inverseText: Base.inverseText
+    readonly property var accent: Base.accent
+    readonly property var accentText: Base.accentText
+    readonly property var accentFill: Base.accentFill
+    readonly property var accentHover: Base.accentHover
+    readonly property var accentPressed: Base.accentPressed
+    readonly property var accentPanel: Base.accentPanel
+    readonly property var accentBorder: Base.accentBorder
+    readonly property var focus: Base.focus
+    readonly property var border: Base.border
+    readonly property var borderHover: Base.borderHover
+    readonly property var controlBorder: Base.controlBorder
+    readonly property var menuBorder: Base.menuBorder
+    readonly property var disabledBorder: Base.disabledBorder
+    readonly property var error: Base.error
+    readonly property var errorPanel: Base.errorPanel
+    readonly property var errorBorder: Base.errorBorder
+    readonly property var errorText: Base.errorText
+    readonly property var warning: Base.warning
+    readonly property var warningPanel: Base.warningPanel
+    readonly property var warningBorder: Base.warningBorder
+    readonly property var warningText: Base.warningText
+    readonly property var success: Base.success
+    readonly property var successFill: Base.successFill
+    readonly property var successBorder: Base.successBorder
+    readonly property var successPanel: Base.successPanel
+    readonly property var information: Base.information
+    readonly property var modalScrim: Base.modalScrim
+    readonly property var oscPanel: Base.oscPanel
+    readonly property var thumbnailPanel: Base.thumbnailPanel
+    readonly property var thumbnailWell: Base.thumbnailWell
+    readonly property var stageLabel: Base.stageLabel
+    readonly property var stageLabelBorder: Base.stageLabelBorder
+    readonly property var oscGlass: Base.oscGlass
+    readonly property var oscBorder: Base.oscBorder
+    readonly property var oscGlassHover: Base.oscGlassHover
+    readonly property var dropScrim: Base.dropScrim
+    readonly property var stageWell: Base.stageWell
+    readonly property var stageDivider: Base.stageDivider
+    readonly property var lineHalo: Base.lineHalo
+    readonly property var selectionFill: Base.selectionFill
+    readonly property var cropFill: Base.cropFill
+    readonly property var cropBorder: Base.cropBorder
+    readonly property var cropScrim: Base.cropScrim
+    readonly property var cropBoxBorder: Base.cropBoxBorder
+    readonly property var cropBoxHalo: Base.cropBoxHalo
+    readonly property var cropHandle: Base.cropHandle
+    readonly property var cropHandleHalo: Base.cropHandleHalo
+    readonly property var cropGridLine: Base.cropGridLine
+    readonly property var probe: Base.probe
+    readonly property var probeLine: Base.probeLine
+    readonly property var probeLineMuted: Base.probeLineMuted
+    readonly property var probePip: Base.probePip
+    readonly property var probeHalo: Base.probeHalo
+    readonly property var brushCursorRing: Base.brushCursorRing
+    readonly property var brushCursorRingHalo: Base.brushCursorRingHalo
+    readonly property var timelineRail: Base.timelineRail
+    readonly property var rangeBand: Base.rangeBand
+    readonly property var markerDuplicate: Base.markerDuplicate
+    readonly property var markerExtra: Base.markerExtra
+    readonly property var markerAnchor: Base.markerAnchor
+    readonly property var markerOther: Base.markerOther
+    readonly property var keycap: Base.keycap
+    readonly property var keycapBorder: Base.keycapBorder
+    readonly property var radiusMicro: Base.radiusMicro
+    readonly property var radiusSubtle: Base.radiusSubtle
+    readonly property var radiusSmall: Base.radiusSmall
+    readonly property var radiusMedium: Base.radiusMedium
+    readonly property var radiusLarge: Base.radiusLarge
+    readonly property var radiusCard: Base.radiusCard
+    readonly property var radiusPill: Base.radiusPill
+    readonly property var animationFast: Base.animationFast
+    readonly property var animationBase: Base.animationBase
+    readonly property var animationSlow: Base.animationSlow
+    readonly property var oscHideTimeout: Base.oscHideTimeout
+    readonly property var immersiveHideTimeout: Base.immersiveHideTimeout
+    readonly property var fontBody: Base.fontBody
+    readonly property var fontSecondary: Base.fontSecondary
+    readonly property var fontGroupTitle: Base.fontGroupTitle
+    readonly property var fontMicro: Base.fontMicro
+    readonly property var fontMono: Base.fontMono
+    readonly property var fontCaption: Base.fontCaption
+    readonly property var fontCompact: Base.fontCompact
+    readonly property var fontSubheading: Base.fontSubheading
+    readonly property var fontStageTitle: Base.fontStageTitle
+    readonly property var fontOverlayTitle: Base.fontOverlayTitle
+    readonly property var fontDropOverlayTitle: Base.fontDropOverlayTitle
+    readonly property var fontLargeTitle: Base.fontLargeTitle
+    readonly property var fontFamilyUi: Base.fontFamilyUi
+    readonly property var fontFamilyMono: Base.fontFamilyMono
+    readonly property var fontFeaturesNumeric: Base.fontFeaturesNumeric
+    readonly property var lineHeightBody: Base.lineHeightBody
+    readonly property var lineHeightCompact: Base.lineHeightCompact
+    readonly property var toolTipDelay: Base.toolTipDelay
+    readonly property var spaceNone: Base.spaceNone
+    readonly property var spaceMicro: Base.spaceMicro
+    readonly property var spaceMain: Base.spaceMain
+    readonly property var spaceGroup: Base.spaceGroup
+    readonly property var spaceSection: Base.spaceSection
+    readonly property var hitAreaMinimum: Base.hitAreaMinimum
+    readonly property var playButtonHeight: Base.playButtonHeight
+    readonly property var playButtonHeightLarge: Base.playButtonHeightLarge
+    readonly property var barRowHeight: Base.barRowHeight
+    readonly property var barRowHeightMin: Base.barRowHeightMin
+    readonly property var barRowHeightMax: Base.barRowHeightMax
+    readonly property var controlStripMinHeight: Base.controlStripMinHeight
+    readonly property var controlStripMaxHeight: Base.controlStripMaxHeight
+    readonly property var fileSidebarWidthDefault: Base.fileSidebarWidthDefault
+    readonly property var fileSidebarWidthMin: Base.fileSidebarWidthMin
+    readonly property var fileSidebarWidthMax: Base.fileSidebarWidthMax
+    readonly property var inspectorWidthDefault: Base.inspectorWidthDefault
+    readonly property var inspectorWidthMin: Base.inspectorWidthMin
+    readonly property var inspectorWidthMax: Base.inspectorWidthMax
+    readonly property var localStripShareMin: Base.localStripShareMin
+    readonly property var localStripShareMax: Base.localStripShareMax
+    readonly property var nearbyFramesHeightMin: Base.nearbyFramesHeightMin
+    readonly property var nearbyFramesHeightMax: Base.nearbyFramesHeightMax
+    readonly property var canvasMinimumWidth: Base.canvasMinimumWidth
+    readonly property var fluentHover: Base.fluentHover
+    readonly property var fluentPressed: Base.fluentPressed
+    readonly property var subtleBorder: Base.subtleBorder
+    readonly property var sourceA: Base.sourceA
+    readonly property var sourceABackground: Base.sourceABackground
+    readonly property var sourceABorder: Base.sourceABorder
+    readonly property var sourceB: Base.sourceB
+    readonly property var sourceBBackground: Base.sourceBBackground
+    readonly property var sourceBBorder: Base.sourceBBorder
+    readonly property var sourceC: Base.sourceC
+    readonly property var sourceCBackground: Base.sourceCBackground
+    readonly property var sourceCBorder: Base.sourceCBorder
+    readonly property var sourceInk: Base.sourceInk
+    readonly property var annotationInk: Base.annotationInk
+    readonly property var checkerboardDark: Base.checkerboardDark
+    readonly property var checkerboardLight: Base.checkerboardLight
+    readonly property var pixelGridLine: Base.pixelGridLine
+    readonly property var menuOpenVeil: Base.menuOpenVeil
+    readonly property var scrollbarHandle: Base.scrollbarHandle
+    readonly property var scrollbarHandleHover: Base.scrollbarHandleHover
+    readonly property var scrollbarHandlePressed: Base.scrollbarHandlePressed
+
+    function sourceColor(slot) {
+        return Base.sourceColor(slot);
+    }
+    function sourceBackground(slot) {
+        return Base.sourceBackground(slot);
+    }
+    function sourceBorder(slot) {
+        return Base.sourceBorder(slot);
+    }
+    function timelineMarkerColor(kind) {
+        return Base.timelineMarkerColor(kind);
+    }
+    function timelineMarkerLabel(kind) {
+        return Base.timelineMarkerLabel(kind);
+    }
+    function slotForLabel(label) {
+        return Base.slotForLabel(label);
+    }
+}
