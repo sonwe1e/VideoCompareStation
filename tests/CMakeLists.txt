@@ -102,6 +102,22 @@ if(DVS_BUILD_DESKTOP)
             -File "${PROJECT_SOURCE_DIR}/tools/quality/check-qml-resources.ps1"
     )
 
+    # A key added to the high-contrast table without the matching Theme.qml delegation is dead
+    # weight: the table says the key follows the system palette while the property keeps the
+    # product colour, and no test notices. This keeps the table and its delegate in step in both
+    # directions, and the script asserts its own check count so a broken parse cannot pass.
+    dvs_add_test(
+        NAME quality.theme-mapping
+        LAYER unit
+        MODULE app
+        TIMEOUT 60
+        COMMAND
+            "${DVS_POWERSHELL_EXECUTABLE}"
+            -NoLogo
+            -NoProfile
+            -File "${PROJECT_SOURCE_DIR}/tools/quality/check-theme-mapping.ps1"
+    )
+
     # A dependency edit that swaps a port or version quietly turns into a long rebuild later. The
     # baseline names every installed package; drift fails here with the exact entries.
     dvs_add_test(
