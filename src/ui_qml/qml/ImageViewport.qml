@@ -41,6 +41,17 @@ Item {
     // Annotation drag gesture (select tool) and the text-click guard.
     property bool annotationDragActive: false
 
+    // Assistive technology gets nothing from a bare Item, and this pane is the main content
+    // surface, so it announces itself: which pane it is, what it currently shows, and the fit
+    // state a sighted user reads off the picture itself. The three strings are plain properties
+    // so a contract case can assert them without reaching into attached-property internals.
+    readonly property string slotName: viewport.slot === 3 ? qsTr("对比视图 B") : viewport.slot === 4 ? qsTr("差异视图") : qsTr("主视图 A")
+    readonly property string accessibleName: viewport.title.length > 0 ? qsTr("%1 · %2").arg(viewport.slotName).arg(viewport.title) : viewport.slotName
+    readonly property string accessibleDescription: viewport.imageUrl.length > 0 ? qsTr("已载入图像，适配比例 %1%").arg(Math.round(viewport.fitScale * 100)) : qsTr("尚无图像")
+    Accessible.role: Accessible.Pane
+    Accessible.name: viewport.accessibleName
+    Accessible.description: viewport.accessibleDescription
+
     readonly property alias image: previewImage
     // Fit scale of the displayed image (fit-window base), forwarded so the workspace
     // status bar can report the physical display percentage.

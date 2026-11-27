@@ -1211,4 +1211,41 @@ TEST(MainQmlContractTests, EveryImageViewportIsWiredToItsWorkspaceAndCommandHud)
     }
 }
 
+// The pane is the main content surface, so it must announce itself to assistive technology: an
+// empty or duplicated name makes A, B and the difference view indistinguishable to a screen
+// reader. The viewport publishes the three strings for exactly this check, which walks every
+// instantiation instead of naming the current ones.
+TEST(MainQmlContractTests, EveryImageViewportAnnouncesWhichPaneItIs) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+
+    QImage image(32, 32, QImage::Format_ARGB32);
+    image.fill(QColor(10, 20, 30));
+    ASSERT_TRUE(harness.imageReview.openPrimaryImage(std::move(image), QStringLiteral("image-a")));
+    ASSERT_TRUE(harness.activateWorkspace(1));
+    harness.settle();
+
+    QStringList announcedSlots;
+    int panes = 0;
+    for (QQuickItem* const item : harness.root->findChildren<QQuickItem*>()) {
+        if (item->metaObject()->indexOfProperty("accessibleName") < 0) {
+            continue;
+        }
+        ++panes;
+        const QString slotName = item->property("slotName").toString();
+        const QString name = item->property("accessibleName").toString();
+        const QString description = item->property("accessibleDescription").toString();
+        EXPECT_FALSE(slotName.isEmpty()) << "a pane must name its slot";
+        EXPECT_FALSE(name.isEmpty()) << "a pane must announce something";
+        EXPECT_TRUE(name.startsWith(slotName))
+            << name.toStdString() << " must start with its slot name";
+        EXPECT_FALSE(description.isEmpty()) << "a pane must describe what it currently shows";
+        EXPECT_FALSE(announcedSlots.contains(slotName))
+            << "two panes must not announce the same slot: " << slotName.toStdString();
+        announcedSlots.append(slotName);
+    }
+    EXPECT_GE(panes, 1) << "the image workspace must instantiate at least one viewport";
+}
+
 } // namespace dvs::ui
