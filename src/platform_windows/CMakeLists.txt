@@ -2,6 +2,7 @@ add_library(
     dvs_windows_support
     STATIC
         src/support/Module.cpp
+    src/support/SystemAppearance.cpp
         src/support/AtomicFilePublisher.cpp
         src/support/AtomicFilePublisherTestHooks.h
         src/support/ProcessTelemetry.cpp

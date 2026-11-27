@@ -1,6 +1,7 @@
 #include "dvs/ui/DesktopApplication.h"
 
 #include "dvs/application/MediaPaths.h"
+#include "dvs/platform/SystemAppearance.h"
 #include "dvs/platform/SystemMotionPreferences.h"
 #include "dvs/ui/ClipExportController.h"
 #include "dvs/ui/ColorClipboardController.h"
@@ -509,6 +510,13 @@ public:
         engine->rootContext()->setContextProperty(
             QStringLiteral("systemMotionEnabled"),
             QVariant::fromValue(dvs::platform::systemAnimationsEnabled()));
+
+        // DS-03: whether Windows is in a high-contrast theme. Published as a plain bool for
+        // the same reason as the motion signal: it is read at engine setup, and a user who
+        // flips the setting while the app runs gets it on the next start.
+        engine->rootContext()->setContextProperty(
+            QStringLiteral("systemHighContrast"),
+            QVariant::fromValue(dvs::platform::highContrastEnabled()));
         diagnosticsProbe_ = std::make_unique<DiagnosticsProbe>();
         engine->rootContext()->setContextProperty(QStringLiteral("dvsDiagnostics"),
                                                   diagnosticsProbe_.get());
