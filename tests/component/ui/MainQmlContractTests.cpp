@@ -19009,6 +19009,12 @@ TEST(MainQmlContractTests, CompactTransportPanelHeightLeavesNoUnexplainedPixels)
     const qreal leadInset = yInPanel(tracks);
     const qreal clearanceInset = yInPanel(bar) - (yInPanel(tracks) + tracks->height());
     const qreal trailInset = transport->height() - (yInPanel(bar) + bar->height());
+    // A negative inset means a row is painted outside the panel band. The height sum still adds
+    // up in that case, because the same pixels are counted twice, so a residual-only check
+    // cannot see it: each inset is therefore also required to be non-negative.
+    EXPECT_GE(leadInset, 0.0) << "the lead inset must not be negative";
+    EXPECT_GE(clearanceInset, 0.0) << "the clearance inset must not be negative";
+    EXPECT_GE(trailInset, 0.0) << "the trail inset must not be negative";
     const qreal stackedRowSum = tracks->height() + bar->height();
     const qreal residual =
         transport->height() - (stackedRowSum + leadInset + clearanceInset + trailInset);
