@@ -112,17 +112,23 @@ Rectangle {
     border.color: Theme.border
     clip: true
 
-    Column {
+    // The rows are positioned with anchors and explicit heights, not a Column/Grid. A
+    // positioner recomputes during the render loop's polish pass, so a sidebar that drops into
+    // the compact tier kept the taller pre-resize row offsets until the next frame and left the
+    // file list only 26 px. Anchors follow `compact` immediately, so the list gets the room the
+    // current tier allows in the same frame as the height change.
+    Item {
         id: header
         width: parent.width - 20
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: 10
-        spacing: control.compact ? 4 : 8
+        readonly property int rowGap: control.compact ? 4 : 8
 
         // The close button anchors to the right and the title takes what remains, so the row
         // keeps working at any panel width instead of relying on a hardcoded width budget.
         Item {
+            id: titleRow
             width: parent.width
             height: control.compact ? 30 : 34
 
@@ -148,15 +154,22 @@ Rectangle {
                 onClicked: control.closeRequested()
             }
         }
-        Grid {
+        // Hand-positioned 2x2 block: a Grid would carry its compact row height into its own
+        // polish pass, which is exactly the stale geometry this header no longer tolerates.
+        Item {
+            id: actions
             objectName: "videoFolderActions"
             width: parent.width
-            columns: 2
-            spacing: Theme.spaceMicro
+            height: 2 * folderTab.height + Theme.spaceMicro
+            anchors.top: titleRow.bottom
+            anchors.topMargin: header.rowGap
 
             ReviewActionButton {
-                width: (parent.width - parent.spacing) / 2
-                implicitHeight: control.compact ? 30 : 40
+                id: folderTab
+                width: (actions.width - Theme.spaceMicro) / 2
+                height: control.compact ? 30 : 40
+                anchors.left: parent.left
+                anchors.top: parent.top
                 leftPadding: Theme.spaceMicro
                 rightPadding: Theme.spaceMicro
                 objectName: "videoFolderTab"
@@ -167,8 +180,11 @@ Rectangle {
                 onClicked: control.showRecent = false
             }
             ReviewActionButton {
-                width: (parent.width - parent.spacing) / 2
-                implicitHeight: control.compact ? 30 : 40
+                width: folderTab.width
+                height: folderTab.height
+                anchors.left: folderTab.right
+                anchors.leftMargin: Theme.spaceMicro
+                anchors.top: parent.top
                 leftPadding: Theme.spaceMicro
                 rightPadding: Theme.spaceMicro
                 objectName: "videoRecentTab"
@@ -179,8 +195,11 @@ Rectangle {
                 onClicked: control.showRecent = true
             }
             ReviewActionButton {
-                width: (parent.width - parent.spacing) / 2
-                implicitHeight: control.compact ? 30 : 40
+                width: folderTab.width
+                height: folderTab.height
+                anchors.left: parent.left
+                anchors.top: folderTab.bottom
+                anchors.topMargin: Theme.spaceMicro
                 leftPadding: Theme.spaceMicro
                 rightPadding: Theme.spaceMicro
                 objectName: "videoFolderChooseButton"
@@ -188,8 +207,12 @@ Rectangle {
                 onClicked: control.chooseFolderRequested()
             }
             ReviewActionButton {
-                width: (parent.width - parent.spacing) / 2
-                implicitHeight: control.compact ? 30 : 40
+                width: folderTab.width
+                height: folderTab.height
+                anchors.left: folderTab.right
+                anchors.leftMargin: Theme.spaceMicro
+                anchors.top: folderTab.bottom
+                anchors.topMargin: Theme.spaceMicro
                 leftPadding: Theme.spaceMicro
                 rightPadding: Theme.spaceMicro
                 objectName: "videoFolderRefreshButton"
@@ -199,7 +222,10 @@ Rectangle {
             }
         }
         Text {
+            id: folderPathRow
             width: parent.width
+            anchors.top: actions.bottom
+            anchors.topMargin: header.rowGap
             text: control.showRecent ? qsTr("最近打开") : (control.folderModel && control.folderModel.folderName.length > 0 ? control.folderModel.folderName : qsTr("请选择本地文件夹"))
             color: Theme.mutedText
             elide: Text.ElideMiddle
@@ -210,13 +236,19 @@ Rectangle {
             }
         }
         Text {
+            id: hintRow
             width: parent.width
             visible: !control.compact
+            anchors.top: folderPathRow.bottom
+            anchors.topMargin: header.rowGap
             elide: Text.ElideRight
             text: control.showRecent ? qsTr("%1 项 · 上限 50").arg(control.folderModel ? control.folderModel.recentFiles.length : 0) : (control.folderModel && control.folderModel.scanning ? qsTr("正在读取文件列表…") : qsTr("%1 个媒体文件 · 点击即打开").arg(control.folderModel ? control.folderModel.fileCount : 0))
             color: Theme.mutedText
             font.pixelSize: Theme.fontSecondary
         }
+        // The last visible row decides the height, so the list's top edge follows the tier in
+        // the same frame instead of waiting for a positioner pass.
+        height: hintRow.visible ? hintRow.y + hintRow.height : folderPathRow.y + folderPathRow.height
     }
 
     ListView {
