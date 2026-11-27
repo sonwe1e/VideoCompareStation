@@ -32,3 +32,11 @@ function colourFor(key, systemWindow, systemWindowText, base) {
         return systemWindowText;
     return base;
 }
+// The platform publishes SPI_GETHIGHCONTRAST as a plain bool. Anything that is not a real
+// boolean means "the platform said nothing usable", and the product palette stays: a missing
+// context property reads as undefined, and a stringified value must not be truthy. Failing
+// safe matters more than being permissive here, because the wrong answer changes every colour
+// on screen.
+function highContrastFromContext(value) {
+    return value === true;
+}

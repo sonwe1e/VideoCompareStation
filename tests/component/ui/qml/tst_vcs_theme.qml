@@ -77,6 +77,16 @@ Item {
         // DS-03 (owner decision A): the Windows high-contrast theme is followed, not ignored. The
     // mapping is a pure table, so it is asserted directly: the first version of these cases
     // looped over helper functions that did not exist, which made them look green while blind.
+    function test_high_contrast_flag_only_accepts_a_real_true() {
+        // A missing context property reads as undefined in an isolated harness, and a wrong
+        // answer here would repaint the whole product.
+        compare(Hc.highContrastFromContext(undefined), false);
+        compare(Hc.highContrastFromContext(null), false);
+        compare(Hc.highContrastFromContext(false), false);
+        compare(Hc.highContrastFromContext("true"), false, "a string is not a boolean");
+        compare(Hc.highContrastFromContext(1), false, "a number is not a boolean");
+        compare(Hc.highContrastFromContext(true), true);
+    }
     function test_high_contrast_backgrounds_follow_the_system_window() {
         const keys = ["canvas", "window", "panel", "panelElevated", "control"];
         for (let index = 0; index < keys.length; ++index) {

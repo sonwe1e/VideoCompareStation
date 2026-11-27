@@ -24,7 +24,7 @@ QtObject {
     // Published by DesktopApplication from SPI_GETHIGHCONTRAST. Deliberately a plain
     // property, not readonly: a harness assigns it directly to exercise the branch, the same
     // contract Motion.reduced uses. Absent means "the platform said nothing" = product palette.
-    property bool highContrast: (typeof systemHighContrast !== "undefined") ? Boolean(systemHighContrast) : false
+    property bool highContrast: Hc.highContrastFromContext(typeof systemHighContrast !== "undefined" ? systemHighContrast : undefined)
     readonly property color canvas: highContrast ? Hc.colourFor("canvas", systemPalette.window, systemPalette.windowText, Base.canvas) : Base.canvas
     readonly property color window: highContrast ? Hc.colourFor("window", systemPalette.window, systemPalette.windowText, Base.window) : Base.window
     readonly property var headerBackground: Base.headerBackground
