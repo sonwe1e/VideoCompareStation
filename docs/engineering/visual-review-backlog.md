@@ -178,3 +178,9 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
   - **图片一半没有依据**：`src/ui_qml/src/workspace/ImageTaskHost.cpp`、`include/dvs/ui/ImageTaskHost.h`、`tests/component/ui/ImageTaskHostTests.cpp`、`qml/Main.qml` 里都**没有** 12 或任何标签数上限；`ImageTaskHost.h:68` 提到的 limit 是"任务/堆内存"限额，不是标签数。
   - 两种可能：**(a)** 图片标签确实无上限 → 文档错，应改文档（或补实现）；**(b)** 上限在尚未搜到的应用层。
   - 关闭方式：先确认 (a)/(b)，再决定改文档还是补实现。**不要直接照文档数字加一个上限**——那会把一个未经确认的文档句子变成代码约束。
+## 窄屏（≤ 900 px 逻辑宽）布局缺陷（2026-11-27 新发现）
+
+| 编号 | 状态 | 内容 |
+| --- | --- | --- |
+| UX-NARROW-01 | 待修复 | 819 px 逻辑宽（175% 缩放）下传输栏 `transportMarkInButton` 与 `firstButton` **重叠**；`ui.player_osc` 的紧凑读数用例直接报出。窄档应换行或收纳，不得挤压到覆盖。 |
+| UX-NARROW-02 | 待修复 | 同一窄档下文件侧栏紧凑列表高度测得 **26 px**（健康值 60 px），`ui.video_file_sidebar` 的 `test_compactFolderKeepsClickableRowsWithError` 因此失败；需判断是产品在窄档下的最小行高缺失，还是布局未 stabilise（参考 D-040）。 |
