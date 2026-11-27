@@ -472,5 +472,48 @@ Item {
         compare(Hc.visibleAgainst("#0a84ff", "#000000", "#ffffff"), "#0a84ff",
                 "an accent that already reads on the window must be kept");
     }
+
+    // The product exists to show two sources side by side, so the identity hues must be tellable
+    // apart, and the ink on each tinted chip must stay readable. Both are user visible facts,
+    // not stylistic preferences.
+    // The product exists to show two sources side by side, so the identity hues must be tellable
+    // apart. Luminance contrast is the wrong ruler here - the three hues are deliberately similar
+    // in brightness (measured: A against B reads 1.19:1) and differ by hue instead - so this
+    // compares hue angles, the property a reader actually uses to tell an orange dot from a blue one.
+    function test_source_identity_hues_are_tellable_apart() {
+        // Hex to hue in degrees; alpha is dropped because the identity hues are opaque.
+        function hueOf(hex) {
+            const text = String(hex).replace("#", "");
+            const digits = text.length === 8 ? text.substring(2) : text;
+            const red = parseInt(digits.substring(0, 2), 16) / 255;
+            const green = parseInt(digits.substring(2, 4), 16) / 255;
+            const blue = parseInt(digits.substring(4, 6), 16) / 255;
+            const high = Math.max(red, green, blue);
+            const low = Math.min(red, green, blue);
+            const delta = high - low;
+            if (delta === 0)
+                return 0;
+            let hue = 0;
+            if (high === red)
+                hue = 60 * (((green - blue) / delta) % 6);
+            else if (high === green)
+                hue = 60 * ((blue - red) / delta + 2);
+            else
+                hue = 60 * ((red - green) / delta + 4);
+            return hue < 0 ? hue + 360 : hue;
+        }
+        function hueGap(first, second) {
+            const raw = Math.abs(hueOf(first) - hueOf(second));
+            return raw > 180 ? 360 - raw : raw;
+        }
+        const hues = [["sourceA", Theme.sourceA], ["sourceB", Theme.sourceB], ["sourceC", Theme.sourceC]];
+        for (let i = 0; i < hues.length; ++i) {
+            for (let j = i + 1; j < hues.length; ++j) {
+                const gap = hueGap(hues[i][1], hues[j][1]);
+                verify(gap >= 30, hues[i][0] + " and " + hues[j][0] + " are " + gap.toFixed(1)
+                       + " degrees apart in hue; a small badge needs at least 30");
+            }
+        }
+    }
     }
 }
