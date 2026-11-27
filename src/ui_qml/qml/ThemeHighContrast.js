@@ -40,3 +40,11 @@ function colourFor(key, systemWindow, systemWindowText, base) {
 function highContrastFromContext(value) {
     return value === true;
 }
+// The one call Theme.qml makes for each mapped key. It lives here so the whole chain - flag,
+// mapping, fallback - is covered by the suite rather than only its two halves: a binding that
+// forgot the flag would keep every colour on the system palette even with high contrast off.
+function resolvedColour(key, highContrast, systemWindow, systemWindowText, base) {
+    if (highContrast !== true)
+        return base;
+    return colourFor(key, systemWindow, systemWindowText, base);
+}

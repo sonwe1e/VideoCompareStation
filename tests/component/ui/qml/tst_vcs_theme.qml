@@ -77,6 +77,21 @@ Item {
         // DS-03 (owner decision A): the Windows high-contrast theme is followed, not ignored. The
     // mapping is a pure table, so it is asserted directly: the first version of these cases
     // looped over helper functions that did not exist, which made them look green while blind.
+    function test_flag_off_keeps_every_key_on_the_product_palette() {
+        // The chain, not its halves: with high contrast off, even a mapped key must stay put.
+        const keys = Hc.mappedKeys();
+        verify(keys.length >= 10);
+        for (let index = 0; index < keys.length; ++index) {
+            const colour = Hc.resolvedColour(keys[index], false, "#000000", "#ffffff", "#123456");
+            compare(String(colour), "#123456", keys[index] + " must keep the product colour when the flag is off");
+        }
+    }
+
+    function test_flag_on_resolves_mapped_keys_and_keeps_the_rest() {
+        compare(String(Hc.resolvedColour("panel", true, "#000000", "#ffffff", "#123456")), "#000000");
+        compare(String(Hc.resolvedColour("primaryText", true, "#000000", "#ffffff", "#123456")), "#ffffff");
+        compare(String(Hc.resolvedColour("accent", true, "#000000", "#ffffff", "#123456")), "#123456");
+    }
     function test_high_contrast_flag_only_accepts_a_real_true() {
         // A missing context property reads as undefined in an isolated harness, and a wrong
         // answer here would repaint the whole product.
