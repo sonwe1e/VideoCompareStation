@@ -38,12 +38,20 @@ $ErrorActionPreference = 'Stop'
 $repositoryRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 
 if ([string]::IsNullOrWhiteSpace($ZipPath)) {
-    $packageDirectory = Join-Path $repositoryRoot 'out\package\zip'
-    $newest = Get-ChildItem -LiteralPath $packageDirectory -Filter 'CompareStation-*.zip' -File -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending |
-        Select-Object -First 1
+    # Look where packages actually land, not only where old ones were archived: the build tree
+    # holds the package CPack just produced, while out/package/zip keeps every earlier archive.
+    # Choosing from one directory only is how this verifier spent a session checking an eleven day
+    # old archive while the freshly built package went unverified.
+    $candidateDirectories = @(
+        (Join-Path $repositoryRoot 'out\build\release'),
+        (Join-Path $repositoryRoot 'out\package\zip')
+    )
+    $candidates = foreach ($directory in $candidateDirectories) {
+        Get-ChildItem -LiteralPath $directory -Filter 'CompareStation-*.zip' -File -ErrorAction SilentlyContinue
+    }
+    $newest = @($candidates) | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($null -eq $newest) {
-        throw "no package under $packageDirectory; run 'cpack --preset release-zip' first"
+        throw "no package under $($candidateDirectories -join ' or '); run 'cpack --preset release-zip' first"
     }
     $ZipPath = $newest.FullName
 }
