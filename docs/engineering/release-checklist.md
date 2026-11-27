@@ -7,7 +7,7 @@
 | 口径 | 数字 | 说明 |
 |---|---|---|
 | ctest 用例 | **1596** | 测试目标数，**新增一个 CTest 目标才会变** |
-| QML 函数（qmltestrunner） | 42（侧栏） | 往套件里加函数**不改变** ctest 总数 |
+| qmltestrunner `Totals`（侧栏） | **42** | 包含 `initTestCase`/`cleanupTestCase` 与数据驱动的每一行；**`function test_` 只有 34 个**，两者不是同一口径 |
 | C++ `TEST()` | 181（契约） | 同上 |
 
 > 报告"全量绿"必须写明 **`-TestJobs` 取值**。串行是验收口径，并发只作压力信号。
