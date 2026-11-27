@@ -25,7 +25,14 @@ ApplicationWindow {
     // bar on a 1366x768 display or at a display scale that shrinks the logical screen, so the
     // preferred size and both floors follow the available screen.
     // tst_layout_metrics.qml pins the arithmetic behind this binding.
-    readonly property var windowFit: LayoutMetrics.fitWindowToScreen(Screen.width, Screen.height, 1440, 900, 960, 640)
+    // The window sizes itself to the real screen so it never asks for more than the display can
+    // show. A harness that needs the 960 px design on a small display publishes a virtual screen
+    // size; absent means the real screen, which is what the product always uses.
+    // qmllint disable unqualified
+    readonly property real screenWidthForFit: (typeof dvsTestScreenWidth !== "undefined") ? Number(dvsTestScreenWidth) : Screen.width
+    readonly property real screenHeightForFit: (typeof dvsTestScreenHeight !== "undefined") ? Number(dvsTestScreenHeight) : Screen.height
+    // qmllint enable unqualified
+    readonly property var windowFit: LayoutMetrics.fitWindowToScreen(screenWidthForFit, screenHeightForFit, 1440, 900, 960, 640)
     width: windowFit.width
     height: windowFit.height
     minimumWidth: windowFit.minimumWidth

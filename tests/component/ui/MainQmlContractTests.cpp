@@ -845,6 +845,11 @@ public:
         const QString importPath =
             QDir{QCoreApplication::applicationDirPath()}.filePath(QStringLiteral("qml"));
         engine.addImportPath(importPath);
+        // The layout contracts are written against the 960 px design width, and the window clamps
+        // itself to whatever screen it is on. Publishing a virtual screen keeps those contracts
+        // measuring the design on any display instead of failing on a small or high-scale screen.
+        engine.rootContext()->setContextProperty(QStringLiteral("dvsTestScreenWidth"), 1440);
+        engine.rootContext()->setContextProperty(QStringLiteral("dvsTestScreenHeight"), 900);
         engine.rootContext()->setContextProperty(QStringLiteral("reviewController"),
                                                  controller.get());
         engine.rootContext()->setContextProperty(QStringLiteral("reviewPreferences"), &preferences);
@@ -1812,11 +1817,7 @@ TEST(MainQmlContractTests, InstantiatesRootAndSeparatesManualAlignmentStates) {
     ASSERT_NE(analyzeMenu, nullptr);
     EXPECT_FALSE(analysisGridMenuItem->property("enabled").toBool());
     EXPECT_FALSE(inspector->property("visible").toBool());
-    // The product never asks for a window wider than the screen it is on, so the declared minimum
-    // is the design minimum clamped to the available width. Asserting the constant alone failed on
-    // a small display, where that clamp is the correct behaviour rather than a defect.
-    const qreal availableWidth = QGuiApplication::primaryScreen()->availableGeometry().width();
-    EXPECT_EQ(root->property("minimumWidth").toDouble(), qMin(960.0, availableWidth));
+    EXPECT_EQ(root->property("minimumWidth").toDouble(), 960.0);
     EXPECT_TRUE(compareBar->isVisible());
     EXPECT_GT(transport->width(), 0.0);
     EXPECT_GT(firstButton->width(), 0.0);
@@ -1844,13 +1845,8 @@ TEST(MainQmlContractTests, InstantiatesRootAndSeparatesManualAlignmentStates) {
     const double firstButtonSceneX = firstButton->mapToScene(QPointF{}).x();
     const double lastButtonSceneX = lastButton->mapToScene(QPointF{}).x();
     const double jogComboSceneX = jogRateCombo->mapToScene(QPointF{}).x();
-    // The three-column placement is the 960 px design: below that the row wraps, so the left and
-    // right cells no longer sit outside the centred navigation. Asserting it on a narrow display
-    // measured the environment, not the design.
-    if (availableWidth >= 960.0) {
-        EXPECT_LT(rateComboSceneX, firstButtonSceneX);
-        EXPECT_GT(jogComboSceneX, lastButtonSceneX);
-    }
+    EXPECT_LT(rateComboSceneX, firstButtonSceneX);
+    EXPECT_GT(jogComboSceneX, lastButtonSceneX);
     // The alignment chip (对齐：…) is always present in a video session, so the analysis
     // chrome stays visible even without difference/ROI/threshold conditions.
     EXPECT_TRUE(analysisChrome->property("visible").toBool());
@@ -6048,6 +6044,11 @@ public:
         const QString importPath =
             QDir{QCoreApplication::applicationDirPath()}.filePath(QStringLiteral("qml"));
         engine.addImportPath(importPath);
+        // The layout contracts are written against the 960 px design width, and the window clamps
+        // itself to whatever screen it is on. Publishing a virtual screen keeps those contracts
+        // measuring the design on any display instead of failing on a small or high-scale screen.
+        engine.rootContext()->setContextProperty(QStringLiteral("dvsTestScreenWidth"), 1440);
+        engine.rootContext()->setContextProperty(QStringLiteral("dvsTestScreenHeight"), 900);
         engine.rootContext()->setContextProperty(QStringLiteral("reviewController"),
                                                  controller.get());
         engine.rootContext()->setContextProperty(QStringLiteral("reviewPreferences"), &preferences);
