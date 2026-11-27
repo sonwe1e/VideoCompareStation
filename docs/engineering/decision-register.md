@@ -151,6 +151,12 @@ UI 用例里用"等两次读数一致"来判断"布局稳定了"，看着稳妥�
 
 **判定**：加速本身是对的（专业播放器都有），但**归属错了**——它应该在 `JogStateMachine` 里，让 A/D、箭头、按钮、OSC 长按共享同一套加速曲线与 HUD/Esc 语义。
 
-**本轮不改代码**，理由是：把加速搬进 `JogStateMachine` 要重写它的 250 ms 阈值与媒体时钟走法及其测试（12 条 `JogKeyHandlerTests` + `JogStateMachine` 用例），不是一次能安全收尾的改动；先把决定和代价写清，避免下次又"顺手"分裂出第三种手势。
+**已落地（2026-11-27，`34b45df`）**：加速搬进 `JogStateMachine`——走带开始 300 ms 后步长由 1 帧变 5 帧并保持到松手；单次点按仍是 1 帧。提交给协调器的命令仍是 ±1：加速只改变"每个帧间隔要求走多远"，因此交互式走带流不变，不会退化成 5 帧的精确 seek。`HoldKeyHandler` 的重复模式与 `JogKeyHandler.arrowKeysEnabled` 一并删除（没有其他使用者），箭头回到 jog，HUD 与 Esc 取消与 A/D 完全一致。
+
+守卫用例：`JogKeyHandlerTests.ArrowAndLetterKeysDriveTheSameJogTransitions`（`←` 与 `A` 同一相位序列、同一命令序列，都置为 HUD/Esc 所看的活动态）、`JogStateMachineTests.WalkStepsOneFrameThenFiveFramesAfterTheAccelerationThreshold`（点按 1 帧；30 fps 下加速前后同样 100 ms 分别走 3 帧与 15 帧；松手后两拍不再前进）、`MainQmlContractTests.HeldArrowKeyDrivesTheJogHudAndEscapeExactlyLikeTheLetterKey`（真实 QML：`jogActive`、HUD 文本、`jogging`、Esc 取消、失活停止，箭头与 A 的观测逐项相等）。
+
+**负向控制**：把加速系数改回 1（恒 1 帧）、重新构建、只跑新加速用例 → 失败原文：
+`error: Expected equality of these values: host.submittedSteps.size() - stepsAtThreshold Which is: 3 / 15U Which is: 15 / after 300 ms of walking each frame interval must carry five frames`；把源码按备份逐字节还原并为 `JogStateMachine.cpp` 重新构建后，jog/hold 32/32、`MainQmlContractTests` 178/178 全绿。
+**未验证**：真机键盘自动重复（用例发送的是合成 `QKeyEvent`，不是 OS 重复）；真机计时精度与手感未走查。
 
 **规则**：**等价按键（`←` 与 `A`）的同一种手势必须走同一条实现**。新增手势前先问"这是不是已经在别处有实现"。
