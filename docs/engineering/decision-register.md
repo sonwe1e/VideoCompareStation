@@ -126,3 +126,19 @@ UI 用例里用"等两次读数一致"来判断"布局稳定了"，看着稳妥�
 
 实施成本（B）：平台层一次 `SPI_GETHIGHCONTRAST` 查询 → 暴露为 QML 可绑定对象 → 焦点环取色改为绑定该对象 → 42 个站点里**只有使用 `Theme.focus` 作焦点色**的那些需要改；纯静态主题下不做全量替换。分两步走：先加检测与可绑定属性（可测），再逐站点接管（可分批）。
 
+
+## D-043 · 每帧发布态的分配是设计必需，不做复用
+
+**问题**：PERF-01 把上传暂存改为跨帧复用后，`GpuFrameSet`（slot 向量）与 `GpuFrameResource` 仍每帧分配。是否也要复用？
+
+**结论：不复用。这是不可变发布契约的固有代价，不是缺陷。**
+
+证据：
+- `GpuFrameSet` 是 `final`，只能经 `create(context, frameId, std::vector<GpuFrameSlot>)` 构造，全部访问器为 `const`（`const&` / `std::span<const>` / 指向 const 的指针），并**按值持有** `slots_`。
+- `FrameMailbox` 持有 `std::shared_ptr<const GpuFrameSet>`：发布新帧时旧帧**仍可能被持有**；`D3d11ComparisonRenderer` 另持有 `pixelProbeBatchSet_`。复用同一块 slot 存储 = 与渲染线程的数据竞争。
+- 单帧成本为一次 `make_shared` + 一次向量 move（60 fps ≈ 120 次分配/秒），相对纹理上传可忽略。
+
+**防回归**：`a95f59f` 新增 `GpuTransferActorTests.PublishedSetKeepsItsOwnSlotsWhenTheNextFrameIsPublished`——发布 A → 持有 A → 发布 B → 断言 A 的 `frameId`、slot 数量、每 slot 的 source 与 `GpuFrameResource` 身份不变，且 `A.get() != B.get()`、`slots().data()` 不同。
+**负向控制（独立做过两次，两种破坏方式）**：实现者的做法（复用静态 slot 向量 + span）与我的做法（每帧重发首个 set，使 A/B 为同一对象）**都**让该用例失败；生产代码已 `git checkout` 还原，`git diff --stat -- src` 为空。
+
+**若将来要再评估**：只有在真机上用分配探针/ETW 证明该分配在 60 fps 场景中可见时才值得重开；当前**没有任何测量**支持它。
