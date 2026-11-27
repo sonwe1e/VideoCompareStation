@@ -19316,8 +19316,44 @@ TEST(MainQmlContractTests, CompactTransportPanelHeightLeavesNoUnexplainedPixels)
 }
 
 } // namespace
-} // namespace dvs::ui
 
+// The viewport was split out of the workspace file and now receives its two collaborators through
+// required properties. Omitting one of those arguments is only a QML warning: the object still
+// constructs, with a null it will dereference at runtime, and no existing case notices. This walks
+// every instantiation and fails if either property is missing, which is the shape a new site would
+// take if someone copies an instantiation and drops a line.
+TEST(MainQmlContractTests, EveryImageViewportIsWiredToItsWorkspaceAndCommandHud) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+
+    QImage image(32, 32, QImage::Format_ARGB32);
+    image.fill(QColor(10, 20, 30));
+    ASSERT_TRUE(harness.imageReview.openPrimaryImage(std::move(image), QStringLiteral("image-a")));
+    ASSERT_TRUE(harness.activateWorkspace(1));
+    harness.settle();
+
+    QList<QQuickItem*> viewports;
+    for (QQuickItem* const item : harness.root->findChildren<QQuickItem*>()) {
+        if (item->metaObject()->indexOfProperty("workspace") >= 0 &&
+            item->metaObject()->indexOfProperty("commandHud") >= 0) {
+            viewports.append(item);
+        }
+    }
+    ASSERT_FALSE(viewports.isEmpty())
+        << "the image workspace must instantiate at least one viewport";
+
+    for (QQuickItem* const viewport : viewports) {
+        const QVariant workspace = viewport->property("workspace");
+        const QVariant commandHud = viewport->property("commandHud");
+        EXPECT_TRUE(workspace.value<QObject*>() != nullptr)
+            << "every viewport needs its workspace; a missing argument is only a warning at load";
+        EXPECT_TRUE(commandHud.value<QObject*>() != nullptr)
+            << "every viewport needs the command hud it reads its visibility from";
+    }
+}
+
+} // namespace dvs::ui
 int main(int argumentCount, char* arguments[]) {
     dvs::ui::configureGraphicsBackend();
     QGuiApplication application{argumentCount, arguments};
