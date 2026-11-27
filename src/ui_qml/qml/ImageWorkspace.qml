@@ -829,23 +829,6 @@ Rectangle {
         return Math.min(0, Math.max(containerSize - drawSize, centered + (0.5 - pan) * drawSize));
     }
 
-    // The drag-selection rectangle, shared by the slot viewports and the wipe/fade overlays.
-    component ImageMarqueeRect: Rectangle {
-        required property bool active
-        required property point start
-        required property point current
-
-        z: 25
-        visible: active
-        x: Math.min(start.x, current.x)
-        y: Math.min(start.y, current.y)
-        width: Math.abs(current.x - start.x)
-        height: Math.abs(current.y - start.y)
-        color: Theme.selectionFill
-        border.color: Theme.accent
-        border.width: 1
-    }
-
     function mapToImage(view, mouseX, mouseY) {
         const img = view.image;
         if (!imageReview || !img || img.sourceSize.width <= 0 || img.sourceSize.height <= 0)
@@ -1289,29 +1272,6 @@ Rectangle {
             "width": box.width,
             "height": box.height
         };
-    }
-
-    // Deterministic checkerboard behind transparent regions (cell scaled to the viewport),
-    // so partial alpha reads as a blend against known colors instead of the dark void. Both
-    // tones are true neutral grays at the previous lightness levels; the old #22262e/#383e4a
-    // pair leaned blue and could tint color judgment.
-    component CheckerboardBackground: Canvas {
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-        onPaint: {
-            const ctx = getContext("2d");
-            if (!ctx)
-                return;
-            const cell = Math.max(8, Math.min(16, Math.round(Math.max(width, height) / 56)));
-            ctx.fillStyle = Theme.checkerboardDark;
-            ctx.fillRect(0, 0, width, height);
-            ctx.fillStyle = Theme.checkerboardLight;
-            for (let y = 0; y < height; y += cell) {
-                const offset = (y / cell) % 2 === 0 ? 0 : cell;
-                for (let x = offset; x < width; x += cell * 2)
-                    ctx.fillRect(x, y, cell, cell);
-            }
-        }
     }
 
     // UX-13 S2 compact-chrome tier (docs/plans/ux13-narrow-window-redesign.md §2 D2): the
@@ -2290,113 +2250,6 @@ Rectangle {
         }
     }
 
-    component CropHandle: Item {
-        id: handleArea
-
-        required property string handleMode
-        required property Item targetViewport
-        required property var overlayParent
-
-        width: 22
-        height: 22
-        z: 32
-
-        // Corner L-bracket decoration
-        Item {
-            anchors.fill: parent
-            visible: handleArea.handleMode === "tl" || handleArea.handleMode === "tr" || handleArea.handleMode === "bl" || handleArea.handleMode === "br"
-
-            Rectangle {
-                width: 14
-                height: 3
-                color: Theme.cropHandle
-                x: handleArea.handleMode.indexOf("l") !== -1 ? 10 : (parent.width - 10 - width)
-                y: handleArea.handleMode.indexOf("t") !== -1 ? 10 : (parent.height - 10 - height)
-
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: -1
-                    z: -1
-                    color: "transparent"
-                    border.color: Theme.cropHandleHalo
-                    border.width: 1
-                }
-            }
-            Rectangle {
-                width: 3
-                height: 14
-                color: Theme.cropHandle
-                x: handleArea.handleMode.indexOf("l") !== -1 ? 10 : (parent.width - 10 - width)
-                y: handleArea.handleMode.indexOf("t") !== -1 ? 10 : (parent.height - 10 - height)
-
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: -1
-                    z: -1
-                    color: "transparent"
-                    border.color: Theme.cropHandleHalo
-                    border.width: 1
-                }
-            }
-        }
-
-        // Edge horizontal pill (t, b)
-        Rectangle {
-            visible: handleArea.handleMode === "t" || handleArea.handleMode === "b"
-            anchors.centerIn: parent
-            width: 18
-            height: 4
-            radius: 2
-            color: Theme.cropHandle
-
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: -1
-                radius: 2
-                z: -1
-                color: "transparent"
-                border.color: Theme.cropHandleHalo
-                border.width: 1
-            }
-        }
-
-        // Edge vertical pill (l, r)
-        Rectangle {
-            visible: handleArea.handleMode === "l" || handleArea.handleMode === "r"
-            anchors.centerIn: parent
-            width: 4
-            height: 18
-            radius: 2
-            color: Theme.cropHandle
-
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: -1
-                radius: 2
-                z: -1
-                color: "transparent"
-                border.color: Theme.cropHandleHalo
-                border.width: 1
-            }
-        }
-    }
-
-    component ImagePixelGrid: PixelGrid {
-        required property Image imageItem
-        required property Item viewportItem
-
-        x: Math.max(0, imageItem.x)
-        y: Math.max(0, imageItem.y)
-        width: Math.max(0, Math.min(viewportItem.width, imageItem.x + imageItem.width) - x)
-        height: Math.max(0, Math.min(viewportItem.height, imageItem.y + imageItem.height) - y)
-        originX: imageItem.x - x
-        originY: imageItem.y - y
-        stepX: imageItem.sourceSize.width > 0 ? imageItem.width / imageItem.sourceSize.width : 0
-        stepY: imageItem.sourceSize.height > 0 ? imageItem.height / imageItem.sourceSize.height : 0
-        requested: control.pixelGridEnabled && imageItem.status === Image.Ready
-        nearest: !imageItem.smooth
-    }
-
     component ImageViewport: Item {
         id: viewport
 
@@ -2497,6 +2350,7 @@ Rectangle {
 
         ImagePixelGrid {
             objectName: "imagePixelGrid-" + viewport.slot
+            pixelGridEnabled: control.pixelGridEnabled
             imageItem: previewImage
             viewportItem: viewport
         }
@@ -6202,6 +6056,7 @@ Rectangle {
 
                     ImagePixelGrid {
                         objectName: "imagePixelGrid-wipeA"
+                        pixelGridEnabled: control.pixelGridEnabled
                         imageItem: wipePrimaryImage
                         viewportItem: wipeOverlay
                     }
@@ -6230,6 +6085,7 @@ Rectangle {
                         }
                         ImagePixelGrid {
                             objectName: "imagePixelGrid-wipeB"
+                            pixelGridEnabled: control.pixelGridEnabled
                             imageItem: wipeSecondaryImage
                             viewportItem: wipeClip
                         }
@@ -6495,6 +6351,7 @@ Rectangle {
 
                     ImagePixelGrid {
                         objectName: "imagePixelGrid-fade"
+                        pixelGridEnabled: control.pixelGridEnabled
                         imageItem: fadePrimaryImage
                         viewportItem: fadeOverlay
                     }

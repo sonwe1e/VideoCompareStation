@@ -39,6 +39,10 @@
         <file alias="EmptyReviewView.qml">qml/EmptyReviewView.qml</file>
         <file alias="ImageWorkspace.qml">qml/ImageWorkspace.qml</file>
         <file alias="ImageWorkspaceShortcuts.qml">qml/ImageWorkspaceShortcuts.qml</file>
+        <file alias="CheckerboardBackground.qml">qml/CheckerboardBackground.qml</file>
+        <file alias="ImageMarqueeRect.qml">qml/ImageMarqueeRect.qml</file>
+        <file alias="ImagePixelGrid.qml">qml/ImagePixelGrid.qml</file>
+        <file alias="CropHandle.qml">qml/CropHandle.qml</file>
         <file alias="ImageTaskTabs.qml">qml/ImageTaskTabs.qml</file>
         <file alias="VideoTaskTabs.qml">qml/VideoTaskTabs.qml</file>
         <file alias="ImageEditDialogs.qml">qml/ImageEditDialogs.qml</file>
