@@ -548,5 +548,22 @@ Item {
             compare(choose.y, refresh.y);
             compare(sidebar.width, Theme.fileSidebarWidthDefault);
         }
+        function test_compactTitleKeepsTheItemCountThatTheCompactTierHides() {
+            const title = findChild(sidebar, "videoFolderTitle");
+            verify(title !== null, "the header title must exist");
+            sidebar.showRecent = false;
+            sidebar.height = 640;
+            wait(30);
+            compare(title.text, "文件与历史", "a tall panel shows the plain title");
+            sidebar.height = 320;
+            wait(30);
+            const list = findChild(sidebar, "videoFolderFileList");
+            verify(list.count > 0, "the fixture has entries to count");
+            verify(title.text.indexOf("·") >= 0, "the compact title carries the count that the hidden row would show: " + title.text);
+            verify(title.text.indexOf(String(list.count)) >= 0, "the count must be the visible list count: " + title.text + " vs " + list.count);
+            sidebar.height = 640;
+            wait(30);
+        }
+
     }
 }

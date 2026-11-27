@@ -139,7 +139,10 @@ Rectangle {
                     rightMargin: 6
                     verticalCenter: parent.verticalCenter
                 }
-                text: qsTr("文件与历史")
+                objectName: "videoFolderTitle"
+                // The compact tier hides the item-count row to keep the list usable, so the count
+                // moves into the title instead of disappearing: the same information, no height.
+                text: control.compact && !control.showRecent && files.count > 0 ? qsTr("文件与历史 · %1").arg(files.count) : qsTr("文件与历史")
                 color: Theme.primaryText
                 elide: Text.ElideRight
                 font.bold: true
