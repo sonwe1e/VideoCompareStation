@@ -426,5 +426,25 @@ Item {
         compare(Hc.readableAgainst("#ffffff", "#ffffff", "#000000"), "#000000", "white on white must fall back rather than disappear");
         compare(Hc.readableAgainst("#123456", "#101010", "#eeeeee"), "#eeeeee", "a dark hue on a dark surface must fall back");
     }
+
+    // The owner chose option A: follow the system palette for surfaces and text. The semantic
+    // colours are the exception the decision names, so they are guarded here rather than left to
+    // memory - a later batch that mapped accentPanel would flatten the source identity colour the
+    // product exists to show, and nothing else in the suite would notice.
+    function test_semantic_colours_stay_out_of_the_contrast_table() {
+        const keys = ["inverseText", "disabledText",
+            "accent", "accentText", "accentFill", "accentHover", "accentPressed", "accentPanel", "accentBorder",
+            "error", "errorPanel", "errorBorder", "errorText",
+            "warning", "warningPanel", "warningBorder", "warningText",
+            "success", "successFill", "successBorder", "successPanel",
+            "sourceA", "sourceABackground", "sourceABorder",
+            "sourceB", "sourceBBackground", "sourceBBorder",
+            "sourceC", "sourceCBackground", "sourceCBorder", "sourceInk"];
+        for (let index = 0; index < keys.length; ++index) {
+            // A typo here would make the guard vacuous: the key must be a real palette entry.
+            verify(typeof Theme[keys[index]] === "string", keys[index] + " must exist in the palette");
+            verify(!Hc.isMapped(keys[index]), keys[index] + " must keep its product colour");
+        }
+    }
     }
 }
