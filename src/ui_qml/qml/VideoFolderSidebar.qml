@@ -99,6 +99,9 @@ Rectangle {
         }
     }
     readonly property bool compact: height < 460
+    // The compact tier hides the count row to protect the list height, so the header title carries
+    // the same number instead, and it follows whichever list the panel is showing.
+    readonly property int visibleItemCount: control.showRecent ? recentFiles.count : files.count
     readonly property int anchorRow: folderModel ? (folderModel.openPending ? folderModel.pendingRow : folderModel.currentRow) : -1
     signal chooseFolderRequested
     signal fileRequested(int row)
@@ -142,7 +145,7 @@ Rectangle {
                 objectName: "videoFolderTitle"
                 // The compact tier hides the item-count row to keep the list usable, so the count
                 // moves into the title instead of disappearing: the same information, no height.
-                text: control.compact && !control.showRecent && files.count > 0 ? qsTr("文件与历史 · %1").arg(files.count) : qsTr("文件与历史")
+                text: control.compact && control.visibleItemCount > 0 ? qsTr("文件与历史 · %1").arg(control.visibleItemCount) : qsTr("文件与历史")
                 color: Theme.primaryText
                 elide: Text.ElideRight
                 font.bold: true

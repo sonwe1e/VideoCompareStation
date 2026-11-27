@@ -25,6 +25,7 @@ Item {
         ]
         ListElement { fileName: "clip1.mp4"; fileUrl: "file:///videos/clip1.mp4"; fileIsImage: false }
         ListElement { fileName: "clip2.mp4"; fileUrl: "file:///videos/clip2.mp4"; fileIsImage: false }
+        ListElement { fileName: "clip3.mp4"; fileUrl: "file:///videos/clip3.mp4"; fileIsImage: false }
     }
 
     Dvs.VideoFolderSidebar {
@@ -561,6 +562,16 @@ Item {
             verify(list.count > 0, "the fixture has entries to count");
             verify(title.text.indexOf("·") >= 0, "the compact title carries the count that the hidden row would show: " + title.text);
             verify(title.text.indexOf(String(list.count)) >= 0, "the count must be the visible list count: " + title.text + " vs " + list.count);
+            // The fixture deliberately holds more folder entries than recent ones, so this can tell
+            // "follows the visible tab" apart from "always counts the folder list".
+            sidebar.height = 320;
+            sidebar.showRecent = true;
+            wait(30);
+            const recent = findChild(sidebar, "videoRecentFileList");
+            verify(recent.count > 0, "the fixture has recent entries to count");
+            verify(recent.count !== list.count, "the two counts must differ or this cannot discriminate");
+            verify(title.text.indexOf(String(recent.count)) >= 0, "the recent tab must show its own count: " + title.text + " vs " + recent.count);
+            sidebar.showRecent = false;
             sidebar.height = 640;
             wait(30);
         }
