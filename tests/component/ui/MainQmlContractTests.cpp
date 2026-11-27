@@ -18899,6 +18899,196 @@ TEST(MainQmlContractTests, VideoTabsIssueRestoreSyncAdoptsOrRewritesTheActiveRec
         QStringList{QUrl::fromLocalFile(foreign).toString()});
 }
 
+// UX ledger 2026-11-26 (docs/plans/ux-polish-2026-11-26.md): the 960x640 chrome evidence measured
+// transport.height = 139, and 139 - 80 - 42 = 17 left 17 px unexplained. The 80 px bar figure was
+// measured in the wide tier, where the row spacing is spaceMain = 8; at the 960 px design floor
+// the compact tier runs the same bar at spaceMicro = 4, and the measured decomposition is:
+//   139 = 4 (spaceMicro lead-in) + 42 (timeline) + 13 (thumb clearance)
+//         + 76 (bar: 40 playback row + 4 spacing + 32 range row) + 4 (spaceMicro trail-out).
+// The 16 px readout rides INSIDE the bar band (readoutOverlay), so it spends no height. Every
+// pixel is a designed row or a documented inset; the exact values are pinned here, so a silently
+// inserted spacer, retuned inset or extra visible row fails with the per-child dump.
+TEST(MainQmlContractTests, CompactTransportPanelHeightLeavesNoUnexplainedPixels) {
+    QTemporaryDir temporaryDirectory;
+    ASSERT_TRUE(temporaryDirectory.isValid());
+    std::vector<std::filesystem::path> videoPaths;
+    for (const char name : {'a', 'b', 'c'}) {
+        videoPaths.push_back(std::filesystem::path{
+            (temporaryDirectory.filePath(QString{"transport-height-%1.mp4"}.arg(QLatin1Char{name})))
+                .toStdWString()});
+        QFile file{QString::fromStdWString(videoPaths.back().wstring())};
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_GT(file.write("transport-height-source", 22), 0);
+    }
+    const auto rate = domain::RationalRate::create(30, 1);
+    ASSERT_TRUE(rate);
+
+    WorkspaceHarness harness;
+    ASSERT_TRUE(installValidatedVideoSet(harness.snapshot, videoPaths, rate.value(), 120, 400'000));
+    harness.snapshot->sessionState = domain::SessionState::kReady;
+    harness.snapshot->playbackState = domain::PlaybackState::kPaused;
+    harness.snapshot->displayedFrame = domain::FrameId{41};
+    ASSERT_TRUE(harness.create()) << harness.error;
+    // The case is about the compact tier at the declared 960 px design floor, not the host
+    // display: a frameless window keeps the requested client area on any screen, and the
+    // harness already publishes a virtual 1440x900 screen for the window fit.
+    harness.window->setFlag(Qt::FramelessWindowHint, true);
+    harness.window->show();
+    harness.settle();
+    harness.window->resize(960, 640);
+    harness.settle();
+    harness.settleAnimations();
+    ASSERT_EQ(harness.window->width(), 960);
+    ASSERT_GE(harness.window->height(), 640);
+    // The evidence capture that recorded 139 px ran with an in/out range set; keep the same
+    // session state so the range row is populated and the overlay decision is the measured one.
+    ASSERT_TRUE(QMetaObject::invokeMethod(harness.root.get(), "setInPoint"));
+    harness.settle();
+    ASSERT_TRUE(QMetaObject::invokeMethod(harness.root.get(), "setOutPoint"));
+    harness.settle();
+
+    auto* const transport = harness.root->findChild<QQuickItem*>(QStringLiteral("transport"));
+    auto* const panel = harness.root->findChild<QQuickItem*>(QStringLiteral("oscPanel"));
+    auto* const bar = harness.root->findChild<QQuickItem*>(QStringLiteral("transportBar"));
+    auto* const tracks = harness.root->findChild<QQuickItem*>(QStringLiteral("timelineSlider"));
+    auto* const readout = harness.root->findChild<QQuickItem*>(QStringLiteral("oscReadout"));
+    ASSERT_NE(transport, nullptr);
+    ASSERT_NE(panel, nullptr);
+    ASSERT_NE(bar, nullptr);
+    ASSERT_NE(tracks, nullptr);
+    ASSERT_NE(readout, nullptr);
+    ASSERT_TRUE(transport->isVisible());
+    ASSERT_TRUE(harness.root->property("compactChrome").toBool())
+        << "the 960x640 floor window must sit inside the compact tier; window="
+        << harness.window->width() << "x" << harness.window->height();
+    ASSERT_TRUE(transport->property("compactChrome").toBool());
+    ASSERT_TRUE(transport->property("docked").toBool())
+        << "a three-source session docks the panel the 139 px evidence measured";
+    ASSERT_TRUE(transport->property("readoutOverlay").toBool())
+        << "the compact readout must ride inside the bar band instead of owning a row";
+
+    const auto itemText = [](const QQuickItem* item) {
+        return item->objectName().isEmpty() ? QStringLiteral("<anonymous>") : item->objectName();
+    };
+    const auto yInPanel = [transport](const QQuickItem* item) {
+        return item->mapToItem(transport, QPointF{0.0, 0.0}).y();
+    };
+
+    QStringList rows;
+    for (QQuickItem* child : panel->childItems()) {
+        if (!child->isVisible() || child->height() <= 0.0) {
+            continue;
+        }
+        rows << QStringLiteral("%1 y=%2 h=%3")
+                    .arg(itemText(child))
+                    .arg(yInPanel(child))
+                    .arg(child->height());
+    }
+    QQuickItem* barColumn = nullptr;
+    for (QQuickItem* child : bar->childItems()) {
+        if (child->property("spacing").isValid()) {
+            barColumn = child;
+            break;
+        }
+    }
+    ASSERT_NE(barColumn, nullptr) << "the transport bar must keep its row positioner";
+    QStringList layers;
+    qreal layerHeightSum = 0.0;
+    int visibleLayers = 0;
+    for (QQuickItem* layer : barColumn->childItems()) {
+        if (!layer->isVisible() || layer->height() <= 0.0) {
+            continue;
+        }
+        layers << QStringLiteral("%1 h=%2").arg(itemText(layer)).arg(layer->height());
+        layerHeightSum += layer->height();
+        ++visibleLayers;
+    }
+    const qreal barSpacing = barColumn->property("spacing").toReal();
+    const qreal layerSpacingSum = std::max(0, visibleLayers - 1) * barSpacing;
+
+    const qreal leadInset = yInPanel(tracks);
+    const qreal clearanceInset = yInPanel(bar) - (yInPanel(tracks) + tracks->height());
+    const qreal trailInset = transport->height() - (yInPanel(bar) + bar->height());
+    const qreal stackedRowSum = tracks->height() + bar->height();
+    const qreal residual =
+        transport->height() - (stackedRowSum + leadInset + clearanceInset + trailInset);
+
+    QStringList measurement;
+    measurement << QStringLiteral(
+                       "window=%1x%2 dpr=%3 compactChrome=%4 docked=%5 readoutOverlay=%6")
+                       .arg(harness.window->width())
+                       .arg(harness.window->height())
+                       .arg(QString::number(harness.window->devicePixelRatio(), 'g', 4))
+                       .arg(harness.root->property("compactChrome").toBool())
+                       .arg(transport->property("docked").toBool())
+                       .arg(transport->property("readoutOverlay").toBool());
+    measurement << QStringLiteral("panel=%1x%2 transport.height=%3")
+                       .arg(panel->width())
+                       .arg(panel->height())
+                       .arg(transport->height());
+    measurement << QStringLiteral("visible panel children with height > 0 (%1):").arg(rows.size());
+    for (const QString& row : rows) {
+        measurement << QStringLiteral("  %1").arg(row);
+    }
+    measurement << QStringLiteral("bar layers (%1): %2; spacing=%3")
+                       .arg(visibleLayers)
+                       .arg(layers.join(QStringLiteral(", ")))
+                       .arg(barSpacing);
+    measurement << QStringLiteral("insets: lead=%1 clearance=%2 trail=%3")
+                       .arg(leadInset)
+                       .arg(clearanceInset)
+                       .arg(trailInset);
+    measurement << QStringLiteral("arithmetic: %1 + %2 + %3 + %4 + %5 = %6; panel=%7 residual=%8")
+                       .arg(leadInset)
+                       .arg(tracks->height())
+                       .arg(clearanceInset)
+                       .arg(bar->height())
+                       .arg(trailInset)
+                       .arg(leadInset + tracks->height() + clearanceInset + bar->height() +
+                            trailInset)
+                       .arg(transport->height())
+                       .arg(residual);
+    const std::string measurementText = measurement.join(QLatin1Char{'\n'}).toStdString();
+
+    // Docked, the panel fills the control: one more way for a panel-level inset or spacer to
+    // appear without any row changing.
+    EXPECT_DOUBLE_EQ(panel->height(), transport->height()) << measurementText;
+
+    // The readout is 16 px tall, but it is painted inside the bar band. Pin that geometry: if it
+    // ever becomes a stacked row, the panel would grow by its height and this case must say so.
+    EXPECT_GE(yInPanel(readout), yInPanel(bar) - 1.0) << measurementText;
+    EXPECT_LE(yInPanel(readout) + readout->height(), yInPanel(bar) + bar->height() + 1.0)
+        << "the readout must ride inside the bar band, not own a row\n"
+        << measurementText;
+
+    // The bar is a Column: the visible layer heights plus its own spacing are its whole height.
+    EXPECT_EQ(visibleLayers, 2) << measurementText;
+    EXPECT_NEAR(layerHeightSum + layerSpacingSum, bar->height(), 1.0)
+        << "transport bar pixels do not add up:\n"
+        << measurementText;
+    EXPECT_DOUBLE_EQ(layerHeightSum, 72.0) << "playback row 40 + range row 32\n" << measurementText;
+    EXPECT_DOUBLE_EQ(layerSpacingSum, 4.0)
+        << "the compact tier spends exactly one spaceMicro step between its layers\n"
+        << measurementText;
+    EXPECT_DOUBLE_EQ(bar->height(), 76.0) << measurementText;
+
+    // The panel: the two stacked rows plus the three documented insets, with the exact values
+    // the feature spec and the QML comments name. A retuned inset fails even though it is
+    // "explained" by the live spacing/padding read.
+    EXPECT_EQ(rows.size(), 3) << measurementText;
+    EXPECT_DOUBLE_EQ(leadInset, 4.0) << "spaceMicro lead-in above the timeline\n"
+                                     << measurementText;
+    EXPECT_DOUBLE_EQ(tracks->height(), 42.0) << measurementText;
+    EXPECT_DOUBLE_EQ(clearanceInset, 13.0)
+        << "the 13 px thumb-clearance gap between the timeline and the bar\n"
+        << measurementText;
+    EXPECT_DOUBLE_EQ(trailInset, 4.0) << "spaceMicro trail-out below the bar\n" << measurementText;
+    EXPECT_NEAR(residual, 0.0, 1.0)
+        << "unexplained pixels appeared in the compact transport panel:\n"
+        << measurementText;
+    EXPECT_DOUBLE_EQ(transport->height(), 139.0) << measurementText;
+}
+
 } // namespace
 } // namespace dvs::ui
 
