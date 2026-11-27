@@ -191,4 +191,4 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 
 | UX-IMG-REDO-01 | **已定性并补覆盖（2026-11-27）** | 异步失败路径行为正确；补了空掩膜的异步用例，负向控制可失败。 |
 | UX-JOG-01 | **已修复，待真机走查**（2026-11-27，`24e0d2b`） | 加速期间 **jog HUD 只显示标称速率**（`◀◀ 1.0×`），而实际每个帧间隔走 5 帧。修复：`JogStateMachine::stepFrames()`（1 或 5，由 `poll()` 维护，阈值只此一处）经 `ReviewController.jogStepFrames` 与既有 `jogStateChanged` 投到 QML；加速时追加 ` · 5 帧/步`（`◀◀ 1.0× · 5 帧/步`），无障碍名为 `反向 1.0 倍，每步 5 帧`，未加速与释放后文案不变。验证：`ui.MainQmlContractTests` 179/179（新用例断言加速前/中/后与无障碍名）、`ui.JogStateMachine` 与 `ui.JogKeyHandler` 24/24、`ui.ReviewControllerTests` 107/107、`ui.player_osc` 通过、format / format-check / QML format-check / QML lint 全 0；负向控制把 `stepFrames_` 硬编码回 1 后，新用例在 "after 300 ms of walking the jog HUD must name the effective five-frame step"（Actual: false）失败。仍待真机走查。 |
-| UX-JOG-02 | 待定（取舍） | 加速**从走带开始起算 300 ms**，按下后约 **550 ms** 才生效。若改为从按下起算需重写三条媒体时钟/速率用例；真机手感未测，暂不改。 |
+| ~~UX-JOG-02~~ | **已撤回（2026-11-27）** | 按下到加速 550 ms（250 按住 + 300 走带）是**有测试钉住的设计**，且与系统键盘重复约 500 ms 同量级；见 D-045。**没有参照点就判"太慢"是我的错**。 |
