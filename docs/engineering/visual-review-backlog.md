@@ -182,5 +182,6 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 
 | 编号 | 状态 | 内容 |
 | --- | --- | --- |
-| UX-NARROW-01 | 待修复 | 819 px 逻辑宽（175% 缩放）下传输栏 `transportMarkInButton` 与 `firstButton` **重叠**；`ui.player_osc` 的紧凑读数用例直接报出。窄档应换行或收纳，不得挤压到覆盖。 |
-| UX-NARROW-02 | 待修复 | 同一窄档下文件侧栏紧凑列表高度测得 **26 px**（健康值 60 px），`ui.video_file_sidebar` 的 `test_compactFolderKeepsClickableRowsWithError` 因此失败；需判断是产品在窄档下的最小行高缺失，还是布局未 stabilise（参考 D-040）。 |
+| ~~UX-NARROW-01~~ | **已撤回（2026-11-27）**：隔离跑 `ui.player_osc` 通过；见 `INFRA-SEQ-01`。 |
+| ~~UX-NARROW-02~~ | **已撤回（2026-11-27）**：隔离跑 `ui.video_file_sidebar` 2/2 通过；见 `INFRA-SEQ-01`。 |
+| INFRA-SEQ-01 | 待修复（测试基础设施） | `ui.player_osc` 与 `ui.video_file_sidebar` **同批运行**时互相干扰：出现 `transportMarkInButton overlaps firstButton`、`folder list height 26` 等失败；**各自隔离运行均通过**（前者 RUN=0，后者 2/2）。复现命令：`-TestRegex '^ui\.(player_osc|video_file_sidebar\.)'`。需查明串扰来源（窗口/鼠标抓取/弹窗残留）或让两套件不共享进程状态。 |
