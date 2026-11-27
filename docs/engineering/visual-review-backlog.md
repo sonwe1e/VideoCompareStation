@@ -195,4 +195,4 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 | CQ-01b | 进行中（切片 1 完成，`3c9c481`） | `ImageWorkspace.qml` 约 9131 行（**行数以 `git diff --stat` 为准**，两个行数计数器口径不一致）。切片 1：11 个 `Shortcut` → `ImageWorkspaceShortcuts.qml`（104 行，qrc 已登记，契约套件 179/179）。**下一刀**：`component ImageViewport`（1480 行）搬到独立文件。**搬不动的部分**：根 `Keys` 处理器（焦点附着 + 两个局部 id），需独立切片。 |
 | INFRA-COUPLING-01 | **已修（2026-11-28）** | 新增 `EveryImageViewportIsWiredToItsWorkspaceAndCommandHud`：遍历所有带 `workspace`/`commandHud` 的子项并断言非空。负向控制：删掉一个 `workspace: control` → 该用例失败；恢复后通过。 |
 
-| INFRA-NORENDER | 待办（基础设施） | `tst_video_file_sidebar` 的 17 条失败全在 `settleContextMenu()`：弹窗 `contentItem.height` 需要**渲染一帧**才稳定，而该 harness 的 `wait()` 不产生帧。需要让等待辅助函数强制渲染（如 `waitForRendering` 1 参形式 + `grabImage`），而不是在产品里绕。**不得为此放宽断言。** |
+| INFRA-NORENDER | **已修（2026-11-28）** | `settleContextMenu()` 现在在测量前循环 `waitForRendering` + `grabImage` 强制渲染一帧。`^ui\.video_file_sidebar\.` 由 24/17 → **全绿**，断言一条未改。 |

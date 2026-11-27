@@ -97,6 +97,14 @@ Item {
             // turned two real interaction failures into opaque ctest Timeouts
             // (out/verification/final-ui-fullmatrix.log, 2026-10-24).
             const menu = findChild(sidebar, "videoFileContextMenu");
+            // A popup content column lays out during the render loop, and this harness does not
+            // render unless something asks it to: wait() alone leaves the height at zero forever
+            // and every menu interaction then fails as if the product were broken. Ask for real
+            // frames (grabImage forces one; waitForRendering waits for it) before measuring.
+            for (let attempt = 0; attempt < 10 && menu.contentItem.height <= 8; ++attempt) {
+                waitForRendering(sidebar);
+                grabImage(sidebar);
+            }
             tryVerify(function() { return menu.contentItem.height > 8; }, 1500);
         }
 
