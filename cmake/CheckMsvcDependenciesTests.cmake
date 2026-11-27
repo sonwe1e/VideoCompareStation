@@ -7,7 +7,7 @@ foreach(requiredVariable DVS_TEST_ROOT DVS_NINJA_EXECUTABLE)
 endforeach()
 
 set(domainObject "src/domain/CMakeFiles/dvs_domain.dir/src/ComparisonSelection.cpp.obj")
-set(uiObject "tests/component/ui/CMakeFiles/dvs_main_qml_contract_tests.dir/MainQmlContractTests.cpp.obj")
+set(uiObject "tests/component/ui/CMakeFiles/dvs_main_qml_contract_tests.dir/MainQmlContractTestsTabs.cpp.obj")
 set(modelObject "src/ui_qml/CMakeFiles/dvs_ui_models.dir/src/playback/ReviewController.cpp.obj")
 set(bridgeObject "src/ui_qml/CMakeFiles/dvs_ui_d3d11_bridge.dir/src/image/ImageReviewController.cpp.obj")
 set(domainHeaders
@@ -42,7 +42,7 @@ set(checkCount 0)
 foreach(case core-only healthy-ui empty-ui missing-header unrecorded-ui
              healthy-production-ui missing-model-header empty-bridge stale-recorded-header)
     math(EXPR checkCount "${checkCount} + 1")
-    set(expectedFailureObject "MainQmlContractTests.cpp.obj")
+    set(expectedFailureObject "MainQmlContractTestsTabs.cpp.obj")
     set(sourceDir "${fixtureRoot}/${case}/source")
     set(binaryDir "${fixtureRoot}/${case}/build")
     file(MAKE_DIRECTORY "${binaryDir}")

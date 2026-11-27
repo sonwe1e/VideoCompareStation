@@ -280,7 +280,22 @@ dvs_add_gtest(
 
 add_executable(
     dvs_main_qml_contract_tests
-    MainQmlContractTests.cpp
+    MainQmlContractTestsMain.cpp
+    MainQmlContractTestsShell.cpp
+    MainQmlContractTestsLayout.cpp
+    MainQmlContractTestsTransport.cpp
+    MainQmlContractTestsSessionLifecycle.cpp
+    MainQmlContractTestsSourceStrip.cpp
+    MainQmlContractTestsFocusModes.cpp
+    MainQmlContractTestsImageEdit.cpp
+    MainQmlContractTestsImageWorkspace.cpp
+    MainQmlContractTestsProbeReadouts.cpp
+    MainQmlContractTestsInput.cpp
+    MainQmlContractTestsShortcuts.cpp
+    MainQmlContractTestsIssues.cpp
+    MainQmlContractTestsFolders.cpp
+    MainQmlContractTestsCompactChrome.cpp
+    MainQmlContractTestsTabs.cpp
     ViewportPixelScaleTests.cpp
 )
 target_link_libraries(
@@ -293,11 +308,8 @@ target_link_libraries(
 
 dvs_apply_project_warnings(dvs_main_qml_contract_tests)
 
-# This suite is one very large translation unit of real-window cases. Optimized builds hit C1128
-# (the COFF section budget) on it, which broke the release configuration and therefore
-# packaging while debug stayed fine. /bigobj raises only that format limit; it has no runtime
-# effect. Splitting the file is the real fix and is tracked separately.
-target_compile_options(dvs_main_qml_contract_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
+# The suite is split into topic translation units (MainQmlContractTests*.cpp), so no translation
+# unit approaches the COFF section budget and the former /bigobj workaround is gone.
 set_target_properties(
     dvs_main_qml_contract_tests
     PROPERTIES FOLDER "Tests/Component/UI"

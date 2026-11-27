@@ -107,7 +107,7 @@ check_object_dependencies(
     "src/ui_qml/include/dvs/ui/ImageReviewController.h"
 )
 check_object_dependencies(
-    "tests/component/ui/CMakeFiles/dvs_main_qml_contract_tests.dir/MainQmlContractTests.cpp.obj" FALSE
+    "tests/component/ui/CMakeFiles/dvs_main_qml_contract_tests.dir/MainQmlContractTestsTabs.cpp.obj" FALSE
     "src/ui_qml/include/dvs/ui/ReviewController.h"
     "src/ui_qml/include/dvs/ui/ImageReviewController.h"
 )
