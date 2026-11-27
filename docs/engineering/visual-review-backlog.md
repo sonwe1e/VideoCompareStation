@@ -182,9 +182,9 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 
 | 编号 | 状态 | 内容 |
 | --- | --- | --- |
-| INFRA-SCREEN-02 | 待定性（第一条假设已否） | `ui.video_file_sidebar` 的 `test_compactFolderKeepsClickableRowsWithError` 稳定失败：`folder list height 26 (sidebar 320, error lines 33)`；`test_keyboardMenuOpenAndEscape` 亦失败。已排除"测试根高度被窗口裁"（改成 900 无效）。下一步：worktree 检出 `43976a3` 做决定性对比。**不得改阈值让它变绿。** |
-| INFRA-SCREEN-02 | 待定性（第一条假设已否） | `ui.video_file_sidebar` 的 `test_compactFolderKeepsClickableRowsWithError` 稳定失败：`folder list height 26 (sidebar 320, error lines 33)`；`test_keyboardMenuOpenAndEscape` 亦失败。已排除"测试根高度被窗口裁"（改成 900 无效）。下一步：worktree 检出 `43976a3` 做决定性对比。**不得改阈值让它变绿。** |
-| INFRA-SCREEN-02 | 待定性（第一条假设已否） | `ui.video_file_sidebar` 的 `test_compactFolderKeepsClickableRowsWithError` 稳定失败：`folder list height 26 (sidebar 320, error lines 33)`；`test_keyboardMenuOpenAndEscape` 亦失败。已排除"测试根高度被窗口裁"（改成 900 无效）。下一步：worktree 检出 `43976a3` 做决定性对比。**不得改阈值让它变绿。** |
+| INFRA-SCREEN-02 | **已定性：环境依赖，与近期改动无关**（2026-11-28） | `tst_video_file_sidebar` / `tst_player_osc` 加载的产品 QML **自 `43976a3` 起未改动**（该提交后仅 6 个 ImageWorkspace 相关文件变化），故失败与拆分、jog、HUD 全部无关。会话期间主屏从 819×614 逻辑变到 2194×1234@175%，而这两套件的窗口尺寸由屏幕推导。**需要的是测试基础设施改造（钉死窗口尺寸），不是产品修改；不得放宽阈值。** |
+| INFRA-SCREEN-02 | **已定性：环境依赖，与近期改动无关**（2026-11-28） | `tst_video_file_sidebar` / `tst_player_osc` 加载的产品 QML **自 `43976a3` 起未改动**（该提交后仅 6 个 ImageWorkspace 相关文件变化），故失败与拆分、jog、HUD 全部无关。会话期间主屏从 819×614 逻辑变到 2194×1234@175%，而这两套件的窗口尺寸由屏幕推导。**需要的是测试基础设施改造（钉死窗口尺寸），不是产品修改；不得放宽阈值。** |
+| INFRA-SCREEN-02 | **已定性：环境依赖，与近期改动无关**（2026-11-28） | `tst_video_file_sidebar` / `tst_player_osc` 加载的产品 QML **自 `43976a3` 起未改动**（该提交后仅 6 个 ImageWorkspace 相关文件变化），故失败与拆分、jog、HUD 全部无关。会话期间主屏从 819×614 逻辑变到 2194×1234@175%，而这两套件的窗口尺寸由屏幕推导。**需要的是测试基础设施改造（钉死窗口尺寸），不是产品修改；不得放宽阈值。** |
 | PERF-01 | **已结案**（`d183eab` + `a95f59f` + D-043） | 上传**暂存**跨帧复用（稳态零增长，有可失败计数测试）；**发布态存储判为设计必需**（不可变帧集 + 旧集仍可被持有的竞争风险），已加守卫用例防"优化掉"。**未验证**：真硬件渲染。 |
 
 | RES-17PX | **已测清（`c61007f`）** | 139 = 4 + 42 + 13 + 76 + 4，残差 0；旧算式的 80 px 是**非紧凑档**栏高。守卫用例钉住分解 + 三个内边距非负。 |
