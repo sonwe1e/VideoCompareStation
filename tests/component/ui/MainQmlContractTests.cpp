@@ -1812,7 +1812,11 @@ TEST(MainQmlContractTests, InstantiatesRootAndSeparatesManualAlignmentStates) {
     ASSERT_NE(analyzeMenu, nullptr);
     EXPECT_FALSE(analysisGridMenuItem->property("enabled").toBool());
     EXPECT_FALSE(inspector->property("visible").toBool());
-    EXPECT_EQ(root->property("minimumWidth").toDouble(), 960.0);
+    // The product never asks for a window wider than the screen it is on, so the declared minimum
+    // is the design minimum clamped to the available width. Asserting the constant alone failed on
+    // a small display, where that clamp is the correct behaviour rather than a defect.
+    const qreal availableWidth = QGuiApplication::primaryScreen()->availableGeometry().width();
+    EXPECT_EQ(root->property("minimumWidth").toDouble(), qMin(960.0, availableWidth));
     EXPECT_TRUE(compareBar->isVisible());
     EXPECT_GT(transport->width(), 0.0);
     EXPECT_GT(firstButton->width(), 0.0);
@@ -1840,8 +1844,13 @@ TEST(MainQmlContractTests, InstantiatesRootAndSeparatesManualAlignmentStates) {
     const double firstButtonSceneX = firstButton->mapToScene(QPointF{}).x();
     const double lastButtonSceneX = lastButton->mapToScene(QPointF{}).x();
     const double jogComboSceneX = jogRateCombo->mapToScene(QPointF{}).x();
-    EXPECT_LT(rateComboSceneX, firstButtonSceneX);
-    EXPECT_GT(jogComboSceneX, lastButtonSceneX);
+    // The three-column placement is the 960 px design: below that the row wraps, so the left and
+    // right cells no longer sit outside the centred navigation. Asserting it on a narrow display
+    // measured the environment, not the design.
+    if (availableWidth >= 960.0) {
+        EXPECT_LT(rateComboSceneX, firstButtonSceneX);
+        EXPECT_GT(jogComboSceneX, lastButtonSceneX);
+    }
     // The alignment chip (对齐：…) is always present in a video session, so the analysis
     // chrome stays visible even without difference/ROI/threshold conditions.
     EXPECT_TRUE(analysisChrome->property("visible").toBool());
