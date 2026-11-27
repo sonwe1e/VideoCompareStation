@@ -55,3 +55,48 @@ function resolvedColour(key, highContrast, systemWindow, systemWindowText, base)
         return base;
     return colourFor(key, systemWindow, systemWindowText, base);
 }
+// A third of the palette exists to carry meaning: accent, success, warning, error and the source
+// identity hues. Mapping them onto the two system colours would erase the distinction the product
+// is for, so they keep the product colour. Two of them also sit on a mapped surface, though, and
+// a product colour chosen for a dark window can vanish on a light one. `readableAgainst` is the
+// answer for those: keep the meaning when the pair is legible, fall back to the system text
+// colour when it is not. 4.5 is the WCAG AA body text threshold.
+var kMinimumContrastRatio = 4.5;
+
+function channelLuminance(value) {
+    const channel = value / 255;
+    return channel <= 0.03928 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+}
+
+// Accepts "#rrggbb" and "#aarrggbb"; the alpha byte is ignored because a blended colour is a
+// property of what it is drawn over, which this table cannot know.
+function relativeLuminance(hex) {
+    let text = String(hex).replace("#", "");
+    if (text.length === 8)
+        text = text.substring(2);
+    if (text.length !== 6)
+        return 0;
+    const red = parseInt(text.substring(0, 2), 16);
+    const green = parseInt(text.substring(2, 4), 16);
+    const blue = parseInt(text.substring(4, 6), 16);
+    if (isNaN(red) || isNaN(green) || isNaN(blue))
+        return 0;
+    return 0.2126 * channelLuminance(red) + 0.7152 * channelLuminance(green) + 0.0722 * channelLuminance(blue);
+}
+
+function contrastRatio(first, second) {
+    const a = relativeLuminance(first);
+    const b = relativeLuminance(second);
+    const brighter = Math.max(a, b);
+    const darker = Math.min(a, b);
+    return (brighter + 0.05) / (darker + 0.05);
+}
+
+// `base` is the product colour, `surface` the mapped one it is drawn on. A colour that already
+// clears the threshold is returned untouched, so the common case costs nothing and the meaning
+// survives; otherwise the system text colour is guaranteed to read on the system window.
+function readableAgainst(base, surface, systemWindowText) {
+    if (contrastRatio(base, surface) >= kMinimumContrastRatio)
+        return base;
+    return systemWindowText;
+}

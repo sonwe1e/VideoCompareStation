@@ -405,5 +405,26 @@ Item {
             probe.destroy();
             uiProbe.destroy();
         }
+
+    function test_contrast_ratio_of_black_on_white_is_the_maximum() {
+        const ratio = Hc.contrastRatio("#000000", "#ffffff");
+        verify(Math.abs(ratio - 21) < 0.01, "black on white must be 21:1, got " + ratio);
+        verify(Math.abs(Hc.contrastRatio("#ffffff", "#000000") - ratio) < 0.0001, "the ratio must not depend on argument order");
+    }
+
+    function test_contrast_ratio_ignores_the_alpha_byte() {
+        verify(Math.abs(Hc.contrastRatio("#ffffffff", "#ff000000") - 21) < 0.01, "alpha must not change the ratio");
+        // The eight digit form is #aarrggbb, so red is #ffff0000 - the form I first wrote, #ff000000, is black.
+        verify(Math.abs(Hc.contrastRatio("#ff0000", "#0000ff") - Hc.contrastRatio("#ffff0000", "#ff0000ff")) < 0.0001, "the six and eight digit forms must agree");
+    }
+
+    function test_a_legible_product_colour_survives_high_contrast() {
+        compare(Hc.readableAgainst("#ffffff", "#000000", "#00ff00"), "#ffffff", "a legible colour must be returned untouched");
+    }
+
+    function test_an_illegible_product_colour_falls_back_to_the_system_text() {
+        compare(Hc.readableAgainst("#ffffff", "#ffffff", "#000000"), "#000000", "white on white must fall back rather than disappear");
+        compare(Hc.readableAgainst("#123456", "#101010", "#eeeeee"), "#eeeeee", "a dark hue on a dark surface must fall back");
+    }
     }
 }

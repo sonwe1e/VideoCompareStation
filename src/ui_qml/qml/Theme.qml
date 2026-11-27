@@ -51,8 +51,8 @@ QtObject {
     readonly property color primaryText: highContrast ? Hc.resolvedColour("primaryText", highContrast, systemWindow, systemWindowText, Base.primaryText) : Base.primaryText
     readonly property color secondaryText: highContrast ? Hc.resolvedColour("secondaryText", highContrast, systemWindow, systemWindowText, Base.secondaryText) : Base.secondaryText
     readonly property color mutedText: highContrast ? Hc.resolvedColour("mutedText", highContrast, systemWindow, systemWindowText, Base.mutedText) : Base.mutedText
-    readonly property var disabledText: Base.disabledText
-    readonly property var inverseText: Base.inverseText
+    readonly property color disabledText: highContrast ? Hc.readableAgainst(Base.disabledText, panel, systemWindowText) : Base.disabledText
+    readonly property color inverseText: highContrast ? Hc.readableAgainst(Base.inverseText, accentFill, systemWindowText) : Base.inverseText
     readonly property var accent: Base.accent
     readonly property var accentText: Base.accentText
     readonly property var accentFill: Base.accentFill
