@@ -62,6 +62,9 @@ class ImageEditController final : public QObject {
     Q_PROPERTY(
         bool smartSegmentAvailable READ smartSegmentAvailable NOTIFY smartSegmentStateChanged)
     Q_PROPERTY(QString smartSegmentStatus READ smartSegmentStatus NOTIFY smartSegmentStateChanged)
+    // True while a segmentation runs. Today the work is still synchronous, so a caller can only
+    // observe this from inside a test producer; the asynchronous path will drive it for real.
+    Q_PROPERTY(bool smartSegmentBusy READ smartSegmentBusy NOTIFY smartSegmentStateChanged)
 public:
     enum class ImageTransform {
         MirrorHorizontal,
@@ -205,6 +208,7 @@ public:
     // Optional SAM 2.1 AI smart segmentation
     [[nodiscard]] bool smartSegmentAvailable() const noexcept;
     [[nodiscard]] QString smartSegmentStatus() const;
+    [[nodiscard]] bool smartSegmentBusy() const;
     Q_INVOKABLE bool probeSmartSegment(const QString& explicitDir = QString());
     Q_INVOKABLE bool smartSegmentRect(int x, int y, int width, int height, bool tightCrop = true);
     // Test seam: substitutes mask inference so the post-processing can be exercised without
@@ -226,6 +230,9 @@ private:
     class Impl;
 
     void setStatus(QString text);
+
+    // Set for the duration of smartSegmentRect; the asynchronous path will own the same flag.
+    bool smartSegmentBusy_ = false;
 
     std::unique_ptr<Impl> impl_;
 };

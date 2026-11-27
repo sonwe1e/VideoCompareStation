@@ -1565,3 +1565,29 @@ TEST(ImageEditControllerTests, SmartSegmentWithStagedModelExecutesAndCanUndo) {
     EXPECT_LT(controller.imageWidth(), 100);
     EXPECT_LT(controller.imageHeight(), 100);
 }
+
+// The busy window has to cover the inference and nothing else: the producer runs inside it, and
+// an error return afterwards must not leave the interface claiming a segmentation is running.
+// Without it, the asynchronous path that replaces this call cannot tell a stale result from a
+// fresh one, so the flag is asserted here before that path exists.
+TEST(ImageEditControllerTests, SmartSegmentBusyCoversTheInferenceAndClearsOnFailures) {
+    ImageEditController controller;
+    setSource(controller, cornerImage(64, 64));
+    ASSERT_TRUE(controller.beginSession(
+        1, QStringLiteral("a.png"), QUrl::fromLocalFile(QStringLiteral("C:/tmp/a.png"))));
+    EXPECT_FALSE(controller.smartSegmentBusy());
+
+    bool busyInsideTheProducer = false;
+    controller.setSmartMaskProducerForTesting(
+        [&controller, &busyInsideTheProducer](const QImage& image, const QRect& box) {
+            static_cast<void>(box);
+            busyInsideTheProducer = controller.smartSegmentBusy();
+            QImage mask(image.size(), QImage::Format_Grayscale8);
+            mask.fill(0); // Degenerate: this case is about the flag, not about a successful cutout.
+            return mask;
+        });
+
+    EXPECT_FALSE(controller.smartSegmentRect(8, 8, 48, 48, true));
+    EXPECT_TRUE(busyInsideTheProducer) << "the inference must run inside the busy window";
+    EXPECT_FALSE(controller.smartSegmentBusy()) << "an error path must clear the flag";
+}

@@ -1959,8 +1959,39 @@ void ImageEditController::setSmartMaskProducerForTesting(
     impl_->smartMaskProducer = std::move(producer);
 }
 
+bool ImageEditController::smartSegmentBusy() const {
+    return smartSegmentBusy_;
+}
+
+// Clears the busy flag however the call leaves: every early return in smartSegmentRect is an
+// error path that must not leave the interface claiming a segmentation is still running.
+namespace {
+
+class BusyScope final {
+public:
+    BusyScope(bool& flag, const std::function<void()>& notify) : flag_(flag), notify_(notify) {
+        flag_ = true;
+        notify_();
+    }
+    ~BusyScope() {
+        flag_ = false;
+        notify_();
+    }
+    BusyScope(const BusyScope&) = delete;
+    BusyScope& operator=(const BusyScope&) = delete;
+
+private:
+    bool& flag_;
+    // Held by value: binding a reference to the temporary lambda would dangle by the time the
+    // destructor notifies, which is exactly how the first version of this scope broke five cases.
+    const std::function<void()> notify_;
+};
+
+} // namespace
+
 bool ImageEditController::smartSegmentRect(
     const int x, const int y, const int width, const int height, const bool tightCrop) {
+    const BusyScope busy(smartSegmentBusy_, [this] { emit smartSegmentStateChanged(); });
     if (!active()) {
         setStatus(tr("没有正在编辑的图片。"));
         return false;
