@@ -186,13 +186,24 @@ try {
             ($notes -match [regex]::Escape('DVS_DISABLE_SHELL_REGISTRATION'))
     }
 
+    # A payload can be complete and still be older than the newest product source change: the
+    # executable inside the zip is what the user runs, and an archive rebuilt around an old one
+    # looks identical otherwise. The freshness script reads that entry's timestamp from the zip
+    # rather than the zip's own, and compares it with the newest commit touching product source.
+    $freshness = & (Join-Path $PSScriptRoot 'check-package-freshness.ps1') `
+        -ZipPath $ZipPath `
+        -RepositoryRoot (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 2>&1
+    $freshnessExit = $LASTEXITCODE
+    Assert-That 'the packaged executable is not older than the newest product source commit' `
+        ($freshnessExit -eq 0) ([string]($freshness | Select-Object -Last 1))
+
     Write-Host ''
     Write-Host "checks=$checkCount failures=$failureCount"
     # One assertion (the byte comparison against the build tree) only applies when the package is at
-    # least as new as that build, so the total is allowed to be either 15 or 16 - and nothing lower,
+    # least as new as that build, so the total is allowed to be either 16 or 17 - and nothing lower,
     # which is what catches an anchor that silently skipped its checks.
-    if ($checkCount -lt 15 -or $checkCount -gt 16) {
-        throw "expected 15 or 16 checks but ran ${checkCount}: an assertion was skipped."
+    if ($checkCount -lt 16 -or $checkCount -gt 17) {
+        throw "expected 16 or 17 checks but ran ${checkCount}: an assertion was skipped."
     }
     if ($failureCount -ne 0) {
         throw "$failureCount of $checkCount checks failed."
