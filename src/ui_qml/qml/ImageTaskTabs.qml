@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import "VcsTheme.js" as Theme
+import "."
 
 // One tab per still-image review task. The strip is deliberately presentation-only: the host
 // owns the task list and the window owns the edit/close guards, so a stale strip can never

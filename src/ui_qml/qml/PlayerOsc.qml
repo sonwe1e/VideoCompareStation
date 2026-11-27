@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Window
-import "VcsTheme.js" as Theme
+import "."
 
 Item {
     id: control

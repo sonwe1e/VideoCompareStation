@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs as NativeDialogs
-import "VcsTheme.js" as Theme
+import "."
 import "FocusRing.js" as FocusRing
 
 // E01 training-sample triplet export dialog: input0, GT, input1 and prediction PNG frames

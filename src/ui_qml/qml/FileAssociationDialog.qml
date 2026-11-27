@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import "VcsTheme.js" as Theme
+import "."
 
 // Windows "默认打开方式" settings: register as a choosable application, jump to the system
 // default-apps page, repair the recorded paths after the ZIP moved, and remove this

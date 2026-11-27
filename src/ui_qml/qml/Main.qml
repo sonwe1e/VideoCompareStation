@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs as NativeDialogs
 import QtQuick.Window
-import "VcsTheme.js" as Theme
+import "."
 import "WindowTitle.js" as WindowTitle
 import "LayoutMetrics.js" as LayoutMetrics
 import "StageStates.js" as StageStates

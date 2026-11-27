@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import "VcsTheme.js" as Theme
+import "."
 import "FocusRing.js" as FocusRing
 
 // Resize (resample) and canvas-fill dialogs for the still-image editor.

@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import "VcsTheme.js" as Theme
+import "."
 
 // One tab per video review task (docs/plans/video-task-tabs-design.md §6). Deliberately the
 // same presentation-only shape as ImageTaskTabs.qml: the host owns the task records and the

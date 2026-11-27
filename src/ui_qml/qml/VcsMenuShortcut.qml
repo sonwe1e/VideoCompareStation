@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import "VcsTheme.js" as Theme
+import "."
 
 // Renders the trailing shortcut column of a VcsMenuItem row, or the submenu "›" arrow.
 Text {

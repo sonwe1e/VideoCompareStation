@@ -1,5 +1,5 @@
 import QtQuick
-import "VcsTheme.js" as Theme
+import "."
 
 // The single place a refused open explains itself. It lives in its own component so a QML test can
 // instantiate it directly and read the accessibility metadata: a failure notice that is only a

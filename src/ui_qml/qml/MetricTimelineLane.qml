@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import "VcsTheme.js" as Theme
+import "."
 
 // Pair-metrics lane above the timeline slider. The header row is always visible when metrics
 // are available; the curve area only when the user expanded the lane (which also widens the

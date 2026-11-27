@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import "VcsTheme.js" as Theme
+import "."
 
 // Overlay scrollbar for the dark lists: transparent track, a thin rounded thumb that stays a
 // quiet gray veil until the pointer or a drag engages it. One shared component so the file

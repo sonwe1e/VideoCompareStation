@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "ShortcutCatalog.js" as ShortcutCatalog
-import "VcsTheme.js" as Theme
+import "."
 
 VcsMenuBar {
     id: control

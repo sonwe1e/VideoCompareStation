@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs as NativeDialogs
-import "VcsTheme.js" as Theme
+import "."
 
 // Lossless range-clip export: destination picker, progress, cancel.
 //

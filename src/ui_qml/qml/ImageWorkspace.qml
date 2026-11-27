@@ -6,7 +6,7 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Window
 import Dvs.Ui 1.0
-import "VcsTheme.js" as Theme
+import "."
 import "MediaLabels.js" as MediaLabels
 import "LayoutMetrics.js" as LayoutMetrics
 import "FocusRing.js" as FocusRing

@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import "VcsTheme.js" as Theme
+import "."
 
 // P06 (D02) nearby-frames diagnostic card: filmstrip showing 5-9 frames around a marked issue,
 // real timeline thumbnails, provenance badges (retained/generated/missing/unknown), anchor highlight,

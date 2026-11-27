@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import "VcsTheme.js" as Theme
+import "."
 
 // Folder-comparison sidebar: lists same-named image pairs from two selected folders.
 // Rows present on both sides open as a compare pair; single-sided rows are listed but

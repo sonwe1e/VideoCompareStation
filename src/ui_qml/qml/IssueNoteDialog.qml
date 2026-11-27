@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import "VcsTheme.js" as Theme
+import "."
 import "FocusRing.js" as FocusRing
 
 // Popup shell for the M-key issue capture: the observation is already frozen when this opens

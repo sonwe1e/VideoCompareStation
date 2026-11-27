@@ -63,12 +63,39 @@ foreach ($entry in $entries) {
     $path = ([string]$entry.InnerText).Replace('\', '/')
     if (-not (Test-Path -LiteralPath (Join-Path $qrcDirectory $path) -PathType Leaf)) {
         $problems.Add("qrc entry points at a file that does not exist: $path")
-    } elseif ($path -match '^qml/(.+)$' -and $sourceFiles -notcontains $Matches[1]) {
+    } elseif ($path -match '^qml/(.+)$' -and $sourceFiles -notcontains $Matches[1] -and
+        [IO.Path]::GetFileName($path) -ne 'qmldir') {
         # The reverse direction: an entry under qml/ that no longer has a source file (a
-        # rename or a typo) would ship a dangling module member.
+        # rename or a typo) would ship a dangling module member. A qmldir is the one legitimate
+        # module member that is neither a .qml nor a .js file; its own contents are checked
+        # below, so allowing the filename here cannot hide a dangling declaration.
         $problems.Add("qrc entry under qml/ has no QML/JS source file: $path")
     }
     $executedChecks += 1
+}
+
+# A module descriptor exists only to declare members that the runtime resolves by name, so a
+# declaration that points at a file nobody registers would fail at run time instead of here.
+# Each singleton declaration is one check; a qmldir with none is drift, not a pass.
+$moduleDescriptor = 'qml/qmldir'
+if ($entryPaths -contains $moduleDescriptor) {
+    $modulePath = Join-Path $qrcDirectory $moduleDescriptor
+    $singletonLines = @(Get-Content -LiteralPath $modulePath |
+        Where-Object { $_ -match '^\s*singleton\s+(\w+)\s+\d+\.\d+\s+(\S+\.qml)\s*$' })
+    if ($singletonLines.Count -eq 0) {
+        throw "$moduleDescriptor declares no singleton; the descriptor checks would pass on nothing."
+    }
+    $plannedChecks += $singletonLines.Count
+    foreach ($line in $singletonLines) {
+        $null = $line -match '^\s*singleton\s+(\w+)\s+\d+\.\d+\s+(\S+\.qml)\s*$'
+        $target = $Matches[2]
+        if ($sourceFiles -notcontains $target) {
+            $problems.Add("$moduleDescriptor declares a singleton whose file does not exist: $target")
+        } elseif ($entryPaths -notcontains "qml/$target") {
+            $problems.Add("$moduleDescriptor declares a singleton whose file is not registered: $target")
+        }
+        $executedChecks += 1
+    }
 }
 
 if ($executedChecks -ne $plannedChecks) {

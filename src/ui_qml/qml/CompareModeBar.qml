@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import "VcsTheme.js" as Theme
+import "."
 import Dvs.Ui 1.0
 
 Rectangle {

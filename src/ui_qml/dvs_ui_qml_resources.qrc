@@ -5,6 +5,8 @@
         <file alias="FocusRing.js">qml/FocusRing.js</file>
         <file alias="StageStates.js">qml/StageStates.js</file>
         <file alias="LocalPaths.js">qml/LocalPaths.js</file>
+        <file alias="Theme.qml">qml/Theme.qml</file>
+        <file alias="qmldir">qml/qmldir</file>
         <file alias="Motion.qml">qml/Motion.qml</file>
         <file alias="LayoutMetrics.js">qml/LayoutMetrics.js</file>
         <file alias="MediaLabels.js">qml/MediaLabels.js</file>

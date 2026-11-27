@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Templates as T
-import "VcsTheme.js" as Theme
+import "."
 
 T.ComboBox {
     id: control

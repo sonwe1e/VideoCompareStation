@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import "VcsTheme.js" as Theme
+import "."
 
 // Divider row inside a VcsMenu popup. The inset line matches the menu's horizontal padding.
 MenuSeparator {

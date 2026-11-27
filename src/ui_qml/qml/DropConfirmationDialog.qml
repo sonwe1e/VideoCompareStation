@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import "VcsTheme.js" as Theme
+import "."
 
 // Plain Popup shell, not a Dialog: a Dialog with a `title` creates style chrome of its own
 // (an auto header that repeats the title plus an empty footer strip) around any custom

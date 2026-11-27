@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import "VcsTheme.js" as Theme
+import "."
 
 // Dark styled menu row laid out as three fixed columns: [Check/Icon] Label ... Shortcut / ›.
 // Used inside VcsMenu popups (and VcsMenuBar top-level menus).

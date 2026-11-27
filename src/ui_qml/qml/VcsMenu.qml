@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import "VcsTheme.js" as Theme
+import "."
 
 // Dark popup menu with a fixed width, used both for the top-level File/Compare/Analyze/View
 // menus and for their one-level nested submenus. Rows are rendered by VcsMenuItem; the nested

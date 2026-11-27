@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
-import "VcsTheme.js" as Theme
+import "."
 import "LayoutMetrics.js" as LayoutMetrics
 import "FocusRing.js" as FocusRing
 import Dvs.Ui 1.0

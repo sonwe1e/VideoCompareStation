@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import "VcsTheme.js" as Theme
+import "."
 
 // V01 "panorama + same-ROI locals" strip. The panorama stays the live ComparisonSurface; each
 // local window below it is an additional draw the D3D11 renderer performs of the same presented
