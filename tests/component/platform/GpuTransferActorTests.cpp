@@ -32,6 +32,11 @@
 #include <vector>
 #include <wrl/client.h>
 
+// QtCore's keyword macros rewrite the `slots` identifier (qtmetamacros.h defines slots as
+// Q_SLOTS), which would turn the GpuFrameSet::slots() calls below into `->()`. No Qt signal or
+// slot keyword is used in this test file.
+#undef slots
+
 namespace dvs::platform {
 namespace {
 
@@ -237,6 +242,26 @@ waitForPublication(FrameMailbox& mailbox,
         [&] {
             const FrameMailboxReadResult read = mailbox.tryLatest(generation);
             if (read.status == FrameMailboxReadStatus::Available && read.publication) {
+                publication = *read.publication;
+                return true;
+            }
+            return false;
+        },
+        timeout);
+    return available ? publication : std::nullopt;
+}
+
+[[nodiscard]] std::optional<FrameMailboxPublication>
+waitForFramePublication(FrameMailbox& mailbox,
+                        const domain::FrameId frameId,
+                        const domain::DeviceGeneration generation,
+                        const std::chrono::milliseconds timeout = 5s) {
+    std::optional<FrameMailboxPublication> publication;
+    const bool available = waitUntil(
+        [&] {
+            const FrameMailboxReadResult read = mailbox.tryLatest(generation);
+            if (read.status == FrameMailboxReadStatus::Available && read.publication &&
+                read.publication->set != nullptr && read.publication->set->frameId() == frameId) {
                 publication = *read.publication;
                 return true;
             }
@@ -1637,24 +1662,7 @@ TEST(GpuTransferActorTests, ReusesCpuUploadScratchAcrossSteadyStateFrames) {
     const SourceBytes steadyB = makeSourceBytes(steadyLayout, 2U);
 
     // waitForPublication() returns whatever is already in the mailbox, which is the previous
-    // frame in this loop; wait for the specific frame id instead.
-    const auto waitForFrame = [&mailbox](const domain::FrameId frameId,
-                                         const domain::DeviceGeneration generation) {
-        std::optional<FrameMailboxPublication> publication;
-        static_cast<void>(waitUntil(
-            [&] {
-                const FrameMailboxReadResult read = mailbox->tryLatest(generation);
-                if (read.status == FrameMailboxReadStatus::Available && read.publication &&
-                    read.publication->set != nullptr &&
-                    read.publication->set->frameId() == frameId) {
-                    publication = *read.publication;
-                    return true;
-                }
-                return false;
-            },
-            5s));
-        return publication;
-    };
+    // frame in this loop; waitForFramePublication() waits for the specific frame id instead.
 
     std::uint64_t growthAfterFirstFrame = 0U;
     for (int frame = 0; frame < 4; ++frame) {
@@ -1666,7 +1674,7 @@ TEST(GpuTransferActorTests, ReusesCpuUploadScratchAcrossSteadyStateFrames) {
             makeContext(static_cast<std::uint64_t>(10 + frame));
         ASSERT_EQ(actor.submit(context, std::move(*set)), GpuTransferSubmitResult::Accepted);
         std::optional<FrameMailboxPublication> publication =
-            waitForFrame(frameId, context.deviceGeneration);
+            waitForFramePublication(*mailbox, frameId, context.deviceGeneration);
         ASSERT_TRUE(publication.has_value());
         ASSERT_TRUE(actor.waitUntilIdle(2s));
         if (frame == 0) {
@@ -1698,7 +1706,7 @@ TEST(GpuTransferActorTests, ReusesCpuUploadScratchAcrossSteadyStateFrames) {
     const application::FrameRequestContext largerContext = makeContext(20U);
     ASSERT_EQ(actor.submit(largerContext, std::move(*larger)), GpuTransferSubmitResult::Accepted);
     std::optional<FrameMailboxPublication> publication =
-        waitForFrame(domain::FrameId{20}, largerContext.deviceGeneration);
+        waitForFramePublication(*mailbox, domain::FrameId{20}, largerContext.deviceGeneration);
     ASSERT_TRUE(publication.has_value());
     ASSERT_NE(publication->set, nullptr);
     EXPECT_EQ(publication->set->frameCount(), 3U);
@@ -1708,6 +1716,101 @@ TEST(GpuTransferActorTests, ReusesCpuUploadScratchAcrossSteadyStateFrames) {
     const application::PlaybackRequestContext playback = largerContext.playback;
     publication.reset();
     EXPECT_TRUE(mailbox->clear(playback));
+    EXPECT_TRUE(actor.shutdown(2s));
+}
+
+// Publishing a newer frame must never disturb the set a draw may still hold. Each set owns the
+// slot vector moved into it, so a second publication cannot reach the first set's storage. An
+// implementation that reuses one slot vector for every upload would hand the new frames out
+// through the already published set and silently swap the resources under the renderer's live
+// publication (for example pixelProbeBatchSet_).
+TEST(GpuTransferActorTests, PublishedSetKeepsItsOwnSlotsWhenTheNextFrameIsPublished) {
+    WarpRuntime runtime;
+    ASSERT_TRUE(runtime.start());
+    auto budget = std::make_shared<FrameBudget>(1U << 20U);
+    auto mailbox = std::make_shared<FrameMailbox>(domain::DeviceGeneration{1U});
+    GpuTransferActor actor{budget, runtime.broker, mailbox};
+
+    const Nv12FrameLayout firstLayout{
+        .width = 4U,
+        .height = 2U,
+        .yStride = 4U,
+        .uvStride = 4U,
+    };
+    const SourceBytes firstA = makeSourceBytes(firstLayout, 6U);
+    const SourceBytes firstB = makeSourceBytes(firstLayout, 96U);
+    std::optional<application::FrameSet> firstSet =
+        makeCpuSet(*budget, firstLayout, firstA, firstB, 3);
+    ASSERT_TRUE(firstSet.has_value());
+    const application::FrameRequestContext firstContext = makeContext(1U);
+    ASSERT_EQ(actor.submit(firstContext, std::move(*firstSet)), GpuTransferSubmitResult::Accepted);
+    std::optional<FrameMailboxPublication> firstPublication =
+        waitForFramePublication(*mailbox, domain::FrameId{3}, firstContext.deviceGeneration);
+    ASSERT_TRUE(firstPublication.has_value());
+    ASSERT_NE(firstPublication->set, nullptr);
+
+    // The renderer's still-live publication: keep both the mailbox publication and the set alive
+    // for the rest of the test, as D3d11ComparisonRenderer keeps pixelProbeBatchSet_.
+    std::shared_ptr<const GpuFrameSet> setA = firstPublication->set;
+    std::vector<GpuFrameSlot> slotsA(setA->slots().begin(), setA->slots().end());
+    ASSERT_EQ(slotsA.size(), 2U);
+    for (const GpuFrameSlot& slot : slotsA) {
+        ASSERT_NE(slot.frame, nullptr);
+    }
+
+    // The second frame has a different frame id and a different source shape (four times the
+    // pixels), so a reused slot vector cannot keep the old contents by accident.
+    const Nv12FrameLayout secondLayout{
+        .width = 8U,
+        .height = 8U,
+        .yStride = 8U,
+        .uvStride = 8U,
+    };
+    const SourceBytes secondA = makeSourceBytes(secondLayout, 17U);
+    const SourceBytes secondB = makeSourceBytes(secondLayout, 77U);
+    std::optional<application::FrameSet> secondSet =
+        makeCpuSet(*budget, secondLayout, secondA, secondB, 4);
+    ASSERT_TRUE(secondSet.has_value());
+    const application::FrameRequestContext secondContext = makeContext(2U);
+    ASSERT_EQ(actor.submit(secondContext, std::move(*secondSet)),
+              GpuTransferSubmitResult::Accepted);
+    std::optional<FrameMailboxPublication> secondPublication =
+        waitForFramePublication(*mailbox, domain::FrameId{4}, secondContext.deviceGeneration);
+    ASSERT_TRUE(secondPublication.has_value());
+    ASSERT_NE(secondPublication->set, nullptr);
+    std::shared_ptr<const GpuFrameSet> setB = secondPublication->set;
+    ASSERT_EQ(setB->frameId(), domain::FrameId{4});
+    ASSERT_EQ(setB->slots().size(), slotsA.size());
+
+    // Set A must still be what the renderer captured: same identity, frame id, context and slots.
+    EXPECT_EQ(setA->frameId(), domain::FrameId{3})
+        << "publishing frame 4 rewrote the frame id of the still-published set";
+    EXPECT_EQ(setA->context(), firstContext)
+        << "publishing frame 4 rewrote the context of the still-published set";
+    ASSERT_EQ(setA->slots().size(), slotsA.size())
+        << "publishing frame 4 changed the slot count of the still-published set";
+    EXPECT_NE(setA.get(), setB.get())
+        << "both publications hand out one GpuFrameSet: the published set object is reused";
+    EXPECT_NE(setA->slots().data(), setB->slots().data())
+        << "set A and set B share slot storage: one slot vector is aliased across published sets";
+    for (std::size_t index = 0U; index < slotsA.size(); ++index) {
+        EXPECT_EQ(setA->slots()[index].sourceId, slotsA[index].sourceId)
+            << "publishing frame 4 moved source " << slotsA[index].sourceId << " out of slot "
+            << index << " of the still-published set";
+        EXPECT_EQ(setA->slots()[index].frame.get(), slotsA[index].frame.get())
+            << "slot " << index
+            << " of set A now names another frame: the slots of an already published set were "
+               "reused or mutated by publishing the next frame";
+        EXPECT_NE(setB->slots()[index].frame.get(), slotsA[index].frame.get())
+            << "frame set B did not upload a new resource for slot " << index;
+    }
+
+    EXPECT_TRUE(mailbox->clear(firstContext.playback));
+    firstPublication.reset();
+    secondPublication.reset();
+    setA.reset();
+    setB.reset();
+    slotsA.clear();
     EXPECT_TRUE(actor.shutdown(2s));
 }
 
