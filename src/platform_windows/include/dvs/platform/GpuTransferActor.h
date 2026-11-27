@@ -73,6 +73,11 @@ public:
     [[nodiscard]] bool isClosed() const noexcept;
     [[nodiscard]] GpuTransferStatistics statistics() const noexcept;
 
+    // Test seam: cumulative number of times a reusable CPU-upload scratch vector had to grow.
+    // A steady-state session that submits frame sets of one shape keeps this constant after the
+    // first frame; it exposes the per-frame allocation regression without a heap profiler.
+    [[nodiscard]] std::uint64_t scratchGrowthCountForTesting() const noexcept;
+
 private:
     class Impl;
 

@@ -1614,6 +1614,103 @@ TEST(GpuTransferActorTests, ProbeSlotsAreDeviceOwnedAndInterleaveAcrossRuntimes)
     EXPECT_EQ(slotA.values().y, 40U);
 }
 
+// The CPU upload path used to build its source-view, per-source upload, and fence-completion
+// scratch vectors per task, so a steady playback session allocated them for every frame. The
+// scratch now lives in the actor state and is cleared per task, keeping its capacity. This test
+// observes that: frames of one shape must not grow any scratch vector after the first, while a
+// larger frame set must still grow one, which is what makes the steady-state assertion able to
+// fail if the per-frame storage comes back.
+TEST(GpuTransferActorTests, ReusesCpuUploadScratchAcrossSteadyStateFrames) {
+    WarpRuntime runtime;
+    ASSERT_TRUE(runtime.start());
+    auto budget = std::make_shared<FrameBudget>(1U << 20U);
+    auto mailbox = std::make_shared<FrameMailbox>(domain::DeviceGeneration{1U});
+    GpuTransferActor actor{budget, runtime.broker, mailbox};
+
+    const Nv12FrameLayout steadyLayout{
+        .width = 4U,
+        .height = 2U,
+        .yStride = 4U,
+        .uvStride = 4U,
+    };
+    const SourceBytes steadyA = makeSourceBytes(steadyLayout, 1U);
+    const SourceBytes steadyB = makeSourceBytes(steadyLayout, 2U);
+
+    // waitForPublication() returns whatever is already in the mailbox, which is the previous
+    // frame in this loop; wait for the specific frame id instead.
+    const auto waitForFrame = [&mailbox](const domain::FrameId frameId,
+                                         const domain::DeviceGeneration generation) {
+        std::optional<FrameMailboxPublication> publication;
+        static_cast<void>(waitUntil(
+            [&] {
+                const FrameMailboxReadResult read = mailbox->tryLatest(generation);
+                if (read.status == FrameMailboxReadStatus::Available && read.publication &&
+                    read.publication->set != nullptr &&
+                    read.publication->set->frameId() == frameId) {
+                    publication = *read.publication;
+                    return true;
+                }
+                return false;
+            },
+            5s));
+        return publication;
+    };
+
+    std::uint64_t growthAfterFirstFrame = 0U;
+    for (int frame = 0; frame < 4; ++frame) {
+        const domain::FrameId frameId{3 + frame};
+        std::optional<application::FrameSet> set =
+            makeCpuSet(*budget, steadyLayout, steadyA, steadyB, frameId.value());
+        ASSERT_TRUE(set.has_value());
+        const application::FrameRequestContext context =
+            makeContext(static_cast<std::uint64_t>(10 + frame));
+        ASSERT_EQ(actor.submit(context, std::move(*set)), GpuTransferSubmitResult::Accepted);
+        std::optional<FrameMailboxPublication> publication =
+            waitForFrame(frameId, context.deviceGeneration);
+        ASSERT_TRUE(publication.has_value());
+        ASSERT_TRUE(actor.waitUntilIdle(2s));
+        if (frame == 0) {
+            growthAfterFirstFrame = actor.scratchGrowthCountForTesting();
+            EXPECT_GT(growthAfterFirstFrame, 0U)
+                << "the first frame must allocate the scratch vectors it fills";
+        } else {
+            EXPECT_EQ(actor.scratchGrowthCountForTesting(), growthAfterFirstFrame)
+                << "frame " << frame
+                << " regrew the CPU upload scratch: per-frame allocation is back";
+        }
+        publication.reset();
+    }
+
+    // A larger frame set (three present sources instead of two) legitimately needs a larger
+    // scratch, which proves the counter above tracks real capacity growth rather than a constant.
+    const Nv12FrameLayout largerLayout{
+        .width = 8U,
+        .height = 4U,
+        .yStride = 8U,
+        .uvStride = 8U,
+    };
+    const SourceBytes largerA = makeSourceBytes(largerLayout, 3U);
+    const SourceBytes largerB = makeSourceBytes(largerLayout, 4U);
+    const SourceBytes largerC = makeSourceBytes(largerLayout, 5U);
+    std::optional<application::FrameSet> larger =
+        makeThreeSourceCpuSet(*budget, largerLayout, largerA, largerB, largerC, 20);
+    ASSERT_TRUE(larger.has_value());
+    const application::FrameRequestContext largerContext = makeContext(20U);
+    ASSERT_EQ(actor.submit(largerContext, std::move(*larger)), GpuTransferSubmitResult::Accepted);
+    std::optional<FrameMailboxPublication> publication =
+        waitForFrame(domain::FrameId{20}, largerContext.deviceGeneration);
+    ASSERT_TRUE(publication.has_value());
+    ASSERT_NE(publication->set, nullptr);
+    EXPECT_EQ(publication->set->frameCount(), 3U);
+    EXPECT_GT(actor.scratchGrowthCountForTesting(), growthAfterFirstFrame)
+        << "a larger frame set must grow the scratch so the steady-state check can fail";
+
+    const application::PlaybackRequestContext playback = largerContext.playback;
+    publication.reset();
+    EXPECT_TRUE(mailbox->clear(playback));
+    EXPECT_TRUE(actor.shutdown(2s));
+}
+
 // The probe draw must leave the caller's immediate-context state exactly as it found it
 // (shader resources, render target, every viewport, blend state) and must not retain
 // references to the probed frame planes after the call.

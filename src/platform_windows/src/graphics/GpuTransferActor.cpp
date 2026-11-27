@@ -12,6 +12,7 @@
 #include "GpuFrameResource.h"
 #include "GpuFrameSet.h"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -83,6 +84,20 @@ scopeKey(const application::PlaybackRequestContext& context) noexcept {
     return left + right;
 }
 
+// Grow a reusable scratch vector only when the current frame genuinely needs more slots than the
+// retained capacity offers. This is the single place the test counter observes, so a return to
+// per-task vectors (capacity zero at every frame) is visible as a growth on every frame.
+template <typename T>
+void ensureScratchCapacity(std::vector<T>& scratch,
+                           const std::size_t needed,
+                           std::atomic<std::uint64_t>& growthCount) {
+    if (needed <= scratch.capacity()) {
+        return;
+    }
+    growthCount.fetch_add(1U, std::memory_order_relaxed);
+    scratch.reserve(needed);
+}
+
 struct VisiblePlaneLayout final {
     std::uint32_t width = 0U;
     std::uint32_t height = 0U;
@@ -117,6 +132,15 @@ struct CpuSetView final {
     };
     std::vector<DirectSourceView> directSources;
     std::size_t stagingBytes = 0U;
+
+    // Drops the frame-specific views but keeps both vectors' capacity for the next frame. The
+    // referenced frame resources are still owned by the task's FrameSet, so releasing these
+    // copies here never shortens a decode resource's lifetime.
+    void clear() noexcept {
+        sources.clear();
+        directSources.clear();
+        stagingBytes = 0U;
+    }
 };
 
 [[nodiscard]] std::optional<CpuSourceView>
@@ -226,14 +250,18 @@ inspectSource(const domain::SourceId sourceId, const application::FrameHandle& h
     };
 }
 
-[[nodiscard]] std::optional<CpuSetView> inspectSet(const application::FrameSet& set) noexcept {
+[[nodiscard]] bool inspectSet(const application::FrameSet& set,
+                              CpuSetView& output,
+                              std::atomic<std::uint64_t>& scratchGrowthCount) noexcept {
+    output.clear();
     if (!set.canonicalFrameId().isValid()) {
-        return std::nullopt;
+        return false;
     }
 
-    std::vector<CpuSourceView> sources;
-    std::vector<CpuSetView::DirectSourceView> directSources;
-    std::size_t stagingBytes = 0U;
+    // A canonical set carries at most its declared source count (three at most); one capacity
+    // check per vector is enough, and the capacity survives in the recycled scratch afterwards.
+    ensureScratchCapacity(output.sources, set.sources().size(), scratchGrowthCount);
+    ensureScratchCapacity(output.directSources, set.sources().size(), scratchGrowthCount);
 
     for (const application::MappedSourceFrame& entry : set.sources()) {
         // Skip Missing entries — they carry no frame to upload.
@@ -245,9 +273,9 @@ inspectSource(const domain::SourceId sourceId, const application::FrameHandle& h
                 entry.frame->resource())) {
             if (!direct->colorMetadata().isValid() ||
                 direct->byteCount() != entry.frame->accountedBytes()) {
-                return std::nullopt;
+                return false;
             }
-            directSources.push_back(CpuSetView::DirectSourceView{
+            output.directSources.push_back(CpuSetView::DirectSourceView{
                 .sourceId = entry.sourceId,
                 .resource = direct,
                 .geometry = entry.frame->geometry(),
@@ -260,23 +288,18 @@ inspectSource(const domain::SourceId sourceId, const application::FrameHandle& h
 
         std::optional<CpuSourceView> source = inspectSource(entry.sourceId, *entry.frame);
         if (!source) {
-            return std::nullopt;
+            return false;
         }
         const std::optional<std::size_t> newStagingBytes =
-            checkedSum(stagingBytes, source->gpuBytes);
+            checkedSum(output.stagingBytes, source->gpuBytes);
         if (!newStagingBytes) {
-            return std::nullopt;
+            return false;
         }
-        stagingBytes = *newStagingBytes;
-        sources.push_back(std::move(*source));
+        output.stagingBytes = *newStagingBytes;
+        output.sources.push_back(std::move(*source));
     }
 
-    CpuSetView result{
-        .sources = std::move(sources),
-        .directSources = std::move(directSources),
-        .stagingBytes = stagingBytes,
-    };
-    return result;
+    return true;
 }
 
 struct TransferTask final {
@@ -300,6 +323,11 @@ struct UploadSource final {
     UploadPlane uv;
     ComPtr<ID3D11Query> fence;
 };
+
+// Spare CPU-inspection scratch retained by the actor. Two tasks can own a view at once (the
+// worker's active task and the pending one) and a submitter can be inspecting a third, so three
+// spares is the most that can ever be useful; the pool is reserved so recycling never allocates.
+constexpr std::size_t kMaxSpareCpuScratch = 3U;
 
 [[nodiscard]] HRESULT createDirectSource(ID3D11Device* const device,
                                          const CpuSetView::DirectSourceView& direct,
@@ -468,6 +496,7 @@ struct GpuTransferState final {
         if (!frameBudget || !deviceBroker || !frameMailbox) {
             throw std::invalid_argument{"GPU transfer dependencies must not be null."};
         }
+        cpuScratchPool.reserve(kMaxSpareCpuScratch);
     }
 
     std::shared_ptr<FrameBudget> frameBudget;
@@ -491,6 +520,66 @@ struct GpuTransferState final {
     bool exited = false;
     bool lossReported = false;
     GpuTransferStatistics statistics;
+
+    // Reused upload scratch. submit() lends one pooled CpuSetView to the pending task and the
+    // worker recycles it once the task is done; the vectors below are touched only by the worker
+    // inside performUpload(). No GUI/render thread ever reaches them, and a view is never used by
+    // the submitter and the worker at the same time, so the executor never allocates per frame
+    // once a frame shape repeats. clear() drops elements but keeps capacity.
+    std::atomic<std::uint64_t> scratchGrowths{0U};
+    std::vector<CpuSetView> cpuScratchPool;
+    std::vector<UploadSource> uploadSources;
+    std::vector<UploadSource> directUploads;
+    std::vector<std::uint8_t> fenceCompletion;
+};
+
+// The actor state owns the spare CPU-inspection views, but ownership of one view is exclusive:
+// takeCpuScratch() removes it under the state mutex for the caller, and recycleCpuScratch()
+// returns it once the pending/active task that borrowed it is finished.
+[[nodiscard]] CpuSetView takeCpuScratch(GpuTransferState& state) {
+    const std::lock_guard lock{state.mutex};
+    if (state.cpuScratchPool.empty()) {
+        return {};
+    }
+    CpuSetView scratch = std::move(state.cpuScratchPool.back());
+    state.cpuScratchPool.pop_back();
+    return scratch;
+}
+
+void recycleCpuScratch(GpuTransferState& state, CpuSetView scratch) noexcept {
+    scratch.clear();
+    const std::lock_guard lock{state.mutex};
+    if (state.cpuScratchPool.size() < kMaxSpareCpuScratch) {
+        state.cpuScratchPool.push_back(std::move(scratch));
+    }
+}
+
+// Returns a checked-out view unless ownership was transferred into a task. Early submit returns
+// (invalid set, stale context) therefore put the capacity back instead of releasing it.
+class CpuScratchLease final {
+public:
+    CpuScratchLease(GpuTransferState& state, CpuSetView scratch) noexcept
+        : state_(&state), scratch_(std::move(scratch)) {}
+    ~CpuScratchLease() {
+        if (state_ != nullptr) {
+            recycleCpuScratch(*state_, std::move(scratch_));
+        }
+    }
+
+    CpuScratchLease(const CpuScratchLease&) = delete;
+    CpuScratchLease& operator=(const CpuScratchLease&) = delete;
+
+    [[nodiscard]] CpuSetView& view() noexcept {
+        return scratch_;
+    }
+    [[nodiscard]] CpuSetView take() noexcept {
+        state_ = nullptr;
+        return std::move(scratch_);
+    }
+
+private:
+    GpuTransferState* state_ = nullptr;
+    CpuSetView scratch_;
 };
 
 [[nodiscard]] bool acceptsSession(GpuTransferState& state,
@@ -606,7 +695,11 @@ struct GpuTransferState final {
                                          const GraphicsDeviceLease& lease,
                                          const application::FrameRequestContext& taskContext,
                                          std::vector<UploadSource>& sources) noexcept {
-    std::vector<bool> complete(sources.size(), false);
+    // Worker-owned scratch: reuse the completion bitmap and only grow it when this frame brings
+    // more upload sources than any previous frame did.
+    std::vector<std::uint8_t>& complete = state->fenceCompletion;
+    ensureScratchCapacity(complete, sources.size(), state->scratchGrowths);
+    complete.assign(sources.size(), 0U);
     std::size_t completeCount = 0U;
 
     while (completeCount < sources.size()) {
@@ -727,6 +820,32 @@ makeGpuResource(const std::shared_ptr<GpuTransferState>& state,
     });
 }
 
+// Per-task cleanup for the worker-owned upload scratch. The vectors keep their capacity between
+// frames, but every fence, staging reference, or budget reservation left behind by an early
+// return is released exactly where the previous per-task local vectors released it: on the
+// actor worker, before the task is retired.
+class UploadScratchGuard final {
+public:
+    explicit UploadScratchGuard(GpuTransferState& state) noexcept : state_(state) {
+        clear();
+    }
+    ~UploadScratchGuard() {
+        clear();
+    }
+
+    UploadScratchGuard(const UploadScratchGuard&) = delete;
+    UploadScratchGuard& operator=(const UploadScratchGuard&) = delete;
+
+private:
+    void clear() noexcept {
+        state_.uploadSources.clear();
+        state_.directUploads.clear();
+        state_.fenceCompletion.clear();
+    }
+
+    GpuTransferState& state_;
+};
+
 [[nodiscard]] UploadResult performUpload(const std::shared_ptr<GpuTransferState>& state,
                                          const GraphicsDeviceLease& lease,
                                          const TransferTask& task) noexcept {
@@ -753,8 +872,13 @@ makeGpuResource(const std::shared_ptr<GpuTransferState>& state,
         }
     }
 
-    std::vector<UploadSource> uploadSources;
-    uploadSources.reserve(task.cpu.sources.size());
+    // The worker-owned scratch is cleared at both ends of this task: the guard releases anything
+    // an early return leaves behind, and the capacities below survive for the next frame.
+    const UploadScratchGuard scratchGuard{*state};
+    std::vector<UploadSource>& uploadSources = state->uploadSources;
+    std::vector<UploadSource>& directSources = state->directUploads;
+    ensureScratchCapacity(uploadSources, task.cpu.sources.size(), state->scratchGrowths);
+    ensureScratchCapacity(directSources, task.cpu.directSources.size(), state->scratchGrowths);
     for (const CpuSourceView& cpuSource : task.cpu.sources) {
         std::optional<FrameBudget::Reservation> reservation =
             state->frameBudget->tryReserve(cpuSource.gpuBytes);
@@ -766,8 +890,6 @@ makeGpuResource(const std::shared_ptr<GpuTransferState>& state,
             .gpuReservation = std::move(reservation),
         });
     }
-    std::vector<UploadSource> directSources;
-    directSources.reserve(task.cpu.directSources.size());
     for (const CpuSetView::DirectSourceView& directSource : task.cpu.directSources) {
         if (directSource.resource->deviceGeneration() != lease.deviceGeneration) {
             return UploadResult{.kind = UploadResultKind::Cancelled};
@@ -1065,6 +1187,10 @@ void runActor(const std::shared_ptr<GpuTransferState>& state) noexcept {
             static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
                                            std::chrono::steady_clock::now() - transferStarted)
                                            .count());
+        // Keep the inspection capacity instead of releasing it with the task. Recycling happens
+        // before `active` is cleared, so a caller that waits for idle may then submit the next
+        // frame with the same capacity already available.
+        recycleCpuScratch(*state, std::move(task->cpu));
         task.reset();
         if (result.kind == UploadResultKind::DeviceLost) {
             reportLoss(state, result.deviceLossReason);
@@ -1133,8 +1259,10 @@ public:
 
     [[nodiscard]] GpuTransferSubmitResult submit(const application::FrameRequestContext& context,
                                                  application::FrameSet set) noexcept {
-        std::optional<CpuSetView> inspected = inspectSet(set);
-        if (!inspected) {
+        // The inspection vectors come out of the actor's spare pool instead of this frame's stack,
+        // so an early rejection returns them with their capacity intact.
+        CpuScratchLease scratch{*state_, takeCpuScratch(*state_)};
+        if (!inspectSet(set, scratch.view(), state_->scratchGrowths)) {
             return GpuTransferSubmitResult::InvalidSet;
         }
         GraphicsDeviceLeaseResult leaseResult = state_->deviceBroker->tryLease();
@@ -1200,10 +1328,19 @@ public:
         state_->scopeHighWater = incomingScope;
         state_->scopeTombstoned = false;
         state_->latestContext = context;
+        // A replaced pending task gives its inspection storage back to the pool rather than
+        // destroying the capacity; this submission then owns the view it filled above.
+        if (state_->pending) {
+            CpuSetView replacedScratch = std::move(state_->pending->cpu);
+            replacedScratch.clear();
+            if (state_->cpuScratchPool.size() < kMaxSpareCpuScratch) {
+                state_->cpuScratchPool.push_back(std::move(replacedScratch));
+            }
+        }
         state_->pending.emplace(TransferTask{
             .context = context,
             .set = std::move(set),
-            .cpu = std::move(*inspected),
+            .cpu = scratch.take(),
         });
         ++state_->statistics.submittedSets;
         if (replaced) {
@@ -1283,6 +1420,11 @@ public:
         return state_->statistics;
     }
 
+    [[nodiscard]] std::uint64_t scratchGrowthCountForTesting() const noexcept {
+        const std::lock_guard lock{state_->mutex};
+        return state_->scratchGrowths.load(std::memory_order_relaxed);
+    }
+
 private:
     std::shared_ptr<GpuTransferState> state_;
     std::thread worker_;
@@ -1322,6 +1464,10 @@ bool GpuTransferActor::isClosed() const noexcept {
 
 GpuTransferStatistics GpuTransferActor::statistics() const noexcept {
     return impl_->statistics();
+}
+
+std::uint64_t GpuTransferActor::scratchGrowthCountForTesting() const noexcept {
+    return impl_->scratchGrowthCountForTesting();
 }
 
 } // namespace dvs::platform
