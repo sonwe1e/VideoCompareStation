@@ -11204,6 +11204,25 @@ TEST(MainQmlContractTests, HeldArrowKeyJogHudNamesTheAcceleratedStepOnlyWhileAcc
     EXPECT_EQ(accessibleText(), QStringLiteral("正向 1.0 倍，每步 5 帧"))
         << "the screen-reader text must say the accelerated step in words";
 
+    // The pill grows when it names the step. It must still fit the row it lives in: a longer
+    // label that overflows would push the frame counter out of view instead of informing anyone,
+    // which is the failure mode a text-only assertion cannot see.
+    {
+        auto* const hudItem = qobject_cast<QQuickItem*>(hud);
+        ASSERT_NE(hudItem, nullptr) << "the jog pill must be an item";
+        QQuickItem* const hudRow = hudItem->parentItem();
+        ASSERT_NE(hudRow, nullptr) << "the jog pill must live in a row";
+        ASSERT_GT(hudRow->width(), 0.0);
+        EXPECT_LE(hudItem->width(), hudRow->width() + 1.0)
+            << "the accelerated pill must fit its row: " << hudItem->width() << " of "
+            << hudRow->width();
+        const QRectF pill =
+            hudItem->mapRectToItem(hudRow, QRectF(0.0, 0.0, hudItem->width(), hudItem->height()));
+        EXPECT_GE(pill.left(), -1.0) << "the accelerated pill must not start outside its row";
+        EXPECT_LE(pill.right(), hudRow->width() + 1.0)
+            << "the accelerated pill must not overhang its row";
+    }
+
     // Release ends the walk: the pill hides and the accessible text clears, exactly as today.
     QKeyEvent release{QEvent::KeyRelease, Qt::Key_Right, Qt::NoModifier};
     QCoreApplication::sendEvent(harness.window, &release);
