@@ -12,22 +12,34 @@ import QtQml
 import "VcsTheme.js" as Base
 
 QtObject {
-    readonly property var canvas: Base.canvas
-    readonly property var window: Base.window
+    // DS-03 (owner decision A): when Windows is in a high-contrast theme the colours below
+    // come from the system palette instead of the product palette, so the interface follows
+    // the request the user actually made. Qt already maps the Windows contrast colours, so
+    // reading SystemPalette is enough - nothing here re-derives them.
+    readonly property SystemPalette systemPalette: SystemPalette {
+        colorGroup: SystemPalette.Active
+    }
+
+    // Published by DesktopApplication from SPI_GETHIGHCONTRAST. Deliberately a plain
+    // property, not readonly: a harness assigns it directly to exercise the branch, the same
+    // contract Motion.reduced uses. Absent means "the platform said nothing" = product palette.
+    property bool highContrast: (typeof systemHighContrast !== "undefined") ? Boolean(systemHighContrast) : false
+    readonly property color canvas: highContrast ? systemPalette.window : Base.canvas
+    readonly property color window: highContrast ? systemPalette.window : Base.window
     readonly property var headerBackground: Base.headerBackground
-    readonly property var panel: Base.panel
-    readonly property var panelElevated: Base.panelElevated
+    readonly property color panel: highContrast ? systemPalette.window : Base.panel
+    readonly property color panelElevated: highContrast ? systemPalette.window : Base.panelElevated
     readonly property var menu: Base.menu
     readonly property var raisedPanel: Base.raisedPanel
     readonly property var disabledPanel: Base.disabledPanel
     readonly property var raisedPanelHover: Base.raisedPanelHover
-    readonly property var control: Base.control
+    readonly property color control: highContrast ? systemPalette.window : Base.control
     readonly property var controlHover: Base.controlHover
     readonly property var controlPressed: Base.controlPressed
     readonly property var controlChecked: Base.controlChecked
-    readonly property var primaryText: Base.primaryText
-    readonly property var secondaryText: Base.secondaryText
-    readonly property var mutedText: Base.mutedText
+    readonly property color primaryText: highContrast ? systemPalette.windowText : Base.primaryText
+    readonly property color secondaryText: highContrast ? systemPalette.windowText : Base.secondaryText
+    readonly property color mutedText: highContrast ? systemPalette.windowText : Base.mutedText
     readonly property var disabledText: Base.disabledText
     readonly property var inverseText: Base.inverseText
     readonly property var accent: Base.accent
@@ -37,8 +49,8 @@ QtObject {
     readonly property var accentPressed: Base.accentPressed
     readonly property var accentPanel: Base.accentPanel
     readonly property var accentBorder: Base.accentBorder
-    readonly property var focus: Base.focus
-    readonly property var border: Base.border
+    readonly property color focus: highContrast ? systemPalette.windowText : Base.focus
+    readonly property color border: highContrast ? systemPalette.windowText : Base.border
     readonly property var borderHover: Base.borderHover
     readonly property var controlBorder: Base.controlBorder
     readonly property var menuBorder: Base.menuBorder
