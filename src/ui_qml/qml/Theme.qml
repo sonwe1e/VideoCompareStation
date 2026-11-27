@@ -16,17 +16,25 @@ import "ThemeHighContrast.js" as Hc
 
 QtObject {
     // DS-03 (owner decision A): when Windows is in a high-contrast theme the colours below come
-    // from the system instead of the product palette, so the interface follows the request the
-    // user actually made. The two system colours are published by DesktopApplication as
-    // "#rrggbb" strings - Qt's SystemPalette is not resolvable inside a singleton, which cost a
-    // full-suite red the first time this was written.
-    readonly property string systemWindow: (typeof systemWindowColor !== "undefined") ? String(systemWindowColor) : Base.canvas
-    readonly property string systemWindowText: (typeof systemWindowTextColor !== "undefined") ? String(systemWindowTextColor) : Base.primaryText
+    // from the system instead of the product palette. This singleton deliberately reads no
+    // context property: it has no context of its own, so the access is both unqualified for the
+    // linter and unavailable in a harness. The window owns the platform values and hands them
+    // over once (Main.qml, Component.onCompleted).
+    property bool highContrast: false
+    property string systemWindow: Base.canvas
+    property string systemWindowText: Base.primaryText
 
-    // Published by DesktopApplication from SPI_GETHIGHCONTRAST. Deliberately a plain
-    // property, not readonly: a harness assigns it directly to exercise the branch, the same
-    // contract Motion.reduced uses. Absent means "the platform said nothing" = product palette.
-    property bool highContrast: Hc.highContrastFromContext(typeof systemHighContrast !== "undefined" ? systemHighContrast : undefined)
+    // One entry point for platform state, so the flag and the two colours cannot arrive in
+    // different shapes. An empty string or a missing flag leaves the product palette in place;
+    // the strict boolean decision stays in ThemeHighContrast.js where the suite can drive it.
+    function applySystemAppearance(enabled, windowHex, windowTextHex) {
+        highContrast = Hc.highContrastFromContext(enabled);
+        if (typeof windowHex === "string" && windowHex.length > 0)
+            systemWindow = windowHex;
+        if (typeof windowTextHex === "string" && windowTextHex.length > 0)
+            systemWindowText = windowTextHex;
+    }
+
     readonly property color canvas: highContrast ? Hc.resolvedColour("canvas", highContrast, systemWindow, systemWindowText, Base.canvas) : Base.canvas
     readonly property color window: highContrast ? Hc.resolvedColour("window", highContrast, systemWindow, systemWindowText, Base.window) : Base.window
     readonly property var headerBackground: Base.headerBackground

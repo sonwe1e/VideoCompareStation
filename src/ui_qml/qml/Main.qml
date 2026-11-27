@@ -949,6 +949,16 @@ ApplicationWindow {
     // that still point at it, so the UI never lands on an unselectable mode.
 
     Component.onCompleted: {
+        // DS-03: the window owns the platform values and hands them to the theme once, because
+        // the theme is a singleton with no context of its own. Missing values leave the product
+        // palette in place, which is what isolated harnesses get.
+        // qmllint disable unqualified
+        Theme.applySystemAppearance(
+            (typeof systemHighContrast !== "undefined") ? systemHighContrast : undefined,
+            (typeof systemWindowColor !== "undefined") ? String(systemWindowColor) : "",
+            (typeof systemWindowTextColor !== "undefined") ? String(systemWindowTextColor) : "")
+        // qmllint enable unqualified
+
 
         // qmllint disable unqualified
 
