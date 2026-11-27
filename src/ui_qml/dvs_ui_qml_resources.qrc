@@ -2,6 +2,7 @@
     <qresource prefix="/qml">
         <file alias="Main.qml">qml/Main.qml</file>
         <file alias="VcsTheme.js">qml/VcsTheme.js</file>
+        <file alias="ThemeHighContrast.js">qml/ThemeHighContrast.js</file>
         <file alias="FocusRing.js">qml/FocusRing.js</file>
         <file alias="StageStates.js">qml/StageStates.js</file>
         <file alias="LocalPaths.js">qml/LocalPaths.js</file>
