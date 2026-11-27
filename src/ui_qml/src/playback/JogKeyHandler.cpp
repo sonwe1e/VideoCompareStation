@@ -87,22 +87,6 @@ void JogKeyHandler::setPlayerPresetKeys(const bool enabled) {
     Q_EMIT playerPresetKeysChanged();
 }
 
-bool JogKeyHandler::arrowKeysEnabled() const noexcept {
-    return arrowKeysEnabled_;
-}
-
-void JogKeyHandler::setArrowKeysEnabled(const bool enabled) {
-    if (arrowKeysEnabled_ == enabled) {
-        return;
-    }
-    arrowKeysEnabled_ = enabled;
-    Q_EMIT arrowKeysEnabledChanged();
-}
-
-bool JogKeyHandler::isBareArrowKey(const int key) noexcept {
-    return key == Qt::Key_Left || key == Qt::Key_Right;
-}
-
 int JogKeyHandler::directionFor(const QKeyEvent& event) const noexcept {
     if (!isUnmodified(event.modifiers())) {
         return 0;
@@ -142,12 +126,6 @@ bool JogKeyHandler::eventFilter(QObject* watched, QEvent* event) {
         return false;
     }
     if (event->type() == QEvent::KeyPress) {
-        // The arrow pair can be owned elsewhere; its presses and OS auto-repeats then pass
-        // through untouched. Releases still go through the bookkeeping below in case a key was
-        // down before the flag changed.
-        if (!arrowKeysEnabled_ && isBareArrowKey(keyEvent.key())) {
-            return false;
-        }
         // Repeats never re-trigger a jog start; consuming them also keeps any surviving
         // per-repeat shortcut from firing.
         if (keyEvent.isAutoRepeat()) {

@@ -104,12 +104,22 @@ void JogStateMachine::poll(const SteadyClockTime now) {
         return;
     }
     // Media-clock target: where this jog should be by now given its start frame, rate and the
-    // source frame rate — never a function of how many key events arrived.
-    const double elapsedSeconds =
-        std::chrono::duration<double>(now - jogStart_).count() * rate_ * framesPerSecond;
+    // source frame rate — never a function of how many key events arrived. The distance is
+    // integrated over two step sizes so the acceleration never jumps the target: one frame per
+    // frame interval until the walk has run kAccelerationThreshold, then kAcceleratedStepFrames
+    // frames per frame interval for the rest of the hold (D-044). The submitted command stays
+    // ±1; the larger step is how far the walk asks to be per interval, which keeps the
+    // coordinator's single interactive stream intact.
+    const double elapsedSeconds = std::chrono::duration<double>(now - jogStart_).count();
+    const double thresholdSeconds = std::chrono::duration<double>(kAccelerationThreshold).count();
+    const double unacceleratedSeconds = std::min(elapsedSeconds, thresholdSeconds);
+    const double acceleratedSeconds = std::max(elapsedSeconds - thresholdSeconds, 0.0);
+    const double walkedFrames =
+        (unacceleratedSeconds + acceleratedSeconds * static_cast<double>(kAcceleratedStepFrames)) *
+        rate_ * static_cast<double>(framesPerSecond);
     const std::int64_t frameCount = host_.jogFrameCount();
     std::int64_t expected =
-        jogStartFrame_ + direction_ * static_cast<std::int64_t>(std::floor(elapsedSeconds));
+        jogStartFrame_ + direction_ * static_cast<std::int64_t>(std::floor(walkedFrames));
     expected = std::clamp(expected, std::int64_t{0}, std::max<std::int64_t>(frameCount - 1, 0));
     // Presentation backpressure: never run further ahead of the presented frame than the lead
     // bound. A pipeline that keeps up advances one step per frame interval; a slow one (cold

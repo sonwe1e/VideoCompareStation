@@ -125,6 +125,67 @@ TEST_F(JogStateMachineTests, JoggingPacesByMediaClockNotByPollCount) {
     EXPECT_EQ(host.submittedSteps.size(), 4U);
 }
 
+// D-044: hold acceleration is part of the jog, so every equivalent key shares it instead of a
+// second handler owning one of them. A tap stays one frame; the walk starts at the 250 ms hold
+// threshold at one frame per frame interval; after 300 ms of walking the step size becomes five
+// frames for the rest of the hold. At 30 fps one frame interval is one step, so the same 100 ms
+// of walking carries 3 frames before the threshold and 15 after it.
+TEST_F(JogStateMachineTests, WalkStepsOneFrameThenFiveFramesAfterTheAccelerationThreshold) {
+    host.presentedFrameFollowsRequests = true;
+    EXPECT_TRUE(jog.press(1, atMilliseconds(0)));
+    ASSERT_EQ(host.submittedSteps, std::vector<std::int64_t>{1}) << "a tap must stay one frame";
+    ASSERT_EQ(jog.phase(), JogStateMachine::Phase::Pressing);
+
+    // The walk starts at the hold threshold. Polls every 8 ms - half the pacing tick - keep the
+    // two-frame presentation lead from throttling the demand, so the submitted count is demand.
+    const std::int64_t walkStart = JogStateMachine::kHoldThreshold.count();
+    const std::int64_t accelerationStart =
+        walkStart + JogStateMachine::kAccelerationThreshold.count();
+    jog.poll(atMilliseconds(walkStart));
+    ASSERT_EQ(jog.phase(), JogStateMachine::Phase::Jogging);
+    for (std::int64_t milliseconds = walkStart + 8; milliseconds < accelerationStart;
+         milliseconds += 8) {
+        jog.poll(atMilliseconds(milliseconds));
+    }
+    jog.poll(atMilliseconds(accelerationStart));
+    // 300 ms of walking at 30 fps: nine frames of one frame per frame interval.
+    ASSERT_EQ(host.submittedSteps.size(), 10U)
+        << "the unaccelerated walk must step one frame per frame interval";
+    EXPECT_EQ(host.displayed, 20);
+
+    const std::size_t stepsAtThreshold = host.submittedSteps.size();
+    const std::int64_t acceleratedEnd = accelerationStart + 100;
+    for (std::int64_t milliseconds = accelerationStart + 8; milliseconds < acceleratedEnd;
+         milliseconds += 8) {
+        jog.poll(atMilliseconds(milliseconds));
+    }
+    jog.poll(atMilliseconds(acceleratedEnd));
+    // 100 ms of walking with a five-frame step is 15 frames: five times the three frames the
+    // same 100 ms of wall time carried before the threshold. Removing the acceleration leaves
+    // exactly three here, which is the regression this case exists to catch.
+    EXPECT_EQ(host.submittedSteps.size() - stepsAtThreshold, 15U)
+        << "after 300 ms of walking each frame interval must carry five frames";
+    EXPECT_EQ(host.displayed, 35);
+
+    // Acceleration changes the distance the walk asks for per frame interval, never the
+    // command: the coordinator keeps receiving the ±1 steps that extend one interactive stream.
+    for (const std::int64_t delta : host.submittedSteps) {
+        EXPECT_EQ(delta, 1) << "acceleration must not turn the jog into five-frame seeks";
+    }
+
+    // Release stops the walk for good: two pacing intervals and a full accelerated frame
+    // interval later, a surviving walk would have stepped again.
+    jog.release();
+    ASSERT_EQ(jog.phase(), JogStateMachine::Phase::Idle);
+    const std::size_t stepsAtRelease = host.submittedSteps.size();
+    const std::int64_t displayedAtRelease = host.displayed;
+    jog.poll(atMilliseconds(acceleratedEnd + 2 * JogStateMachine::kPacingTick.count()));
+    jog.poll(atMilliseconds(acceleratedEnd + 100));
+    EXPECT_EQ(host.submittedSteps.size(), stepsAtRelease)
+        << "release must stop the accelerated walk, not leave it feeding";
+    EXPECT_EQ(host.displayed, displayedAtRelease);
+}
+
 TEST_F(JogStateMachineTests, PresentationBackpressureCapsLeadOverDisplayedFrame) {
     // A stalled pipeline: the displayed frame never advances, so the lead bound — not elapsed
     // media time — limits what the input may queue.

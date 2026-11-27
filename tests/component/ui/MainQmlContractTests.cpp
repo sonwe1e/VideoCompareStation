@@ -11025,6 +11025,134 @@ TEST(MainQmlContractTests, ImageWorkspaceArrowsDoNotDriveHiddenVideo) {
     EXPECT_EQ(step->delta, 1);
 }
 
+// D-044: Left and A are the same product gesture, so both must drive the one jog: the shared
+// active projection the jog HUD reads, the same direction, the same step stream, and the same
+// Esc cancel. The split arrow accelerator is exactly what used to lose the HUD and Esc here,
+// and a second key handler owning one of the keys is the regression this case guards.
+TEST(MainQmlContractTests, HeldArrowKeyDrivesTheJogHudAndEscapeExactlyLikeTheLetterKey) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    harness.settle();
+    // The jog keys reach the window-level event filter either way, but the Esc cancel is an
+    // application Shortcut and only fires for the active window.
+    harness.window->requestActivate();
+    ASSERT_TRUE(harness.waitUntil([&] { return harness.window->isActive(); }, 3000))
+        << "application shortcuts need an active window";
+
+    auto* const shortcuts = harness.root->findChild<QObject*>(QStringLiteral("reviewShortcuts"));
+    ASSERT_NE(shortcuts, nullptr);
+    auto* const actions = shortcuts->property("actions").value<QObject*>();
+    ASSERT_NE(actions, nullptr)
+        << "ReviewShortcuts must expose the actions projection the jog HUD reads";
+    auto* const hud = harness.root->findChild<QObject*>(QStringLiteral("jogHud"));
+    ASSERT_NE(hud, nullptr) << "the jog HUD must exist in the review transport";
+
+    struct WalkObservation {
+        int direction = 0;
+        QString hudText;
+        bool hudVisible = false;
+        std::size_t stepsDuringHold = 0;
+        bool activeAfterEscape = true;
+        bool hudVisibleAfterEscape = true;
+        std::size_t stepsAtEscape = 0;
+        std::size_t stepsAfterEscape = 0;
+    };
+
+    const auto countBackwardSteps = [&harness] {
+        return static_cast<std::size_t>(std::count_if(
+            harness.submitted.begin(),
+            harness.submitted.end(),
+            [](const application::PlaybackCommand& command) {
+                const auto* const step = std::get_if<application::StepFramesCommand>(&command);
+                return step != nullptr && step->delta == -1;
+            }));
+    };
+
+    const auto holdAndCancel = [&](const int key) {
+        WalkObservation observation;
+        harness.submitted.clear();
+        // A physical hold is one press and no release until the walk has been cancelled.
+        QKeyEvent press{QEvent::KeyPress, key, Qt::NoModifier};
+        QCoreApplication::sendEvent(harness.window, &press);
+        if (!harness.waitUntil([&] { return actions->property("jogActive").toBool(); }, 3000)) {
+            ADD_FAILURE() << "a held frame-step key must arm the jog";
+            return observation;
+        }
+        EXPECT_TRUE(harness.controller->jogActive());
+        observation.direction = actions->property("jogDirection").toInt();
+        if (!harness.waitUntil([&] { return !hud->property("text").toString().isEmpty(); }, 3000)) {
+            ADD_FAILURE() << "the jog HUD must read the held direction";
+        }
+        observation.hudText = hud->property("text").toString();
+        observation.hudVisible = hud->property("visible").toBool();
+        if (!harness.waitUntil([&] { return harness.controller->jogging(); }, 3000)) {
+            ADD_FAILURE() << "the hold threshold must start the walk for this key";
+            return observation;
+        }
+        harness.settleAnimations(120);
+        observation.stepsDuringHold = countBackwardSteps();
+
+        // Esc is the documented non-release end of a walk; it must work for this key exactly as
+        // it does for the other one, and the HUD must clear with it.
+        sendKey(*harness.window, Qt::Key_Escape);
+        if (!harness.waitUntil([&] { return !actions->property("jogActive").toBool(); }, 3000)) {
+            ADD_FAILURE() << "Escape must cancel the walk";
+        }
+        observation.activeAfterEscape = actions->property("jogActive").toBool();
+        observation.hudVisibleAfterEscape = hud->property("visible").toBool();
+        observation.stepsAtEscape = harness.submitted.size();
+        // Past two pacing intervals: a cancelled walk that left its timer feeding would step here.
+        harness.settleAnimations(150);
+        observation.stepsAfterEscape = harness.submitted.size();
+        EXPECT_FALSE(harness.controller->jogging());
+
+        QKeyEvent release{QEvent::KeyRelease, key, Qt::NoModifier};
+        QCoreApplication::sendEvent(harness.window, &release);
+        harness.settle();
+        return observation;
+    };
+
+    const WalkObservation arrow = holdAndCancel(Qt::Key_Left);
+    const WalkObservation letter = holdAndCancel(Qt::Key_A);
+
+    // One implementation, one behaviour: identical projection, HUD and step stream.
+    EXPECT_EQ(arrow.direction, -1);
+    EXPECT_EQ(letter.direction, -1);
+    EXPECT_TRUE(arrow.hudVisible);
+    EXPECT_TRUE(letter.hudVisible);
+    EXPECT_EQ(arrow.hudText, letter.hudText);
+    EXPECT_FALSE(arrow.hudText.isEmpty());
+    EXPECT_EQ(arrow.stepsDuringHold, letter.stepsDuringHold);
+    EXPECT_GE(arrow.stepsDuringHold, 2U) << "the tap and the walk must both reach the controller";
+    EXPECT_FALSE(arrow.activeAfterEscape);
+    EXPECT_FALSE(letter.activeAfterEscape);
+    EXPECT_FALSE(arrow.hudVisibleAfterEscape);
+    EXPECT_FALSE(letter.hudVisibleAfterEscape);
+    EXPECT_EQ(arrow.stepsAfterEscape, arrow.stepsAtEscape);
+    EXPECT_EQ(letter.stepsAfterEscape, letter.stepsAtEscape);
+
+    // Window deactivation (Alt+Tab) is the other non-release end: the event filter releases the
+    // held key, the walk stops feeding and the HUD clears without waiting for a key release.
+    harness.submitted.clear();
+    QKeyEvent deactivatePress{QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier};
+    QCoreApplication::sendEvent(harness.window, &deactivatePress);
+    ASSERT_TRUE(harness.waitUntil([&] { return actions->property("jogActive").toBool(); }, 3000));
+    QEvent deactivate{QEvent::WindowDeactivate};
+    QCoreApplication::sendEvent(harness.window, &deactivate);
+    ASSERT_TRUE(harness.waitUntil([&] { return !actions->property("jogActive").toBool(); }, 3000))
+        << "window deactivation must end the held walk";
+    EXPECT_FALSE(harness.controller->jogging());
+    EXPECT_FALSE(hud->property("visible").toBool());
+    const std::size_t stepsAtDeactivation = harness.submitted.size();
+    harness.settleAnimations(150);
+    EXPECT_EQ(harness.submitted.size(), stepsAtDeactivation)
+        << "a deactivated walk must not keep submitting steps";
+    QKeyEvent deactivateRelease{QEvent::KeyRelease, Qt::Key_Right, Qt::NoModifier};
+    QCoreApplication::sendEvent(harness.window, &deactivateRelease);
+    harness.settle();
+}
+
 TEST(MainQmlContractTests, CloseCurrentTaskOnlyClosesActiveWorkspace) {
     WorkspaceHarness harness;
     ASSERT_TRUE(harness.create()) << harness.error;

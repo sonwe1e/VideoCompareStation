@@ -6,13 +6,19 @@
 namespace dvs::ui {
 
 // E04 input-layer Jog state machine: tap = one immediate ±1 step, hold >= 250 ms = continuous
-// walking, release = stop feeding. Pure and clock-injected so tests drive every transition
-// without a live event loop. The host owns execution: step submission goes through the same
-// PlaybackCoordinator StepFramesCommand path as a single tap, so one held key extends one
-// interactive stream (one generation, current+prepared pipeline) instead of queueing one
-// command per key repeat. Pacing is media-clock based: each poll derives the frame the jog
-// should have reached from elapsed time and rate, then clamps to a small lead over the last
-// presented frame, so decode/presentation backpressure — not key count — decides advancement.
+// walking, release = stop feeding. The walk also accelerates (D-044): once it has been walking
+// for kAccelerationThreshold its step grows from one frame to kAcceleratedStepFrames and stays
+// there for the rest of the hold, so every equivalent frame-step key, the transport buttons and
+// the OSC holds share one acceleration curve instead of owning one each. Pure and
+// clock-injected so tests drive every transition without a live event loop. The host owns
+// execution: step submission goes through the same PlaybackCoordinator StepFramesCommand path
+// as a single tap, so one held key extends one interactive stream (one generation,
+// current+prepared pipeline) instead of queueing one command per key repeat. The submitted
+// command therefore stays ±1 in both phases; acceleration is the distance the walk asks for per
+// frame interval, not a larger seek. Pacing is media-clock based: each poll derives the frame
+// the jog should have reached from elapsed time, rate and step size, then clamps to a small
+// lead over the last presented frame, so decode/presentation backpressure — not key count —
+// decides advancement.
 class JogStateMachine final {
 public:
     using SteadyClockTime = std::chrono::steady_clock::time_point;
@@ -44,6 +50,13 @@ public:
 
     // A tap shorter than this never enters the continuous mode. Plan E04: ~250 ms.
     static constexpr std::chrono::milliseconds kHoldThreshold{250};
+    // The walk's step grows from one frame to kAcceleratedStepFrames once it has been walking
+    // this long. Measured from the walk start, not the press: the hold window is a wait, not a
+    // walk, and a step size only exists while stepping. A tap never reaches it.
+    static constexpr std::chrono::milliseconds kAccelerationThreshold{300};
+    // Frames carried by one step once the walk is accelerated: five frames per frame interval,
+    // i.e. five times the unaccelerated walk, for the rest of the hold.
+    static constexpr std::int64_t kAcceleratedStepFrames{5};
     // Poll granularity for the pacing timer; pacing itself is computed from media time, so this
     // only bounds how quickly the lead bound reacts to presentation.
     static constexpr std::chrono::milliseconds kPacingTick{16};
