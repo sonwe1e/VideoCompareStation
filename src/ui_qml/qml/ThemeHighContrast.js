@@ -100,3 +100,13 @@ function readableAgainst(base, surface, systemWindowText) {
         return base;
     return systemWindowText;
 }
+// A large accent fill is neither text nor a surface: it carries meaning, so it keeps the product
+// hue, but it must still be distinguishable from whatever window colour sits behind it. WCAG's
+// non-text contrast threshold is 3:1, and below that a button reads as part of the background.
+var kMinimumSurfaceContrastRatio = 3.0;
+
+function visibleAgainst(base, surface, fallback) {
+    if (contrastRatio(base, surface) >= kMinimumSurfaceContrastRatio)
+        return base;
+    return fallback;
+}

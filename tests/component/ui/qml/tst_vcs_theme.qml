@@ -446,5 +446,31 @@ Item {
             verify(!Hc.isMapped(keys[index]), keys[index] + " must keep its product colour");
         }
     }
+
+    // DS-03 keeps the accent hues on the product palette, but a full width accent fill still has
+    // to be distinguishable from the window behind it, or the button reads as background.
+    function test_an_accent_fill_stays_distinguishable_from_the_window() {
+        // Each row is a real high contrast pair: the system supplies a window and a text colour
+        // that are readable together, and the fallback must be that same text colour, because a
+        // fixed fallback would be unreadable on half of these windows and the test would lie.
+        const pairs = [["#ffffff", "#000000"], ["#000000", "#ffffff"],
+                       ["#1a1a1a", "#ffffff"], ["#f0f0f0", "#000000"]];
+        const accents = [Theme.accent, Theme.accentFill, Theme.accentHover, Theme.accentPressed];
+        for (let w = 0; w < pairs.length; ++w) {
+            for (let a = 0; a < accents.length; ++a) {
+                const chosen = Hc.visibleAgainst(accents[a], pairs[w][0], pairs[w][1]);
+                verify(Hc.contrastRatio(chosen, pairs[w][0]) >= 3.0,
+                       accents[a] + " on " + pairs[w][0] + " must reach 3:1, got "
+                       + Hc.contrastRatio(chosen, pairs[w][0]));
+            }
+        }
+    }
+
+    function test_an_illisible_accent_falls_back_to_the_system_text() {
+        compare(Hc.visibleAgainst("#ffffff", "#fefefe", "#000000"), "#000000",
+                "an accent indistinguishable from the window must fall back");
+        compare(Hc.visibleAgainst("#0a84ff", "#000000", "#ffffff"), "#0a84ff",
+                "an accent that already reads on the window must be kept");
+    }
     }
 }

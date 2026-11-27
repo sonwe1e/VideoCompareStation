@@ -53,13 +53,13 @@ QtObject {
     readonly property color mutedText: highContrast ? Hc.resolvedColour("mutedText", highContrast, systemWindow, systemWindowText, Base.mutedText) : Base.mutedText
     readonly property color disabledText: highContrast ? Hc.readableAgainst(Base.disabledText, panel, systemWindowText) : Base.disabledText
     readonly property color inverseText: highContrast ? Hc.readableAgainst(Base.inverseText, accentFill, systemWindowText) : Base.inverseText
-    readonly property var accent: Base.accent
+    readonly property color accent: highContrast ? Hc.visibleAgainst(Base.accent, systemWindow, systemWindowText) : Base.accent
     readonly property var accentText: Base.accentText
-    readonly property var accentFill: Base.accentFill
-    readonly property var accentHover: Base.accentHover
-    readonly property var accentPressed: Base.accentPressed
+    readonly property color accentFill: highContrast ? Hc.visibleAgainst(Base.accentFill, systemWindow, systemWindowText) : Base.accentFill
+    readonly property color accentHover: highContrast ? Hc.visibleAgainst(Base.accentHover, systemWindow, systemWindowText) : Base.accentHover
+    readonly property color accentPressed: highContrast ? Hc.visibleAgainst(Base.accentPressed, systemWindow, systemWindowText) : Base.accentPressed
     readonly property var accentPanel: Base.accentPanel
-    readonly property var accentBorder: Base.accentBorder
+    readonly property color accentBorder: highContrast ? Hc.visibleAgainst(Base.accentBorder, systemWindow, systemWindowText) : Base.accentBorder
     readonly property color focus: highContrast ? Hc.resolvedColour("focus", highContrast, systemWindow, systemWindowText, Base.focus) : Base.focus
     readonly property color border: highContrast ? Hc.resolvedColour("border", highContrast, systemWindow, systemWindowText, Base.border) : Base.border
     readonly property color borderHover: highContrast ? Hc.resolvedColour("borderHover", highContrast, systemWindow, systemWindowText, Base.borderHover) : Base.borderHover
