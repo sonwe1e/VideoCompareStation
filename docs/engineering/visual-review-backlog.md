@@ -182,6 +182,6 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 
 | 编号 | 状态 | 内容 |
 | --- | --- | --- |
-| ~~UX-NARROW-01~~ | **已撤回（2026-11-27）**：隔离跑 `ui.player_osc` 通过；见 `INFRA-SEQ-01`。 |
-| ~~UX-NARROW-02~~ | **已撤回（2026-11-27）**：隔离跑 `ui.video_file_sidebar` 2/2 通过；见 `INFRA-SEQ-01`。 |
-| INFRA-SEQ-01 | 待修复（测试基础设施） | `ui.player_osc` 与 `ui.video_file_sidebar` **同批运行**时互相干扰：出现 `transportMarkInButton overlaps firstButton`、`folder list height 26` 等失败；**各自隔离运行均通过**（前者 RUN=0，后者 2/2）。复现命令：`-TestRegex '^ui\.(player_osc|video_file_sidebar\.)'`。需查明串扰来源（窗口/鼠标抓取/弹窗残留）或让两套件不共享进程状态。 |
+| INFRA-SEQ-01 | 待查（**间歇，无确定复现**） | `ui.player_osc` 与 `ui.video_file_sidebar` 在**全量或同批**运行时偶发失败（实测：全量 1 次红、同批 2 次中 1 次红、隔离 3 次全绿）。**该命令第二次运行 3/3 通过**，因此不是确定性复现；需要按统计口径采样（n≥3）再定性，或先查是否负载/时序敏感。 |
+| INFRA-SEQ-01 | 待查（**间歇，无确定复现**） | `ui.player_osc` 与 `ui.video_file_sidebar` 在**全量或同批**运行时偶发失败（实测：全量 1 次红、同批 2 次中 1 次红、隔离 3 次全绿）。**该命令第二次运行 3/3 通过**，因此不是确定性复现；需要按统计口径采样（n≥3）再定性，或先查是否负载/时序敏感。 |
+| INFRA-SEQ-01 | 待查（**间歇，无确定复现**） | `ui.player_osc` 与 `ui.video_file_sidebar` 在**全量或同批**运行时偶发失败（实测：全量 1 次红、同批 2 次中 1 次红、隔离 3 次全绿）。**该命令第二次运行 3/3 通过**，因此不是确定性复现；需要按统计口径采样（n≥3）再定性，或先查是否负载/时序敏感。 |
