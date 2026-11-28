@@ -546,11 +546,10 @@ try {
     # dependency gate remain the authority, and failing early would misreport a recoverable
     # machine state as a source problem.
     Assert-BuildEnvironment -FatalErrors $false
-    # BP-13: one header-dependency pass per invocation. The post-build check is the authority;
-    # the pre-build pass only earns its second 0.74 s when this invocation will not reach that
-    # check (test-only) or is about to rebuild the state it inspects (configure/fresh/missing).
-    if ($TestOnly -or $Fresh -or $Configure -or $UseInstalledDependencies -or
-        -not (Test-Path -LiteralPath $cacheFile)) {
+    # A reconfigure can reuse old objects, so check those before changing the build graph.
+    # -Fresh cleans them after configure and validates their replacements after the build.
+    if (-not $Fresh -and ($TestOnly -or $Configure -or $UseInstalledDependencies -or
+            -not (Test-Path -LiteralPath $cacheFile))) {
         Test-HeaderDependencies
     }
     if (-not $TestOnly) {

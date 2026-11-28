@@ -185,9 +185,9 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex '^ui[.]player_osc$'
 
   之后普通构建应只剩 `Re-checking globbed directories`（实测 9.35 s → 2.50 s）。这不是仓库
   缺陷，是每个启用了 sccache 的既有构建目录都可能积累的本地状态。
-- **每次调用只跑一次头依赖门禁（BP-13）**：构建后的检查是权威；构建前那次只在本调用不会走到
-  它（`-TestOnly`）或即将重建被检查状态（`-Configure` / `-Fresh` / 无缓存）时运行。正常构建
-  日志里 `MSVC header dependencies verified` 从 2 次降为 1 次（单次约 0.74 s）；`lint-changed`
+- **头文件依赖检查（BP-13）**：普通构建和 `-Fresh` 在构建后检查，`-TestOnly` 与 `-Doctor` 检查已有对象。
+  非 Fresh 重配（`-Configure`、`-UseInstalledDependencies` 或缺少缓存）可能复用已有对象，重配前也会检查。
+  正常构建日志里 `MSVC header dependencies verified` 从 2 次降为 1 次（单次约 0.74 s）；`lint-changed`
   目标内部的重复依赖也已移除，包装器驱动的 `lint-changed` 同样只剩构建后那一次。
 
 慢检查应读取**本次任务**日志，比较进程 CPU 时间／I/O 在两个采样点之间是否变化，并核对当前
@@ -271,6 +271,7 @@ pwsh tools/build/build.ps1 -Preset dev -Fresh -UseInstalledDependencies -Test
 ```
 
 `-Fresh` 先重新配置，再用新的 Ninja 规则清理构建产物并重编，保留 `out/vcpkg*`。
+旧对象的头文件依赖记录损坏时可直接运行此命令。构建后的门禁会检查新对象，若仍缺依赖则报错。
 `-Configure` 仅重配，不能修复因丢失头文件依赖而残留的旧对象。
 缓存引用失效工具或旧目录时会指出具体键和路径，避免继续混用。
 

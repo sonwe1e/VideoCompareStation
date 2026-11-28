@@ -24,6 +24,7 @@ $msvcRoot = Join-Path $fixtureRoot 'msvc'
 $msvcDirectory = Join-Path $msvcRoot 'bin/Hostx64/x64'
 $vcpkgRoot = Join-Path $fixtureRoot 'vcpkg with spaces'
 $buildDirectory = Join-Path $fixtureRepository 'out\build\dev'
+$dependencyObject = Join-Path $buildDirectory 'src/domain/CMakeFiles/dvs_domain.dir/src/ComparisonSelection.cpp.obj'
 $argumentLog = Join-Path $fixtureRoot 'arguments.log'
 $vcvarsPath = Join-Path $toolDirectory 'vcvarsall.bat'
 $fixtureBuild = Join-Path $fixtureRepository 'tools\build\build.ps1'
@@ -108,6 +109,19 @@ internal static class FixtureTool {
         foreach (string arg in args) record.Append('\t').Append(Encode(arg));
         File.AppendAllText(log, record.ToString() + Environment.NewLine);
         string mode = Environment.GetEnvironmentVariable("TOY_BUILD_TEST_MODE");
+        if (mode == "repair-headers" || mode == "rebuild-bad-headers") {
+            string obj = Environment.GetEnvironmentVariable("TOY_BUILD_TEST_OBJECT");
+            if (tool == "ninja" && Has(args, "clean")) File.Delete(obj);
+            if (tool == "cmake" && Has(args, "--build") && !File.Exists(obj)) {
+                File.WriteAllText(obj, mode == "repair-headers" ? "healthy" : "missing headers");
+            }
+            if (tool == "cmake" && Has(args, "-P") &&
+                Path.GetFileName(args[args.Length - 1]) == "CheckMsvcDependencies.cmake") {
+                if (File.ReadAllText(obj) == "healthy") return 0;
+                Console.Error.WriteLine("FIXTURE: object has no header dependencies");
+                return 25;
+            }
+        }
         if (Has(args, "--resource-child")) return 0;
         if (mode == "resource-tree" && Has(args, "--build")) {
             var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
@@ -162,6 +176,7 @@ param([Parameter(Mandatory)][string]$SettingsPath)
 $ErrorActionPreference = 'Stop'
 $settings = Get-Content -LiteralPath $SettingsPath -Raw | ConvertFrom-Json -AsHashtable
 $env:TOY_BUILD_TEST_LOG = $settings.Log
+$env:TOY_BUILD_TEST_OBJECT = $settings.DependencyObject
 $env:TOY_BUILD_TEST_MODE = $settings.Mode
 $env:TOY_BUILD_TEST_VCVARS = ''
 $env:TOY_BUILD_TEST_SHADOW = $settings.ShadowDirectory
@@ -221,6 +236,7 @@ function Invoke-WrapperCase {
         WorkingDirectory = $outsideDirectory
         Arguments = $parameters
         Log = $argumentLog
+        DependencyObject = $dependencyObject
         Mode = $Mode
         ToolDirectory = $toolDirectory
         ShadowDirectory = $shadowDirectory
@@ -311,6 +327,41 @@ Assert-Contract ($result.Stderr.Contains("FIXTURE STDERR: spaces | & >`r`n")) `
     'The native stderr line was swallowed or rewritten.' $result
 Write-Host 'PASS: outside working directory, paths with spaces, vcvars import, native output'
 $passed++
+
+New-Item -ItemType Directory -Path (Split-Path -Parent $dependencyObject) -Force | Out-Null
+Set-Content -LiteralPath $dependencyObject -Value 'missing headers' -NoNewline
+foreach ($arguments in @(@{}, @{ Doctor = $true })) {
+    $result = Invoke-WrapperCase $arguments 'repair-headers'
+    Assert-Contract ($result.ExitCode -ne 0 -and
+        $result.Stderr.Contains('FIXTURE: object has no header dependencies')) `
+        'The normal build and Doctor must still reject an existing object with missing headers.' $result
+    $passed++
+}
+foreach ($mode in @('repair-headers', 'rebuild-bad-headers')) {
+    $result = Invoke-WrapperCase @{
+        Fresh = $true
+        UseInstalledDependencies = $true
+        Test = ($mode -eq 'rebuild-bad-headers')
+    } $mode
+    Assert-Contract ($result.Records.Count -eq 4 -and
+        $result.Records[0].Arguments -contains '--fresh' -and
+        $result.Records[1].Tool -eq 'ninja' -and $result.Records[1].Arguments -contains 'clean' -and
+        $result.Records[2].Arguments -contains '--build' -and
+        $result.Records[3].Arguments -contains '-P' -and
+        (Split-Path -Leaf $result.Records[3].Arguments[-1]) -eq 'CheckMsvcDependencies.cmake') `
+        '-Fresh must configure, clean, rebuild, and check the newly compiled object in that order.' $result
+    if ($mode -eq 'repair-headers') {
+        Assert-Contract ($result.ExitCode -eq 0 -and (Get-Content -Raw $dependencyObject) -eq 'healthy') `
+            '-Fresh could not recover an existing object with missing header dependencies.' $result
+    } else {
+        Assert-Contract ($result.ExitCode -ne 0 -and
+            $result.Stderr.Contains('FIXTURE: object has no header dependencies')) `
+            '-Fresh accepted a rebuilt object that still had no header dependencies.' $result
+    }
+    $passed++
+}
+Remove-Item -LiteralPath $dependencyObject
+Write-Host 'PASS: fresh rebuild repairs stale header records and validates the rebuilt object'
 
 $lockPath = Join-Path $fixtureRepository 'out\build\.dev.lock'
 $heldLock = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate,
@@ -640,5 +691,5 @@ try {
 } finally { Set-Content -LiteralPath $fixtureResource -Value $resourceSource -NoNewline }
 $passed++
 
-if ($passed -ne 38) { throw "Expected 38 build-script contract cases; ran $passed." }
+if ($passed -ne 42) { throw "Expected 42 build-script contract cases; ran $passed." }
 Write-Host "Build-script contracts passed: $passed cases. Fixtures: $fixtureRoot"
