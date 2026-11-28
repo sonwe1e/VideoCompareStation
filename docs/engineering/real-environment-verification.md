@@ -86,7 +86,7 @@ pwsh tools/testing/run-performance-gate.ps1 `
 |---|---|---|
 | 组级丢帧 ≤0.5% | 可执行内硬门：`drop_ratio > 0.005` 即失败（Main.cpp ui-performance 通过条件，2028 行）；FrameSet 不拆源：`source_split_observations != 0` 即失败 | `presented_frames`、`dropped_frames`、`drop_ratio`、`source_split_observations` |
 | seek P95 ≤500 ms | 可执行内硬门：`seek_p95_ms > 500` 失败；JOG 释放停稳 `jog_stop_p95_ms > 500` 亦为脚本硬门（EX-02）；`held_step_p95_ms` 仅记录待首基线 | `seek_p95_ms`、`jog_stop_p95_ms`、`held_step_p95_ms` |
-| UI 响应 ≤100 ms | 可执行内硬门：`playback_response_ms > 100` 失败 | `playback_response_ms`、`ui_loop_gap_p95_ms`（记录） |
+| UI 响应 ≤100 ms | 从调用 `play()` 到轮询读到播放态，`playback_response_ms > 100` 失败 | 同一起点计时。`play_call_ms` 记录同步调用返回，`playing_state_notification_ms` 记录 GUI 首次在状态通知中读到播放态。UI 心跳从此后进入持续播放时开始采样 |
 | 解码帧缓存 ≤256 MiB | **无脚本硬门，人工判读**：`CACHE` 行 `bytes=`（FrameSet 邮箱缓存）与各源解码后端 `cache_bytes/entries/evictions` 都不得越过现行池。现行池 224 MiB（`ReviewRuntime.cpp:52`；capability-ledger F03 注明旧称 256 MiB 是历史红线不是现行值） | `frameset_cache_bytes`、`frameset_cache_evictions`、`decoder_cache_hit_ratio`、各源 `cache_bytes`；`gpu_peak_mb` 实测或保持 unknown（批次A，路线 §2A） |
 
 环境硬门一并生效：`screen_refresh_hz ≥ 120`、`allHardware`（落到 WARP 即失败）、

@@ -71,6 +71,8 @@ struct PerformanceMetrics final {
     std::size_t peakThreads = 0U;
     std::size_t finalThreads = 0U;
     qint64 playbackResponseMilliseconds = -1;
+    qint64 playCallMilliseconds = -1;
+    qint64 playingNotificationMilliseconds = -1;
     qint64 openFirstFrameMilliseconds = -1;
     qint64 seekP50Milliseconds = -1;
     qint64 seekP95Milliseconds = -1;
@@ -649,6 +651,25 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
 
     QTimer poll;
     poll.setInterval(5);
+    const auto beginMeasuredPlayback = [&] {
+        auto& controller = *runtime->controller();
+        responseTimer.start();
+        const bool accepted = controller.play();
+        metrics.playCallMilliseconds = responseTimer.elapsed();
+        if (accepted) {
+            stage = Stage::WaitingForPlayback;
+        } else {
+            fail("play-rejected");
+        }
+    };
+    // Measure the UI notification on the same clock as the poll. It can arrive inside play().
+    const auto playingNotification = QObject::connect(
+        runtime->controller(), &dvs::ui::ReviewController::stateChanged, &poll, [&] {
+            if (responseTimer.isValid() && metrics.playingNotificationMilliseconds < 0 &&
+                runtime->controller()->playing()) {
+                metrics.playingNotificationMilliseconds = responseTimer.elapsed();
+            }
+        });
     QObject::connect(&poll, &QTimer::timeout, runtime->controller(), [&] {
         dvs::ui::ReviewController& controller = *runtime->controller();
         if (hasReviewError(controller) && !controller.busy()) {
@@ -711,12 +732,7 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
                 return;
             }
             metrics.comparisonModeVerified = true;
-            responseTimer.start();
-            if (!controller.play()) {
-                fail("play-rejected");
-                return;
-            }
-            stage = Stage::WaitingForPlayback;
+            beginMeasuredPlayback();
             return;
         case Stage::WaitingForComparisonMode: {
             if (controller.busy() || comparisonFrameBeforeSwitch < 0 ||
@@ -767,18 +783,14 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
                 metrics.comparisonModeVerified = true;
             }
             metrics.comparisonFrameRetained = true;
-            responseTimer.start();
-            if (!controller.play()) {
-                fail("play-rejected");
-                return;
-            }
-            stage = Stage::WaitingForPlayback;
+            beginMeasuredPlayback();
             return;
         case Stage::WaitingForPlayback:
             if (!controller.playing()) {
                 return;
             }
             metrics.playbackResponseMilliseconds = responseTimer.elapsed();
+            QObject::disconnect(playingNotification);
             playbackTimer.start();
             uiLoopHeartbeat.start();
             lastHeartbeatTimeMilliseconds = -1;
@@ -1336,6 +1348,9 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
               static_cast<double>(metrics.uiLoopGapMicroseconds.size()));
     addNumber(QStringLiteral("open_first_frame_ms"), metrics.openFirstFrameMilliseconds);
     addNumber(QStringLiteral("playback_response_ms"), metrics.playbackResponseMilliseconds);
+    addNumber(QStringLiteral("play_call_ms"), metrics.playCallMilliseconds);
+    addNumber(QStringLiteral("playing_state_notification_ms"),
+              metrics.playingNotificationMilliseconds);
     report.insert(QStringLiteral("review_load"), reviewLoad);
     addNumber(QStringLiteral("review_preview_requests"), reviewPreviewRequests);
     addNumber(QStringLiteral("review_preview_results"), reviewPreviewResults);
