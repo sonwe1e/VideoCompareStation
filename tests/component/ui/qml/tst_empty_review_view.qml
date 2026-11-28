@@ -17,6 +17,18 @@ Item {
         mutedTextColor: "#93a2ba"
     }
 
+    Component {
+        id: entryComponent
+
+        Dvs.EmptyReviewView {}
+    }
+
+    Component {
+        id: signalSpy
+
+        SignalSpy {}
+    }
+
     Dvs.PlayerOsc {
         id: hiddenOsc
         width: root.width
@@ -42,6 +54,80 @@ Item {
     TestCase {
         name: "EmptyReviewView"
         when: windowShown
+
+        function entryButtons(view) {
+            return ["emptyOpenFilesButton", "emptyOpenFolderButton", "emptyOpenImagePairButton", "emptyCompareFoldersButton"].map(name => findChild(view, name));
+        }
+
+        function fullyVisibleIn(view, item) {
+            const p = item.mapToItem(view, 0, 0);
+            return p.x >= 0 && p.y >= 0 && p.x + item.width <= view.width && p.y + item.height <= view.height;
+        }
+
+        function test_short_stage_keeps_the_whole_card_on_screen() {
+            const view = createTemporaryObject(entryComponent, root, { width: 640, height: 300 });
+            verify(view);
+            const card = findChild(view, "emptyReviewCard");
+            verify(card);
+            tryVerify(() => fullyVisibleIn(view, card));
+            for (const button of entryButtons(view)) {
+                verify(fullyVisibleIn(view, button), button.objectName);
+                verify(button.height >= 36);
+            }
+        }
+
+        function test_secondary_entries_reflow_at_the_label_width_data() {
+            return [{tag: "chinese"}, {tag: "english", labels: ["Open Files…", "Open Folder…", "Open Image Pair…", "Compare Folders…"]}];
+        }
+
+        function test_secondary_entries_reflow_at_the_label_width(data) {
+            const view = createTemporaryObject(entryComponent, root, { width: 320, height: 640 });
+            verify(view);
+            const buttons = entryButtons(view);
+            if (data.labels) {
+                for (let i = 0; i < buttons.length; ++i)
+                    buttons[i].text = data.labels[i];
+            }
+            const secondary = buttons.slice(1);
+            const grid = secondary[0].parent;
+            const naturalWidth = Math.max(...secondary.map(b => Math.ceil(b.contentItem.implicitWidth) + b.leftPadding + b.rightPadding));
+            const required = 3 * naturalWidth + 2 * grid.spacing;
+            // Find the viewport width where the actual typeface first fits the three slots.
+            // This does not assume a particular font or fixed amount of card padding.
+            let threshold = 320;
+            while (grid.width < required && threshold < 640)
+                view.width = ++threshold;
+            verify(threshold > 320 && threshold < 640);
+            for (const delta of [-1, 0, 1]) {
+                view.width = threshold + delta;
+                tryVerify(() => delta < 0 ? secondary[0].y < secondary[1].y && secondary[1].y < secondary[2].y : secondary.every(b => b.y === secondary[0].y));
+                for (const button of secondary) {
+                    verify(!button.contentItem.truncated, button.text);
+                    verify(button.contentItem.implicitWidth <= button.availableWidth, button.text);
+                }
+            }
+        }
+
+        function test_tab_reveals_and_activates_each_entry_in_a_short_column() {
+            const view = createTemporaryObject(entryComponent, root, { width: 320, height: 280 });
+            verify(view);
+            const buttons = entryButtons(view);
+            const signals = ["openFilesRequested", "openVideoFolderRequested", "openImagePairRequested", "compareFoldersRequested"];
+            const spies = signals.map(s => createTemporaryObject(signalSpy, root, {target: view, signalName: s}));
+            view.focusPrimaryEntry();
+            for (let i = 0; i < buttons.length; ++i) {
+                if (i)
+                    keyClick(Qt.Key_Tab);
+                tryVerify(() => buttons[i].activeFocus && fullyVisibleIn(view, buttons[i]), 1000, buttons[i].objectName);
+                verify(!buttons[i].contentItem.truncated, buttons[i].text);
+                keyClick(Qt.Key_Space);
+                compare(spies[i].count, 1);
+            }
+            for (let i = buttons.length - 2; i >= 0; --i) {
+                keyClick(Qt.Key_Backtab);
+                tryVerify(() => buttons[i].activeFocus && fullyVisibleIn(view, buttons[i]));
+            }
+        }
 
         // A window title that never changes makes two review windows indistinguishable in the taskbar.
     // The composition is a pure function, so the rule is checked here rather than through a window.
