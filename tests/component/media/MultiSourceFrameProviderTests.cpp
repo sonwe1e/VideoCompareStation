@@ -412,6 +412,59 @@ TEST(MultiSourceFrameProviderTests, ColdReverseWalksTheNaturalGopTailWithoutASee
     EXPECT_EQ(status.front().reverseWindowBuildCount, 0U);
 }
 
+TEST(MultiSourceFrameProviderTests, ColdReverseReusesEachMappedSourceInACompleteTriple) {
+    platform::FrameBudget budget{4U * 1024U * 1024U};
+    MultiSourceFrameProvider provider{budget};
+    const auto events = std::make_shared<RecordingEventSink>();
+    auto open = makeOpenRequest(728U);
+    const auto third = MediaProbe::inspect(fixture("h264_count_mismatch_320x180_30fps_10.mp4"), 2U);
+    ASSERT_TRUE(third);
+    open.sources.push_back(domain::ComparisonSource{.id = 2U,
+                                                    .role = domain::ComparisonRole::kReference,
+                                                    .descriptor = third.value(),
+                                                    .displayName = "Reference"});
+    ASSERT_EQ(provider.submit(open, events), application::PortSubmitResult::Accepted);
+    ASSERT_TRUE(events->waitForEventCount(1U));
+    ASSERT_TRUE(findPlaybackSucceeded(events, open.context));
+
+    // Each target is new to the frame-set cache. All three decoders must reuse their own
+    // indexed predecessors even though the comparison maps them to different source frames.
+    constexpr std::array<std::int64_t, 3> kOffsets{0, 1, -1};
+    for (std::int64_t frame = 8; frame >= 6; --frame) {
+        const application::FrameRequest request{
+            .context = makeFrameContext(740U - static_cast<std::uint64_t>(frame)),
+            .frameId = domain::FrameId{frame},
+            .priority = application::FrameRequestPriority::Reverse,
+            .sourceOffsets = {{.sourceId = 1U, .frames = kOffsets[1]},
+                              {.sourceId = 2U, .frames = kOffsets[2]}},
+        };
+        events->clear();
+        ASSERT_EQ(provider.submit(request, events), application::PortSubmitResult::Accepted);
+        ASSERT_TRUE(events->waitForEventCount(2U));
+        const auto ready = findFrameSetReady(events, request.context);
+        ASSERT_TRUE(ready);
+        EXPECT_EQ(ready->set.canonicalFrameId(), request.frameId);
+        ASSERT_EQ(ready->set.sources().size(), kOffsets.size());
+        for (domain::SourceId id = 0; id < kOffsets.size(); ++id) {
+            SCOPED_TRACE(::testing::Message() << "frame " << frame << ", source " << id);
+            const auto* source = ready->set.find(id);
+            ASSERT_NE(source, nullptr);
+            ASSERT_TRUE(source->hasFrame());
+            const std::int64_t mapped = frame + kOffsets[id];
+            EXPECT_EQ(source->sourceFrameId, domain::FrameId{mapped});
+            EXPECT_EQ(source->presentationTime, domain::MediaTime{(mapped * 1000000 + 15) / 30});
+        }
+    }
+    const auto statuses = provider.decoderBackendStatuses();
+    ASSERT_EQ(statuses.size(), kOffsets.size());
+    for (const auto& status : statuses) {
+        SCOPED_TRACE(::testing::Message() << "source " << status.sourceId);
+        EXPECT_EQ(status.exactSeekCount, 1U);
+        EXPECT_EQ(status.cacheHitCount, 2U);
+        EXPECT_EQ(status.reverseWindowBuildCount, 0U);
+    }
+}
+
 TEST(AlignmentAnalysisServiceTests, CompletesSequenceJobOnIndependentDecodeProvider) {
     AlignmentAnalysisService service;
     const auto events = std::make_shared<AnalysisEventSink>();

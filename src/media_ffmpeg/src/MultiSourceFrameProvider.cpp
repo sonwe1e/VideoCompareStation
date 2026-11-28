@@ -1245,10 +1245,12 @@ private:
                         .frameId = frameId,
                         .priority = decodePriority(request.priority),
                         .continueSequentially = sequential,
+                        // Each reverse step can reuse its own mapped GOP tail within the
+                        // actor's existing byte and surface limits.
                         .retainSeekPredecessor =
-                            decodeActors_.size() == 1U &&
-                            (request.priority == application::FrameRequestPriority::Exact ||
-                             request.priority == application::FrameRequestPriority::Reverse),
+                            request.priority == application::FrameRequestPriority::Reverse ||
+                            (decodeActors_.size() == 1U &&
+                             request.priority == application::FrameRequestPriority::Exact),
                         .readAheadCount =
                             request.priority == application::FrameRequestPriority::Sequential
                                 ? std::uint8_t{3U}
