@@ -12,6 +12,27 @@ namespace {
 
 using namespace std::chrono_literals;
 
+TEST(ProcessTelemetryTests, CountsALiveWorkerUntilItIsJoined) {
+    std::promise<void> entered;
+    auto ready = entered.get_future();
+    std::promise<void> release;
+    auto released = release.get_future();
+    const auto before = sampleCurrentProcessTelemetry().threadCount;
+    std::thread worker{[&] {
+        entered.set_value();
+        released.wait();
+    }};
+    ready.wait();
+    const auto during = sampleCurrentProcessTelemetry().threadCount;
+    release.set_value();
+    worker.join();
+    const auto after = sampleCurrentProcessTelemetry().threadCount;
+
+    ASSERT_GT(before, 0U);
+    EXPECT_EQ(during, before + 1U);
+    EXPECT_EQ(after, before);
+}
+
 TEST(ProcessTelemetryTests, SlowProbeRunsOffCallerAndDoesNotQueueConcurrentSamples) {
     const std::thread::id caller = std::this_thread::get_id();
     std::promise<std::thread::id> entered;

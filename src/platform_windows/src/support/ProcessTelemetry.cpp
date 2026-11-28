@@ -13,20 +13,21 @@ namespace {
 
 [[nodiscard]] std::size_t currentProcessThreadCount() noexcept {
     const DWORD processId = GetCurrentProcessId();
-    const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0U);
+    const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0U);
     if (snapshot == INVALID_HANDLE_VALUE) {
         return 0U;
     }
 
-    THREADENTRY32 entry{};
-    entry.dwSize = sizeof(THREADENTRY32);
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
     std::size_t count = 0U;
-    if (Thread32First(snapshot, &entry) != FALSE) {
+    if (Process32FirstW(snapshot, &entry) != FALSE) {
         do {
-            if (entry.th32OwnerProcessID == processId) {
-                ++count;
+            if (entry.th32ProcessID == processId) {
+                count = entry.cntThreads;
+                break;
             }
-        } while (Thread32Next(snapshot, &entry) != FALSE);
+        } while (Process32NextW(snapshot, &entry) != FALSE);
     }
     CloseHandle(snapshot);
     return count;

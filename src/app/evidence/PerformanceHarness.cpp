@@ -41,6 +41,7 @@
 #include <Windows.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
@@ -130,6 +131,8 @@ struct PerformanceMetrics final {
     qint64 displayIntervalP95Milliseconds = -1;
     qint64 displayIntervalP99Milliseconds = -1;
     qint64 displayIntervalMaximumMilliseconds = -1;
+    qint64 displayIntervalMaximumFromFrame = -1;
+    qint64 displayIntervalMaximumToFrame = -1;
     qint64 uiLoopGapP50Milliseconds = -1;
     qint64 uiLoopGapP95Milliseconds = -1;
     qint64 uiLoopGapP99Milliseconds = -1;
@@ -499,19 +502,26 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
             fail("canonical-frame-regressed");
             return;
         }
-        lastCountedFrame = current;
         const qint64 frameTime = playbackTimer.elapsed();
         if (lastCountedFrameTimeMilliseconds >= 0) {
-            metrics.displayIntervalsMilliseconds.push_back(frameTime -
-                                                           lastCountedFrameTimeMilliseconds);
+            const auto interval = frameTime - lastCountedFrameTimeMilliseconds;
+            metrics.displayIntervalsMilliseconds.push_back(interval);
+            if (interval > metrics.displayIntervalMaximumMilliseconds) {
+                metrics.displayIntervalMaximumMilliseconds = interval;
+                metrics.displayIntervalMaximumFromFrame = lastCountedFrame;
+                metrics.displayIntervalMaximumToFrame = current;
+            }
         }
+        lastCountedFrame = current;
         lastCountedFrameTimeMilliseconds = frameTime;
         if (!presentedSourcesMatch()) {
             ++metrics.sourceSplitObservations;
         }
     };
+    // currentFrame and the projected source rows are coherent at frameStateChanged.
+    // A transport poll can coalesce consecutive frames and move their observation time.
     QObject::connect(runtime->controller(),
-                     &dvs::ui::ReviewController::stateChanged,
+                     &dvs::ui::ReviewController::frameStateChanged,
                      runtime->controller(),
                      sampleFrame);
     const auto startSeek = [&] {
@@ -651,6 +661,8 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
 
     QTimer poll;
     poll.setInterval(5);
+    std::atomic<bool> warmThreadCountRequested{false};
+    std::atomic<std::size_t> warmThreadCount{0U};
     const auto beginMeasuredPlayback = [&] {
         auto& controller = *runtime->controller();
         responseTimer.start();
@@ -705,8 +717,6 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
                 return;
             }
             metrics.openFirstFrameMilliseconds = openTimer.elapsed();
-            metrics.baselineThreads = dvs::platform::sampleCurrentProcessTelemetry().threadCount;
-            metrics.peakThreads = metrics.baselineThreads;
             if (expectedSourceCount > 1U) {
                 comparisonFrameBeforeSwitch = controller.currentFrame();
                 // Do not let a persisted layout silently satisfy the requested-mode check.
@@ -801,7 +811,6 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
             }
             return;
         case Stage::Running:
-            sampleFrame();
             if (reviewLoad && playbackTimer.elapsed() - lastReviewRequestMs >= 500) {
                 lastReviewRequestMs = playbackTimer.elapsed();
                 const qint64 count = static_cast<qint64>(controller.totalFrames());
@@ -820,12 +829,12 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
                 // Menu selection, shader initialization and optional metrics workers belong to
                 // warm-up. Compare thread growth against the same configured operating mode,
                 // not the pre-selection side-by-side scene.
-                metrics.baselineThreads =
-                    dvs::platform::sampleCurrentProcessTelemetry().threadCount;
+                warmThreadCountRequested.store(true);
             }
             if (playbackTimer.elapsed() < duration.count() * 1000) {
                 return;
             }
+            metrics.baselineThreads = warmThreadCount.load();
             uiLoopHeartbeatTimer.stop();
             playbackRelayEnd = runtime->renderRelayStatistics();
             if (!controller.pause()) {
@@ -1140,7 +1149,6 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
                 startReverseProbe();
                 return;
             }
-            metrics.finalThreads = dvs::platform::sampleCurrentProcessTelemetry().threadCount;
             completed = true;
             desktop.exit(EXIT_SUCCESS);
             return;
@@ -1155,16 +1163,22 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
             metrics.analysisMilliseconds = analysisTimer.elapsed();
             metrics.analysisDecodedFrames =
                 runtime->decodedSignatureCount() - analysisSignatureBaseline;
-            metrics.finalThreads = dvs::platform::sampleCurrentProcessTelemetry().threadCount;
             completed = true;
             desktop.exit(EXIT_SUCCESS);
             return;
         }
     });
 
-    // OS thread enumeration can take several display intervals. Keep it off the GUI loop;
-    // the sampler owns its counters until the event loop has exited and the worker is joined.
-    dvs::platform::ProcessTelemetrySampler telemetrySampler;
+    // Only a sample started after warm-up can describe the configured playback session.
+    // Reuse the peak sampler so collecting the baseline cannot stall a measured GUI frame.
+    dvs::platform::ProcessTelemetrySampler telemetrySampler{[&] {
+        const bool captureBaseline = warmThreadCountRequested.exchange(false);
+        const auto sample = dvs::platform::sampleCurrentProcessTelemetry();
+        if (captureBaseline) {
+            warmThreadCount.store(sample.threadCount);
+        }
+        return sample;
+    }};
 
     QTimer timeout;
     timeout.setSingleShot(true);
@@ -1188,10 +1202,13 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
         latest != nullptr) {
         playbackAccounting = std::move(latest);
     }
+    // Compare with the same sampler thread alive, before shutdown changes the process.
+    metrics.finalThreads = dvs::platform::sampleCurrentProcessTelemetry().threadCount;
     const dvs::platform::ProcessTelemetry telemetryPeaks = telemetrySampler.stopAndTakePeaks();
     metrics.peakWorkingSetBytes =
         std::max(metrics.peakWorkingSetBytes, telemetryPeaks.workingSetBytes);
-    metrics.peakThreads = std::max(metrics.peakThreads, telemetryPeaks.threadCount);
+    metrics.peakThreads =
+        std::max({metrics.baselineThreads, metrics.finalThreads, telemetryPeaks.threadCount});
 
     const dvs::platform::GpuTransferStatistics transfer = runtime->transferStatistics();
     const dvs::ui::RenderAckRelayStatistics relay = runtime->renderRelayStatistics();
@@ -1267,6 +1284,14 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
             ? 0.0
             : static_cast<double>(metrics.analysisDecodedFrames) * 1000.0 /
                   static_cast<double>(metrics.analysisMilliseconds);
+    if (metrics.displayIntervalsMilliseconds.empty()) {
+        writeStandardError("DVS_PERFORMANCE_NO_GUI_FRAME_INTERVALS\n");
+        result = EXIT_FAILURE;
+    }
+    if (metrics.baselineThreads == 0U || metrics.finalThreads == 0U) {
+        writeStandardError("DVS_PERFORMANCE_NO_THREAD_SAMPLE\n");
+        result = EXIT_FAILURE;
+    }
     if ((reviewLoad && (reviewPreviewResults == 0 || reviewMetricSamples == 0)) || !completed ||
         metrics.sourceSplitObservations != 0U || dropRatio > 0.005 ||
         metrics.playbackResponseMilliseconds < 0 || metrics.playbackResponseMilliseconds > 100 ||
@@ -1321,7 +1346,6 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
     metrics.displayIntervalP50Milliseconds = displayIntervals.p50;
     metrics.displayIntervalP95Milliseconds = displayIntervals.p95;
     metrics.displayIntervalP99Milliseconds = displayIntervals.p99;
-    metrics.displayIntervalMaximumMilliseconds = displayIntervals.maximum;
     const TailSummary uiLoopGaps = summarizeTail(metrics.uiLoopGapMicroseconds);
     metrics.uiLoopGapP50Milliseconds = uiLoopGaps.p50 < 0 ? -1 : uiLoopGaps.p50 / 1000;
     metrics.uiLoopGapP95Milliseconds = uiLoopGaps.p95 < 0 ? -1 : uiLoopGaps.p95 / 1000;
@@ -1333,11 +1357,17 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
     addNumber(QStringLiteral("dropped_frames"), metrics.droppedFrames);
     addNumber(QStringLiteral("drop_ratio"), dropRatio);
     addNumber(QStringLiteral("source_split_observations"), metrics.sourceSplitObservations);
+    report.insert(QStringLiteral("display_interval_scope"),
+                  QStringLiteral("gui_frame_notification"));
     addNumber(QStringLiteral("display_interval_p50_ms"), metrics.displayIntervalP50Milliseconds);
     addNumber(QStringLiteral("display_interval_p95_ms"), metrics.displayIntervalP95Milliseconds);
     addNumber(QStringLiteral("display_interval_p99_ms"), metrics.displayIntervalP99Milliseconds);
     addNumber(QStringLiteral("display_interval_max_ms"),
               metrics.displayIntervalMaximumMilliseconds);
+    addNumber(QStringLiteral("display_interval_max_from_frame"),
+              metrics.displayIntervalMaximumFromFrame);
+    addNumber(QStringLiteral("display_interval_max_to_frame"),
+              metrics.displayIntervalMaximumToFrame);
     addNumber(QStringLiteral("display_interval_count"),
               static_cast<double>(metrics.displayIntervalsMilliseconds.size()));
     addNumber(QStringLiteral("ui_loop_gap_p50_ms"), metrics.uiLoopGapP50Milliseconds);
