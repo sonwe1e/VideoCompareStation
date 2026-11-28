@@ -2,6 +2,30 @@
 
 namespace dvs::ui {
 
+TEST(MainQmlContractTests, VideoRangeFeedbackExpiresOnWorkspaceSwitchButSharedMessagesSurvive) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    QImage image{16, 16, QImage::Format_ARGB32};
+    image.fill(Qt::green);
+    ASSERT_TRUE(harness.imageReview.openPairImages(
+        image, QStringLiteral("a.png"), image, QStringLiteral("b.png")));
+    ASSERT_TRUE(harness.activateWorkspace(0));
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(harness.root.get(), "setOutPoint"));
+    ASSERT_TRUE(
+        harness.root->property("intentMessage").toString().contains(QStringLiteral("区间终点")));
+    ASSERT_TRUE(harness.activateWorkspace(1));
+    EXPECT_TRUE(harness.root->property("intentMessage").toString().isEmpty());
+
+    ASSERT_TRUE(harness.activateWorkspace(0));
+    ASSERT_TRUE(QMetaObject::invokeMethod(harness.root.get(), "setInPoint"));
+    const QString sharedMessage = QStringLiteral("视频与图片不能混合打开");
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+        harness.root.get(), "showIntentMessage", Q_ARG(QVariant, QVariant{sharedMessage})));
+    ASSERT_TRUE(harness.activateWorkspace(1));
+    EXPECT_EQ(harness.root->property("intentMessage").toString(), sharedMessage);
+}
+
 // The transport's range row is the second entry point to the in/out range (the inspector and the
 // I / O / \ shortcuts being the others). These contracts pin the chips to the very same session
 // range state so the row cannot drift into a parallel, decorative copy of it.

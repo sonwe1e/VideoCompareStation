@@ -371,6 +371,7 @@ ApplicationWindow {
     readonly property bool videoTaskSwitchPending: pendingVideoTaskSwitch !== null
     property string dropError: ""
     property string intentMessage: ""
+    property bool videoActionToast: false
     // C1 resume: the identity currently open, and the one identity a restore has already been
     // attempted for. The guard is per-identity rather than per-session so that reopening the same
     // file inside one window still resumes, but a reload of the same file does not fight the
@@ -1004,7 +1005,7 @@ ApplicationWindow {
 
                 // A chrome-time action: the immersive HUD only renders while the chrome is
                 // hidden, so the confirmation must ride the channel that is actually visible.
-                showActionFeedback(qsTr("区间起点 · 第 %1 帧").arg(frame + 1));
+                showVideoActionFeedback(qsTr("区间起点 · 第 %1 帧").arg(frame + 1));
             }
         }
     }
@@ -1020,7 +1021,7 @@ ApplicationWindow {
             if (shell.setRangeOut(frame, mediaTime)) {
                 syncApplicationRange();
 
-                showActionFeedback(qsTr("区间终点 · 第 %1 帧").arg(frame + 1));
+                showVideoActionFeedback(qsTr("区间终点 · 第 %1 帧").arg(frame + 1));
             }
         }
     }
@@ -1069,7 +1070,7 @@ ApplicationWindow {
             return false;
 
         if (!rangeExportEnabled) {
-            showActionFeedback(qsTr("当前视频或所选区间暂不可导出，请检查素材和区间起点、终点。"));
+            showVideoActionFeedback(qsTr("当前视频或所选区间暂不可导出，请检查素材和区间起点、终点。"));
 
             return false;
         }
@@ -1092,7 +1093,7 @@ ApplicationWindow {
 
         const target = frame !== undefined && frame >= 0 ? frame : Number(root.currentFrame);
         if (!sampleExportModel.canExportAtFrame(target)) {
-            showActionFeedback(qsTr("当前帧不是插帧协议中的生成帧，或未载入插帧协议。"));
+            showVideoActionFeedback(qsTr("当前帧不是插帧协议中的生成帧，或未载入插帧协议。"));
             return false;
         }
 
@@ -1357,24 +1358,25 @@ ApplicationWindow {
 
     function toggleDifferencePeek(lock) {
         if (!root.differencePeekTargetValid) {
-            showActionFeedback(qsTr("当前会话没有可直看的参考（GT）源"));
+            showVideoActionFeedback(qsTr("当前会话没有可直看的参考（GT）源"));
             return;
         }
         if (lock) {
             differencePeekLocked = !differencePeekLocked;
             differencePeekActive = differencePeekLocked;
-            showActionFeedback(differencePeekLocked ? qsTr("已锁定参考原图直看") : qsTr("已解锁参考原图"));
+            showVideoActionFeedback(differencePeekLocked ? qsTr("已锁定参考原图直看") : qsTr("已解锁参考原图"));
         } else if (differencePeekLocked) {
             differencePeekLocked = false;
             differencePeekActive = false;
-            showActionFeedback(qsTr("已解锁，恢复差异视图"));
+            showVideoActionFeedback(qsTr("已解锁，恢复差异视图"));
         } else {
             differencePeekActive = !differencePeekActive;
-            showActionFeedback(differencePeekActive ? qsTr("查看参考原图") : qsTr("恢复差异视图"));
+            showVideoActionFeedback(differencePeekActive ? qsTr("查看参考原图") : qsTr("恢复差异视图"));
         }
     }
 
     function showIntentMessage(message) {
+        videoActionToast = false;
         intentMessage = String(message);
 
         intentMessageTimer.restart();
@@ -4392,6 +4394,22 @@ ApplicationWindow {
         immersiveHudTimer.restart();
     }
 
+    // Range, comparison and playback confirmations belong to the video being reviewed.
+    onImageWorkspaceActiveChanged: {
+        if (imageWorkspaceActive) {
+            if (videoActionToast)
+                intentMessage = "";
+            immersiveHudVisible = false;
+        }
+    }
+    function showVideoActionFeedback(message) {
+        if (imageWorkspaceActive)
+            return;
+        showActionFeedback(message);
+        if (chromeVisible)
+            videoActionToast = true;
+    }
+
     // Feedback for actions the user starts from the chrome (menu, transport chips, dialogs).
     // The immersive HUD only renders while the chrome is hidden, so chrome-time messages would
     // be invisible; the intent toast renders in both presentation states.
@@ -4406,9 +4424,9 @@ ApplicationWindow {
     // trade-off the choice just made, which is the part the labels alone cannot carry.
     function showContinuityPolicyHud(policy) {
         if (policy === 0)
-            showActionFeedback(qsTr("逐帧完整：每一帧都显示；负载高时播放会放慢"));
+            showVideoActionFeedback(qsTr("逐帧完整：每一帧都显示；负载高时播放会放慢"));
         else if (policy === 1)
-            showActionFeedback(qsTr("流畅优先：保持原速；解码跟不上时整组跳帧"));
+            showVideoActionFeedback(qsTr("流畅优先：保持原速；解码跟不上时整组跳帧"));
     }
 
     function toggleChrome() {
@@ -4523,7 +4541,7 @@ ApplicationWindow {
         // visible feedback channel as the peek. The canonical fallback stays untouched for
         // its existing readers.
         if (!hasExplicitReference || referenceSourceIndex < 0 || referenceSourceIndex >= sourceCount) {
-            showActionFeedback(qsTr("未设置参考（GT）源：切候选需要 GT 锚定的比较对，请先在来源菜单设置参考"));
+            showVideoActionFeedback(qsTr("未设置参考（GT）源：切候选需要 GT 锚定的比较对，请先在来源菜单设置参考"));
             return false;
         }
         const reference = referenceSourceIndex;
@@ -4897,7 +4915,7 @@ ApplicationWindow {
             // One noun and one qualifier vocabulary across the mode bar, the canvas HUD and this
             // toast (UX-10): 分割线 + which halves it divides. The previous text mixed 水平/垂直
             // axis jargon into the same sentence as 上下切分.
-            root.showActionFeedback(viewportFrame.wipeOrientation === 1 ? qsTr("分割线：上下切分") : qsTr("分割线：左右切分"));
+            root.showVideoActionFeedback(viewportFrame.wipeOrientation === 1 ? qsTr("分割线：上下切分") : qsTr("分割线：左右切分"));
         }
         onWipeMoveYRequested: delta => {
             // The delta is already a normalized split-ratio step: apply it to the single
@@ -5989,7 +6007,7 @@ ApplicationWindow {
         // A dropped ROI marquee (released in the letterbox or too small) reaches the user on the
         // same action-feedback channel as every other chrome action, so it renders with the
         // chrome up as well as on the immersive HUD.
-        onRoiRejected: reason => root.showActionFeedback(reason)
+        onRoiRejected: reason => root.showVideoActionFeedback(reason)
     }
     // The still-image workspace is built on first activation and stays resident: video review
     // sessions never pay for it, and an image launch activates it during the initial binding
