@@ -1,8 +1,8 @@
 #pragma once
 
+#include <QHash>
 #include <QKeyEvent>
 #include <QObject>
-#include <QSet>
 
 namespace dvs::ui {
 
@@ -67,8 +67,7 @@ private:
     // slot, so a staggered multi-key hold (A and Left both down) must keep walking until the
     // last key of that direction is up.
     [[nodiscard]] bool anyKeyHeldFor(int direction) const noexcept;
-    // Emits jogReleased for every held key and forgets them. Used on disable, window change,
-    // window deactivation and destruction.
+    // Releases each held direction on disable, window change, deactivation and destruction.
     void releaseHeldKeys();
     void uninstallFilter();
 
@@ -77,7 +76,9 @@ private:
     bool forwardEnabled_ = false;
     bool backwardEnabled_ = false;
     bool playerPresetKeys_ = false;
-    QSet<int> pressedKeys_;
+    // Bind each accepted key to its direction at press time. Modifiers and the active preset
+    // can change while the key is held.
+    QHash<qint64, int> pressedDirections_;
 };
 
 } // namespace dvs::ui

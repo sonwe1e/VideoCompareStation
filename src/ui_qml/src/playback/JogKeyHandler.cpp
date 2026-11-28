@@ -2,6 +2,8 @@
 
 #include <QEvent>
 
+#include <algorithm>
+
 namespace dvs::ui {
 
 namespace {
@@ -121,64 +123,51 @@ bool JogKeyHandler::eventFilter(QObject* watched, QEvent* event) {
         return false;
     }
     const auto& keyEvent = *static_cast<QKeyEvent*>(event);
-    const int direction = directionFor(keyEvent);
-    if (direction == 0) {
-        return false;
+    // Qt's Windows plugin pairs presses and releases by virtual key. The logical key can
+    // change with Shift, and two Left scan codes can share one virtual key and one release.
+    // Synthetic events without native data use a separate range for their logical keys.
+    const qint64 virtualKey = keyEvent.nativeVirtualKey();
+    const qint64 key = virtualKey != 0 ? virtualKey : -static_cast<qint64>(keyEvent.key());
+    if (keyEvent.isAutoRepeat()) {
+        // Leave typing and navigation repeats with the control that received the initial press.
+        return pressedDirections_.contains(key);
     }
-    if (event->type() == QEvent::KeyPress) {
-        // Repeats never re-trigger a jog start; consuming them also keeps any surviving
-        // per-repeat shortcut from firing.
-        if (keyEvent.isAutoRepeat()) {
-            return true;
-        }
-        if (!enabled_ || !(direction > 0 ? forwardEnabled_ : backwardEnabled_)) {
+    if (event->type() == QEvent::KeyRelease) {
+        const int direction = pressedDirections_.take(key);
+        if (direction == 0) {
             return false;
         }
-        if (pressedKeys_.contains(keyEvent.key())) {
-            return true;
+        if (!anyKeyHeldFor(direction)) {
+            Q_EMIT jogReleased(direction);
         }
-        pressedKeys_.insert(keyEvent.key());
-        Q_EMIT jogPressed(direction);
         return true;
     }
-    // A repeat's synthetic release must not end the hold.
-    if (keyEvent.isAutoRepeat() || !pressedKeys_.remove(keyEvent.key())) {
-        return keyEvent.isAutoRepeat();
+    if (pressedDirections_.contains(key)) {
+        return true;
     }
-    // A staggered multi-key hold releases one direction at a time: the walk survives until the
-    // last key of that direction is up, because the consumer owns a single jog slot and would
-    // otherwise stop early while another key of the same direction is still held.
-    if (!anyKeyHeldFor(direction)) {
-        Q_EMIT jogReleased(direction);
+    const int direction = directionFor(keyEvent);
+    if (!enabled_ || direction == 0 || !(direction > 0 ? forwardEnabled_ : backwardEnabled_)) {
+        return false;
     }
+    pressedDirections_.insert(key, direction);
+    Q_EMIT jogPressed(direction);
     return true;
 }
 
 bool JogKeyHandler::anyKeyHeldFor(const int direction) const noexcept {
-    for (const int key : pressedKeys_) {
-        if (directionFor(QKeyEvent{QEvent::KeyRelease, key, Qt::NoModifier}) == direction) {
-            return true;
-        }
-    }
-    return false;
+    return std::find(pressedDirections_.cbegin(), pressedDirections_.cend(), direction) !=
+           pressedDirections_.cend();
 }
 
 void JogKeyHandler::releaseHeldKeys() {
-    // One release per direction that still had a key down: a simultaneous multi-key hold must
-    // not look like several separate walks ending.
-    const QSet<int> held = pressedKeys_;
-    pressedKeys_.clear();
-    for (const int direction : {-1, 1}) {
-        bool anyHeld = false;
-        for (const int key : held) {
-            if (directionFor(QKeyEvent{QEvent::KeyRelease, key, Qt::NoModifier}) == direction) {
-                anyHeld = true;
-                break;
-            }
-        }
-        if (anyHeld) {
-            Q_EMIT jogReleased(direction);
-        }
+    const bool heldBackward = anyKeyHeldFor(-1);
+    const bool heldForward = anyKeyHeldFor(1);
+    pressedDirections_.clear();
+    if (heldBackward) {
+        Q_EMIT jogReleased(-1);
+    }
+    if (heldForward) {
+        Q_EMIT jogReleased(1);
     }
 }
 

@@ -27,17 +27,15 @@ void ensureCoreApplication() {
 }
 
 // Signal recorder: plain lambda connections keep this test free of the QtTest dependency.
-class DirectionRecorder final {
+class DirectionRecorder final : public QObject {
 public:
     explicit DirectionRecorder(JogKeyHandler& handler) {
-        QObject::connect(&handler,
-                         &JogKeyHandler::jogPressed,
-                         &handler,
-                         [this](const int direction) { pressed_.push_back(direction); });
-        QObject::connect(&handler,
-                         &JogKeyHandler::jogReleased,
-                         &handler,
-                         [this](const int direction) { released_.push_back(direction); });
+        QObject::connect(&handler, &JogKeyHandler::jogPressed, this, [this](const int direction) {
+            pressed_.push_back(direction);
+        });
+        QObject::connect(&handler, &JogKeyHandler::jogReleased, this, [this](const int direction) {
+            released_.push_back(direction);
+        });
     }
 
     [[nodiscard]] const std::vector<int>& pressed() const noexcept {
@@ -58,8 +56,10 @@ private:
                            const QEvent::Type type,
                            const int key,
                            const Qt::KeyboardModifiers modifiers = Qt::NoModifier,
-                           const bool autoRepeat = false) {
-    QKeyEvent event{type, key, modifiers, QString(), autoRepeat};
+                           const bool autoRepeat = false,
+                           const quint32 scanCode = 0U,
+                           const quint32 virtualKey = 0U) {
+    QKeyEvent event{type, key, modifiers, scanCode, virtualKey, 0U, QString(), autoRepeat};
     const bool consumed = QCoreApplication::sendEvent(&watched, &event);
     QCoreApplication::processEvents();
     return consumed;
@@ -274,6 +274,94 @@ TEST_F(JogKeyHandlerTests, PlayerPresetAliasesOnlyMapWhenEnabled) {
     EXPECT_TRUE(sendKey(target, QEvent::KeyPress, Qt::Key_Comma));
     EXPECT_TRUE(sendKey(target, QEvent::KeyPress, Qt::Key_Period));
     EXPECT_EQ(recorder.pressed(), (std::vector<int>{-1, 1}));
+}
+
+TEST_F(JogKeyHandlerTests, ReleasingWithShiftEndsTheOwnedJog) {
+    QObject target;
+    JogKeyHandler handler;
+    armHandler(handler, target);
+    DirectionRecorder recorder{handler};
+
+    ASSERT_TRUE(sendKey(target, QEvent::KeyPress, Qt::Key_Left));
+    EXPECT_TRUE(sendKey(target, QEvent::KeyRelease, Qt::Key_Left, Qt::ShiftModifier));
+    EXPECT_EQ(recorder.released(), (std::vector<int>{-1}));
+    EXPECT_TRUE(sendKey(target, QEvent::KeyPress, Qt::Key_Left));
+    EXPECT_EQ(recorder.pressed(), (std::vector<int>{-1, -1}));
+}
+
+TEST_F(JogKeyHandlerTests, UnclaimedRepeatsRemainAvailableToTheFocusedControl) {
+    QObject target;
+    JogKeyHandler handler;
+    armHandler(handler, target);
+    DirectionRecorder recorder{handler};
+
+    handler.setEnabled(false);
+    EXPECT_FALSE(sendKey(target, QEvent::KeyPress, Qt::Key_A));
+    EXPECT_FALSE(sendKey(target, QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, true));
+    EXPECT_FALSE(sendKey(target, QEvent::KeyRelease, Qt::Key_A, Qt::NoModifier, true));
+    handler.setEnabled(true);
+    handler.setBackwardEnabled(false);
+    EXPECT_FALSE(sendKey(target, QEvent::KeyPress, Qt::Key_Left));
+    handler.setBackwardEnabled(true);
+    EXPECT_FALSE(sendKey(target, QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier, true));
+    EXPECT_FALSE(sendKey(target, QEvent::KeyRelease, Qt::Key_Left));
+    EXPECT_TRUE(recorder.pressed().empty());
+    EXPECT_TRUE(recorder.released().empty());
+}
+
+TEST_F(JogKeyHandlerTests, HeldPresetAliasKeepsItsDirectionUntilTheLastPhysicalRelease) {
+    QObject target;
+    JogKeyHandler handler;
+    armHandler(handler, target);
+    DirectionRecorder recorder{handler};
+
+    handler.setPlayerPresetKeys(true);
+    ASSERT_TRUE(sendKey(target, QEvent::KeyPress, Qt::Key_Comma));
+    ASSERT_TRUE(sendKey(target, QEvent::KeyPress, Qt::Key_Left));
+    handler.setPlayerPresetKeys(false);
+    EXPECT_TRUE(sendKey(target, QEvent::KeyRelease, Qt::Key_Left));
+    EXPECT_TRUE(sendKey(target, QEvent::KeyRelease, Qt::Key_Comma, Qt::NoModifier, true));
+    EXPECT_TRUE(recorder.released().empty());
+    EXPECT_TRUE(sendKey(target, QEvent::KeyRelease, Qt::Key_Comma));
+    EXPECT_EQ(recorder.released(), (std::vector<int>{-1}));
+    EXPECT_FALSE(sendKey(target, QEvent::KeyPress, Qt::Key_Comma));
+}
+
+TEST_F(JogKeyHandlerTests, ShiftedPunctuationReleasesTheSamePhysicalKey) {
+    QObject target;
+    JogKeyHandler handler;
+    armHandler(handler, target);
+    handler.setPlayerPresetKeys(true);
+    DirectionRecorder recorder{handler};
+
+    // Windows translates the same US comma scan code to Less after Shift goes down.
+    const auto sendComma = [&target](QEvent::Type type, int key, Qt::KeyboardModifiers modifiers) {
+        constexpr quint32 kVkOemComma = 0xBCU;
+        return sendKey(target, type, key, modifiers, false, 0x33U, kVkOemComma);
+    };
+    ASSERT_TRUE(sendComma(QEvent::KeyPress, Qt::Key_Comma, Qt::NoModifier));
+    EXPECT_TRUE(sendComma(QEvent::KeyRelease, Qt::Key_Less, Qt::ShiftModifier));
+    EXPECT_EQ(recorder.released(), (std::vector<int>{-1}));
+}
+
+TEST_F(JogKeyHandlerTests, SharedWindowsVirtualKeyStopsOnItsSingleRelease) {
+    QObject target;
+    JogKeyHandler handler;
+    armHandler(handler, target);
+    DirectionRecorder recorder{handler};
+
+    const auto sendLeft =
+        [&target](QEvent::Type type, Qt::KeyboardModifiers modifiers, quint32 scanCode) {
+            constexpr quint32 kVkLeft = 0x25U;
+            return sendKey(target, type, Qt::Key_Left, modifiers, false, scanCode, kVkLeft);
+        };
+    ASSERT_TRUE(sendLeft(QEvent::KeyPress, Qt::KeypadModifier, 0x4BU));
+    ASSERT_TRUE(sendLeft(QEvent::KeyPress, Qt::NoModifier, 0xE04BU));
+    EXPECT_TRUE(sendLeft(QEvent::KeyRelease, Qt::NoModifier, 0xE04BU));
+    // Qt's Windows key recorder can deliver only one release for the shared VK_LEFT.
+    EXPECT_EQ(recorder.pressed(), (std::vector<int>{-1}));
+    EXPECT_EQ(recorder.released(), (std::vector<int>{-1}));
+    EXPECT_FALSE(sendLeft(QEvent::KeyRelease, Qt::KeypadModifier, 0x4BU));
 }
 
 TEST_F(JogKeyHandlerTests, WindowDeactivationReleasesHeldKeys) {
