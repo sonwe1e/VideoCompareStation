@@ -245,6 +245,9 @@ $requiredReportKeys = @(
     'jog_legs', 'jog_nominal_fps', 'jog_forward_frames', 'jog_reverse_frames', 'jog_forward_fps',
     'jog_reverse_fps', 'jog_stop_samples', 'jog_stop_p95_ms', 'jog_stop_max_ms', 'jog_stale_updates'
 )
+if ($Profile -like '*-1source') {
+    $requiredReportKeys += 'first_reverse_step_samples_ms', 'first_reverse_step_p95_ms'
+}
 $missingReportKeys = @(
     $requiredReportKeys | Where-Object { $null -eq $json.PSObject.Properties[$_] }
 )
@@ -325,6 +328,10 @@ $emitBenchmarkSummary = {
         (& $formatFixed ([double]$json.jog_forward_fps) 2),
         (& $formatFixed ([double]$json.jog_reverse_fps) 2),
         $json.jog_stop_p95_ms, $json.jog_stop_max_ms, $json.jog_stale_updates)
+    if ($Profile -like '*-1source') {
+        Write-Output ("FIRST_REVERSE samples={0} p95_ms={1}" -f
+            @($json.first_reverse_step_samples_ms).Count, $json.first_reverse_step_p95_ms)
+    }
     Write-Output (
         ("CACHE set_hit={0} set_miss={1} entries={2} bytes={3} source_hit={4} cpu_peak_mb={5} " +
             "gpu_peak_mb=unknown") -f

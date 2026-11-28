@@ -271,6 +271,8 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
                                  const PerformanceComparisonMode comparisonMode,
                                  const bool reviewLoad) {
     constexpr auto kWarmup = std::chrono::seconds{2};
+    constexpr std::size_t kSeekSamples = 20U;
+    constexpr std::size_t kSeekP95Index = (95U * kSeekSamples + 99U) / 100U - 1U;
     constexpr std::size_t kMaximumFrameBytes = std::size_t{256U} * 1024U * 1024U;
     dvs::ui::configureGraphicsBackend();
     dvs::ui::DesktopApplication desktop{
@@ -317,6 +319,8 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
         WarmStepping,
         HeldStepping,
         JogHolding,
+        SeekingForReverseStep,
+        WaitingForReverseStep,
         Analyzing,
     };
     Stage stage = Stage::WaitingForGraphics;
@@ -360,6 +364,7 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
     qint64 lastHeartbeatTimeMilliseconds = -1;
     std::vector<qint64> seekTargets;
     std::vector<qint64> seekMilliseconds;
+    std::vector<qint64> firstReverseStepMilliseconds;
     std::vector<qint64> warmStepMilliseconds;
     std::vector<dvs::media::DecoderBackendStatus> playbackBackends;
     dvs::platform::GpuTransferStatistics playbackTransfer;
@@ -369,6 +374,7 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
     std::optional<dvs::ui::RenderAckRelayStatistics> playbackRelayBaseline;
     std::optional<dvs::ui::RenderAckRelayStatistics> playbackRelayEnd;
     std::size_t seekIndex = 0U;
+    qint64 reverseSeekTarget = -1;
     std::size_t warmStepIndex = 0U;
     qint64 warmStepTarget = -1;
     // Held-forward step gate (plan 1.6 M1.1). The cadence test submits up to 300 consecutive +1
@@ -460,22 +466,21 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
             desktop.exit(EXIT_FAILURE);
         }
     };
-    const auto samplePresentedSources = [&] {
+    const auto presentedSourcesMatch = [&] {
         auto* const model = runtime->controller()->sources();
         const qint64 canonical = runtime->controller()->currentFrame();
         if (model == nullptr || canonical < 0 ||
             model->rowCount() != static_cast<int>(expectedSourceCount)) {
-            ++metrics.sourceSplitObservations;
-            return;
+            return false;
         }
         for (int row = 0; row < model->rowCount(); ++row) {
             const QVariant sourceFrame =
                 model->data(model->index(row, 0), dvs::ui::SourceListModel::CurrentSourceFrameRole);
             if (!sourceFrame.isValid() || sourceFrame.toLongLong() != canonical) {
-                ++metrics.sourceSplitObservations;
-                return;
+                return false;
             }
         }
+        return true;
     };
     const auto sampleFrame = [&] {
         if (stage != Stage::Running) {
@@ -499,7 +504,9 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
                                                            lastCountedFrameTimeMilliseconds);
         }
         lastCountedFrameTimeMilliseconds = frameTime;
-        samplePresentedSources();
+        if (!presentedSourcesMatch()) {
+            ++metrics.sourceSplitObservations;
+        }
     };
     QObject::connect(runtime->controller(),
                      &dvs::ui::ReviewController::stateChanged,
@@ -521,6 +528,21 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
         warmStepTarget = runtime->controller()->currentFrame() + delta;
         warmStepTimer.start();
         return runtime->controller()->stepFrames(delta);
+    };
+    // Revisit the scattered positions after the existing gates so this probe cannot warm their
+    // caches. A 100-frame fixture can put the first percentile at frame zero.
+    const auto startReverseProbe = [&] {
+        auto& controller = *runtime->controller();
+        reverseSeekTarget = std::max<qint64>(1, seekTargets[firstReverseStepMilliseconds.size()]);
+        if (controller.currentFrame() == reverseSeekTarget) {
+            const auto middle = static_cast<qint64>(controller.totalFrames() / 2U);
+            reverseSeekTarget = reverseSeekTarget == middle ? 1 : middle;
+        }
+        if (!controller.seekFrame(reverseSeekTarget)) {
+            fail("reverse-step-seek-rejected");
+            return;
+        }
+        stage = Stage::SeekingForReverseStep;
     };
     // Held-forward cadence: deterministic jitter around a 25-35 Hz input rate. Each call advances
     // the deadline by a fresh jittered interval; the first call arms the initial deadline.
@@ -811,8 +833,8 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
                 fail("insufficient-frames-for-seek-sampling");
                 return;
             }
-            seekTargets.reserve(20U);
-            for (std::size_t index = 0U; index < 20U; ++index) {
+            seekTargets.reserve(kSeekSamples);
+            for (std::size_t index = 0U; index < kSeekSamples; ++index) {
                 const qulonglong percentile = ((index * 37U) % 97U) + 1U;
                 const qulonglong frame = (controller.totalFrames() - 1U) * percentile / 100U;
                 seekTargets.push_back(static_cast<qint64>(frame));
@@ -837,7 +859,7 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
             }
             std::ranges::sort(seekMilliseconds);
             metrics.seekP50Milliseconds = seekMilliseconds[9U];
-            metrics.seekP95Milliseconds = seekMilliseconds[18U];
+            metrics.seekP95Milliseconds = seekMilliseconds[kSeekP95Index];
             if (!startWarmStep()) {
                 fail("warm-step-rejected");
                 return;
@@ -1063,10 +1085,7 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
                 if (jogLegIndex >= kJogLegCount) {
                     finalizeJogStage();
                     if (expectedSourceCount == 1U) {
-                        metrics.finalThreads =
-                            dvs::platform::sampleCurrentProcessTelemetry().threadCount;
-                        completed = true;
-                        desktop.exit(EXIT_SUCCESS);
+                        startReverseProbe();
                         return;
                     }
                     analysisSignatureBaseline = runtime->decodedSignatureCount();
@@ -1085,6 +1104,34 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
             }
             return;
         }
+        case Stage::SeekingForReverseStep:
+            if (controller.busy() || controller.currentFrame() != reverseSeekTarget) {
+                return;
+            }
+            seekTimer.start();
+            if (!controller.stepFrames(-1)) {
+                fail("first-reverse-step-rejected");
+                return;
+            }
+            stage = Stage::WaitingForReverseStep;
+            return;
+        case Stage::WaitingForReverseStep:
+            if (controller.busy() || controller.currentFrame() != reverseSeekTarget - 1) {
+                return;
+            }
+            if (!presentedSourcesMatch()) {
+                fail("first-reverse-step-source-mismatch");
+                return;
+            }
+            firstReverseStepMilliseconds.push_back(seekTimer.elapsed());
+            if (firstReverseStepMilliseconds.size() < seekTargets.size()) {
+                startReverseProbe();
+                return;
+            }
+            metrics.finalThreads = dvs::platform::sampleCurrentProcessTelemetry().threadCount;
+            completed = true;
+            desktop.exit(EXIT_SUCCESS);
+            return;
         case Stage::Analyzing:
             if (controller.alignmentAnalysisRunning()) {
                 analysisObservedRunning = true;
@@ -1110,9 +1157,7 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
     QTimer timeout;
     timeout.setSingleShot(true);
     // Hang guard, not a performance budget: the measured duration plus the bounded measurement
-    // stages (20 cold seeks, 20 warm steps, the 300-step held window, the JOG window and the
-    // alignment analysis) plus shutdown. The JOG legs added ~9 s, so the margin covers the whole
-    // tail instead of only playback and shutdown.
+    // stages, including the single-source reverse probes or multi-source alignment, plus shutdown.
     timeout.setInterval(static_cast<int>((duration + std::chrono::seconds{150}).count() * 1000));
     QObject::connect(
         &timeout, &QTimer::timeout, runtime->controller(), [&] { fail("performance-timeout"); });
@@ -1214,6 +1259,7 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
         metrics.sourceSplitObservations != 0U || dropRatio > 0.005 ||
         metrics.playbackResponseMilliseconds < 0 || metrics.playbackResponseMilliseconds > 100 ||
         metrics.seekP95Milliseconds < 0 || metrics.seekP95Milliseconds > 500 ||
+        (expectedSourceCount == 1U && firstReverseStepMilliseconds.size() != kSeekSamples) ||
         metrics.warmStepP95Milliseconds < 0 ||
         // Every held-window submission must produce a committed frame and a latency sample;
         // otherwise a run that silently absorbs steps would report a healthy pass.
@@ -1301,6 +1347,16 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
         seekSamples.append(static_cast<double>(sample));
     }
     report.insert(QStringLiteral("seek_samples_ms"), seekSamples);
+    QJsonArray reverseSamples;
+    for (const qint64 sample : firstReverseStepMilliseconds) {
+        reverseSamples.append(static_cast<double>(sample));
+    }
+    report.insert(QStringLiteral("first_reverse_step_samples_ms"), reverseSamples);
+    std::ranges::sort(firstReverseStepMilliseconds);
+    const qint64 firstReverseP95 = firstReverseStepMilliseconds.size() == kSeekSamples
+                                       ? firstReverseStepMilliseconds[kSeekP95Index]
+                                       : -1;
+    addNumber(QStringLiteral("first_reverse_step_p95_ms"), firstReverseP95);
     addNumber(QStringLiteral("warm_step_p50_ms"), metrics.warmStepP50Milliseconds);
     addNumber(QStringLiteral("warm_step_p95_ms"), metrics.warmStepP95Milliseconds);
     addNumber(QStringLiteral("held_step_p50_ms"), metrics.heldStepP50Milliseconds);
