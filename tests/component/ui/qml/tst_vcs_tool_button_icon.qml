@@ -3,31 +3,25 @@ import QtTest
 import "../../../../src/ui_qml/qml" as Dvs
 import "../../../../src/ui_qml/qml/VcsTheme.js" as Theme
 
-/*
- * DS-06: the icon system. The transport SVGs are monochrome silhouettes with no baked
- * fill, and VcsToolButton tints them through MultiEffect colorization with the same colour
- * its text fallback uses - so an icon button and a text button in one toolbar share a
- * colour in every state, and a theme change is one token instead of ten asset files.
- *
- * Two halves are pinned: the tint follows the text rule (primaryText / disabledText /
- * inverseText for prominent), and the asset files carry no fill attribute - the second
- * half is what makes the tint total instead of a blend over a baked colour.
- */
-Item {
+Rectangle {
     width: 200
     height: 120
+    color: Theme.panel
 
     Dvs.VcsToolButton {
         id: iconButton
 
         width: 40
         height: 36
-        iconSource: "qrc:/icons/play.svg"
+        iconExtent: 24
+        // The standalone Qt test runner loads the same SVG from disk as the app's qrc alias.
+        iconSource: "../../../../assets/icons/play.svg"
     }
 
     Dvs.VcsToolButton {
         id: textButton
 
+        x: 60
         width: 40
         height: 36
         text: "T"
@@ -44,6 +38,29 @@ Item {
             textButton.checked = false;
             textButton.enabled = true;
             textButton.prominent = false;
+        }
+
+        function test_rendered_glyph_data() {
+            return [
+                { tag: "play", asset: "play", enabled: true, prominent: true, ink: 12, gap: 4 },
+                { tag: "pause", asset: "pause", enabled: true, prominent: true, ink: 8, gap: 12 },
+                { tag: "disabled previous", asset: "previous", enabled: false, prominent: false, ink: 16, gap: 4 }
+            ];
+        }
+
+        function test_rendered_glyph(row) {
+            iconButton.iconSource = Qt.resolvedUrl("../../../../assets/icons/" + row.asset + ".svg");
+            iconButton.enabled = row.enabled;
+            iconButton.prominent = row.prominent;
+            // Sample both the solid glyph and a hole in the SVG's 24-unit viewBox.
+            tryVerify(function () {
+                const image = grabImage(iconButton);
+                function pixelAt(x) {
+                    return image.pixel(Math.floor((iconButton.width / 2 + x - 12) * image.width / iconButton.width), Math.floor(image.height / 2));
+                }
+                return Qt.colorEqual(pixelAt(row.ink), iconButton.iconTintColor)
+                    && !Qt.colorEqual(pixelAt(row.gap), iconButton.iconTintColor);
+            }, 1500, "Expected a tinted " + row.asset + " glyph with an unpainted gap");
         }
 
         // The idle tint is the colour the text fallback paints with, so a toolbar mixing

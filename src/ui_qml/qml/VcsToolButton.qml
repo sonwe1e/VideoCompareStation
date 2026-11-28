@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Effects
+import QtQuick.Controls.impl as ControlsImpl
 import "."
 
 ToolButton {
@@ -27,27 +27,18 @@ ToolButton {
     Accessible.name: helpText.length > 0 ? helpText.split("\n")[0] : text
     Accessible.description: helpText
 
-    // DS-06: the icon's colour is not baked into the asset. The SVGs under assets/icons
-    // are monochrome silhouettes (no fill attribute), and MultiEffect's colorization paints
-    // them with the same colour the text fallback below uses - so an icon button and a text
-    // button in the same toolbar read with one colour in every state, including disabled,
-    // where a faded icon used to sink to ~2.5:1 while the neighbouring label stayed at
-    // ~5.4:1. A theme change is now one token, not ten asset files.
     readonly property color iconTintColor: control.checked ? Theme.primaryText : (!control.enabled ? Theme.disabledText : (control.prominent ? Theme.inverseText : Theme.primaryText))
 
     contentItem: Item {
-        Image {
-            id: iconImage
-
+        ControlsImpl.IconImage {
             anchors.centerIn: parent
             visible: control.iconSource.toString().length > 0
             source: control.iconSource
+            width: control.iconExtent
+            height: control.iconExtent
             sourceSize.width: control.iconExtent
             sourceSize.height: control.iconExtent
-            fillMode: Image.PreserveAspectFit
-            // The silhouette itself is painted by the colorization below; the source image
-            // stays transparent to the layout but must not paint its own (black) default.
-            opacity: 0
+            color: control.iconTintColor
             scale: control.down ? 0.9 : 1.0
 
             Motion {
@@ -60,27 +51,6 @@ ToolButton {
                     duration: motion.duration(Theme.animationFast)
                 }
             }
-            Behavior on opacity {
-                NumberAnimation {
-                    easing.type: motion.settle
-                    duration: motion.duration(Theme.animationBase)
-                }
-            }
-
-            // DS-06: the tint itself. Colorization replaces every non-transparent pixel with
-            // iconTintColor, which is what turns a monochrome silhouette into a themed icon.
-            // Hidden while there is no icon so the effect costs nothing on text-only buttons.
-            MultiEffect {
-                anchors.fill: parent
-                source: iconImage
-                visible: control.iconSource.toString().length > 0
-                // Qt 6's MultiEffect takes the colour effects as 0..1 strengths (there are
-                // no *Enabled switches in this version), so only the two colourisation
-                // properties are set: strength 1.0 replaces every non-transparent pixel with
-                // the tint, which is exactly what a monochrome silhouette needs.
-                colorization: 1.0
-                colorizationColor: control.iconTintColor
-            }
         }
 
         Text {
@@ -91,7 +61,7 @@ ToolButton {
             verticalAlignment: Text.AlignVCenter
             // Checked wins over disabled: while busy disables the row, the active mode must
             // stay readable instead of collapsing into the disabled grey.
-            color: control.checked ? Theme.primaryText : (!control.enabled ? Theme.disabledText : (control.prominent ? Theme.inverseText : Theme.primaryText))
+            color: control.iconTintColor
             font.pixelSize: control.labelPixelSize
             font.weight: Font.DemiBold
             elide: Text.ElideRight
