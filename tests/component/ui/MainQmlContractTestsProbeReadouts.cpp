@@ -424,11 +424,12 @@ TEST(MainQmlContractTests, ImageProbeReadoutFamilyIsReachableAndReadableAtNarrow
         // layout claim.
         harness.window->resize(1440, 900);
         harness.settleAnimations();
-        EXPECT_EQ(coordinate->y(), redColumn->y()) << "use the available width before wrapping";
+        EXPECT_EQ(coordinate->mapToScene({}).y(), redColumn->mapToScene({}).y())
+            << "use the available width before wrapping";
         auto* const lastDelta =
             harness.root->findChild<QQuickItem*>(QStringLiteral("imagePairColDeltaAlpha"));
         ASSERT_NE(lastDelta, nullptr);
-        EXPECT_EQ(coordinate->y(), lastDelta->y());
+        EXPECT_EQ(coordinate->mapToScene({}).y(), lastDelta->mapToScene({}).y());
         ASSERT_TRUE(harness.window->grabWindow().save(
             QDir(evidenceDirectory).filePath(QStringLiteral("image-probe-readout-1440.png"))));
         ASSERT_TRUE(QMetaObject::invokeMethod(floatAction, "triggered"));

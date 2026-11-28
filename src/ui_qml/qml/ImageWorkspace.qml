@@ -6499,22 +6499,12 @@ Rectangle {
                 implicitHeight: pairReadoutFlow.height
 
                 readonly property var sample: control.readoutPairSample
-                readonly property bool aOk: Boolean(sample && sample.a && sample.a.valid)
+                readonly property var a: sample ? sample.a : null
                 readonly property var b: sample ? sample.b : null
-                readonly property bool bOk: Boolean(b && b.valid)
-                readonly property bool bNamed: Boolean(b && b.unaligned)
-                // Channel deltas for the four Δ columns, null-guarded so the colour and text
-                // bindings stay valid in every state.
-                readonly property int dR: aOk && bOk ? Number(b.r) - Number(sample.a.r) : 0
-                readonly property int dG: aOk && bOk ? Number(b.g) - Number(sample.a.g) : 0
-                readonly property int dB: aOk && bOk ? Number(b.b) - Number(sample.a.b) : 0
-                readonly property int dA: aOk && bOk ? Number(b.a) - Number(sample.a.a) : 0
-                readonly property bool deltaReady: aOk && bOk
-                // dR/dG/dB/dA above stay in raw 8-bit steps in either display format.
-                readonly property real deltaWarnStep: control.pairDeltaWarnThreshold
+                readonly property bool deltaReady: Boolean(a && a.valid && b && b.valid)
 
                 function deltaExceeds(value) {
-                    return Math.abs(Number(value)) > pairPixelReadout.deltaWarnStep + 1e-9;
+                    return Math.abs(Number(value)) > control.pairDeltaWarnThreshold + 1e-9;
                 }
 
                 // #RRGGBBAA for one side, or "" when the side has no valid sample. The same
@@ -6528,239 +6518,48 @@ Rectangle {
                 Flow {
                     id: pairReadoutFlow
 
-                    spacing: 4
+                    spacing: Theme.spaceMain
                     width: parent.width
 
-                    Text {
-                        objectName: "imagePairCoordA"
-                        visible: pairPixelReadout.aOk
-                        width: 112
-                        height: 20
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.aOk ? "A (" + pairPixelReadout.sample.a.x + ", " + pairPixelReadout.sample.a.y + ")" : ""
-                        color: Theme.mutedText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
+                    SourceReadout {
+                        side: "A"
+                        pixel: pairPixelReadout.a
+                        missingText: qsTr("A: 无有效值")
                     }
-                    Text {
-                        objectName: "imagePairHexA"
-                        visible: pairPixelReadout.aOk
-                        width: 78
-                        height: 20
-                        verticalAlignment: Text.AlignVCenter
-                        // `visible` only hides the item; the binding still evaluates. Without
-                        // the guard a window that never had a pair (or one whose pair was just
-                        // closed) dereferences a null `sample` on every re-evaluation.
-                        text: pairPixelReadout.aOk ? pairPixelReadout.sideHex(pairPixelReadout.sample.a) : ""
-                        color: Theme.primaryText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
+                    SourceReadout {
+                        side: "B"
+                        pixel: pairPixelReadout.b
+                        missingText: pixel && pixel.unaligned ? qsTr("B: 未对齐无有效值") : qsTr("B: 无有效值")
                     }
-                    Text {
-                        objectName: "imagePairColAR"
-                        visible: pairPixelReadout.aOk
-                        width: control.channelColumnWidth
-                        height: 20
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.aOk ? control.fmtChannel(pairPixelReadout.sample.a.r) : ""
-                        color: Theme.primaryText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                    }
-                    Text {
-                        objectName: "imagePairColAG"
-                        visible: pairPixelReadout.aOk
-                        width: control.channelColumnWidth
-                        height: 20
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.aOk ? control.fmtChannel(pairPixelReadout.sample.a.g) : ""
-                        color: Theme.primaryText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                    }
-                    Text {
-                        objectName: "imagePairColAB"
-                        visible: pairPixelReadout.aOk
-                        width: control.channelColumnWidth
-                        height: 20
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.aOk ? control.fmtChannel(pairPixelReadout.sample.a.b) : ""
-                        color: Theme.primaryText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                    }
-                    Text {
-                        objectName: "imagePairColAAlpha"
-                        visible: pairPixelReadout.aOk
-                        width: control.channelColumnWidth
-                        height: 20
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.aOk ? control.fmtChannel(pairPixelReadout.sample.a.a) : ""
-                        color: Theme.primaryText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                    }
-                    Text {
-                        visible: !pairPixelReadout.aOk
-                        width: 224
-                        height: 20
-                        verticalAlignment: Text.AlignVCenter
-                        text: qsTr("A: 无有效值")
-                        color: Theme.mutedText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                        elide: Text.ElideRight
-                    }
+                    ReadoutGroup {
+                        visible: pairPixelReadout.deltaReady
 
-                    Text {
-                        objectName: "imagePairCoordB"
-                        visible: pairPixelReadout.bOk
-                        width: 112
-                        height: 20
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.bOk ? "B (" + pairPixelReadout.b.x + ", " + pairPixelReadout.b.y + ")" : ""
-                        color: Theme.mutedText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                    }
-                    Text {
-                        objectName: "imagePairHexB"
-                        visible: pairPixelReadout.bOk
-                        width: 78
-                        height: 20
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.sideHex(pairPixelReadout.b)
-                        color: Theme.primaryText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                    }
-                    Text {
-                        objectName: "imagePairColBR"
-                        visible: pairPixelReadout.bOk
-                        width: control.channelColumnWidth
-                        height: 20
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.bOk ? control.fmtChannel(pairPixelReadout.b.r) : ""
-                        color: Theme.primaryText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                    }
-                    Text {
-                        objectName: "imagePairColBG"
-                        visible: pairPixelReadout.bOk
-                        width: control.channelColumnWidth
-                        height: 20
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.bOk ? control.fmtChannel(pairPixelReadout.b.g) : ""
-                        color: Theme.primaryText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                    }
-                    Text {
-                        objectName: "imagePairColBB"
-                        visible: pairPixelReadout.bOk
-                        width: control.channelColumnWidth
-                        height: 20
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.bOk ? control.fmtChannel(pairPixelReadout.b.b) : ""
-                        color: Theme.primaryText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                    }
-                    Text {
-                        objectName: "imagePairColBAlpha"
-                        visible: pairPixelReadout.bOk
-                        width: control.channelColumnWidth
-                        height: 20
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.bOk ? control.fmtChannel(pairPixelReadout.b.a) : ""
-                        color: Theme.primaryText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                    }
-                    Text {
-                        visible: !pairPixelReadout.bOk
-                        width: 224
-                        height: 20
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.bNamed ? qsTr("B: 未对齐无有效值") : qsTr("B: 无有效值")
-                        color: Theme.mutedText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                        elide: Text.ElideRight
-                    }
-
-                    Text {
-                        objectName: "imagePairDeltaLabel"
-                        visible: pairPixelReadout.deltaReady
-                        width: 56
-                        height: 20
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-                        text: "Δ(B−A)"
-                        color: Theme.mutedText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                    }
-                    Text {
-                        objectName: "imagePairColDeltaR"
-                        visible: pairPixelReadout.deltaReady
-                        width: control.deltaColumnWidth
-                        height: 20
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.deltaReady ? control.fmtSigned(pairPixelReadout.sample.a.r, pairPixelReadout.b.r) : ""
-                        color: pairPixelReadout.deltaReady && pairPixelReadout.deltaExceeds(pairPixelReadout.dR) ? Theme.warningText : Theme.primaryText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                        font.weight: Font.DemiBold
-                    }
-                    Text {
-                        objectName: "imagePairColDeltaG"
-                        visible: pairPixelReadout.deltaReady
-                        width: control.deltaColumnWidth
-                        height: 20
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.deltaReady ? control.fmtSigned(pairPixelReadout.sample.a.g, pairPixelReadout.b.g) : ""
-                        color: pairPixelReadout.deltaReady && pairPixelReadout.deltaExceeds(pairPixelReadout.dG) ? Theme.warningText : Theme.primaryText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                        font.weight: Font.DemiBold
-                    }
-                    Text {
-                        objectName: "imagePairColDeltaB"
-                        visible: pairPixelReadout.deltaReady
-                        width: control.deltaColumnWidth
-                        height: 20
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.deltaReady ? control.fmtSigned(pairPixelReadout.sample.a.b, pairPixelReadout.b.b) : ""
-                        color: pairPixelReadout.deltaReady && pairPixelReadout.deltaExceeds(pairPixelReadout.dB) ? Theme.warningText : Theme.primaryText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                        font.weight: Font.DemiBold
-                    }
-                    Text {
-                        objectName: "imagePairColDeltaAlpha"
-                        visible: pairPixelReadout.deltaReady
-                        width: control.deltaColumnWidth
-                        height: 20
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-                        text: pairPixelReadout.deltaReady ? control.fmtSigned(pairPixelReadout.sample.a.a, pairPixelReadout.b.a) : ""
-                        color: pairPixelReadout.deltaReady && pairPixelReadout.deltaExceeds(pairPixelReadout.dA) ? Theme.warningText : Theme.primaryText
-                        font.pixelSize: Theme.fontSecondary
-                        font.family: Theme.fontFamilyMono
-                        font.weight: Font.DemiBold
+                        ReadoutField {
+                            objectName: "imagePairDeltaLabel"
+                            width: 56
+                            text: "Δ(B−A)"
+                            color: Theme.mutedText
+                        }
+                        DeltaField {
+                            objectName: "imagePairColDeltaR"
+                            low: pairPixelReadout.deltaReady ? pairPixelReadout.a.r : 0
+                            high: pairPixelReadout.deltaReady ? pairPixelReadout.b.r : 0
+                        }
+                        DeltaField {
+                            objectName: "imagePairColDeltaG"
+                            low: pairPixelReadout.deltaReady ? pairPixelReadout.a.g : 0
+                            high: pairPixelReadout.deltaReady ? pairPixelReadout.b.g : 0
+                        }
+                        DeltaField {
+                            objectName: "imagePairColDeltaB"
+                            low: pairPixelReadout.deltaReady ? pairPixelReadout.a.b : 0
+                            high: pairPixelReadout.deltaReady ? pairPixelReadout.b.b : 0
+                        }
+                        DeltaField {
+                            objectName: "imagePairColDeltaAlpha"
+                            low: pairPixelReadout.deltaReady ? pairPixelReadout.a.a : 0
+                            high: pairPixelReadout.deltaReady ? pairPixelReadout.b.a : 0
+                        }
                     }
                 }
 
@@ -7219,6 +7018,94 @@ Rectangle {
                 font.pixelSize: Theme.fontCaption
             }
         }
+    }
+
+    component ReadoutGroup: Flow {
+        spacing: Theme.spaceMicro
+        // Keep a source or difference together when it fits on a fresh line.
+        // An exceptionally narrow panel can still wrap the group's own fields.
+        width: {
+            let naturalWidth = 0;
+            for (const field of children) {
+                if (field.visible)
+                    naturalWidth += field.width + spacing;
+            }
+            return Math.min(pairReadoutFlow.width, Math.max(0, naturalWidth - spacing));
+        }
+    }
+
+    component ReadoutField: Text {
+        height: 20
+        width: control.channelColumnWidth
+        horizontalAlignment: Text.AlignRight
+        verticalAlignment: Text.AlignVCenter
+        font.pixelSize: Theme.fontSecondary
+        font.family: Theme.fontFamilyMono
+        color: Theme.primaryText
+    }
+
+    component SourceReadout: ReadoutGroup {
+        id: sourceReadout
+
+        required property string side
+        required property var pixel
+        required property string missingText
+        readonly property bool sampled: Boolean(pixel && pixel.valid)
+
+        ReadoutField {
+            objectName: "imagePairCoord" + sourceReadout.side
+            visible: sourceReadout.sampled
+            width: 112
+            horizontalAlignment: Text.AlignLeft
+            text: sourceReadout.sampled ? sourceReadout.side + " (" + sourceReadout.pixel.x + ", " + sourceReadout.pixel.y + ")" : ""
+            color: Theme.mutedText
+        }
+        ReadoutField {
+            objectName: "imagePairHex" + sourceReadout.side
+            visible: sourceReadout.sampled
+            width: 78
+            horizontalAlignment: Text.AlignLeft
+            text: pairPixelReadout.sideHex(sourceReadout.pixel)
+        }
+        ReadoutField {
+            objectName: "imagePairCol" + sourceReadout.side + "R"
+            visible: sourceReadout.sampled
+            text: sourceReadout.sampled ? control.fmtChannel(sourceReadout.pixel.r) : ""
+        }
+        ReadoutField {
+            objectName: "imagePairCol" + sourceReadout.side + "G"
+            visible: sourceReadout.sampled
+            text: sourceReadout.sampled ? control.fmtChannel(sourceReadout.pixel.g) : ""
+        }
+        ReadoutField {
+            objectName: "imagePairCol" + sourceReadout.side + "B"
+            visible: sourceReadout.sampled
+            text: sourceReadout.sampled ? control.fmtChannel(sourceReadout.pixel.b) : ""
+        }
+        ReadoutField {
+            objectName: "imagePairCol" + sourceReadout.side + "Alpha"
+            visible: sourceReadout.sampled
+            text: sourceReadout.sampled ? control.fmtChannel(sourceReadout.pixel.a) : ""
+        }
+        ReadoutField {
+            visible: !sourceReadout.sampled
+            width: 224
+            horizontalAlignment: Text.AlignLeft
+            text: sourceReadout.missingText
+            color: Theme.mutedText
+            elide: Text.ElideRight
+        }
+    }
+
+    component DeltaField: ReadoutField {
+        required property int low
+        required property int high
+
+        width: control.deltaColumnWidth
+        text: pairPixelReadout.deltaReady ? control.fmtSigned(low, high) : ""
+        // Highlight raw 8-bit steps equally in integer and normalized formats.
+        color: pairPixelReadout.deltaReady && pairPixelReadout.deltaExceeds(high - low) ? Theme.warningText : Theme.primaryText
+        font.weight: Font.DemiBold
     }
 
     // UX-13 S3 compact tier: the readout tables lift OUT of the bar into this panel above

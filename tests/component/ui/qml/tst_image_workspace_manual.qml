@@ -498,6 +498,7 @@ Item {
             verify(fixture.openPair(2000, 2000, [1, 2, 3, 4], 2000, 2000, [255, 255, 255, 255]));
             const names = ["imagePairCoordA", "imagePairColAR", "imagePairColAG", "imagePairColAB", "imagePairColAAlpha", "imagePairCoordB", "imagePairColBR", "imagePairColBG", "imagePairColBB", "imagePairColBAlpha", "imagePairDeltaLabel", "imagePairColDeltaR", "imagePairColDeltaG", "imagePairColDeltaB", "imagePairColDeltaAlpha"];
             const columns = {};
+            const readout = findChild(workspace, "imagePairPixelReadout");
             for (const name of names) {
                 columns[name] = findChild(workspace, name);
                 verify(columns[name] !== null, name);
@@ -510,7 +511,7 @@ Item {
             // would make every later assertion meaningless.
             let settled = "";
             for (let attempt = 0; attempt < 12; ++attempt) {
-                const snapshot = names.map(name => columns[name].x).join(",");
+                const snapshot = names.map(name => columns[name].mapToItem(readout, 0, 0).x).join(",");
                 if (snapshot === settled)
                     break;
                 settled = snapshot;
@@ -518,18 +519,18 @@ Item {
             }
             const xsBefore = {};
             for (const name of names)
-                xsBefore[name] = columns[name].x;
+                xsBefore[name] = columns[name].mapToItem(readout, 0, 0).x;
             // Values flip 1 → 3 digits, coordinates keep their width budget.
             verify(fixture.openPair(2000, 2000, [100, 101, 102, 103], 2000, 2000, [255, 255, 255, 255]));
             hoverImageAt(0.05);
             wait(30);
             for (const name of names)
-                compare(columns[name].x, xsBefore[name], name + " moved on a value change");
+                compare(columns[name].mapToItem(readout, 0, 0).x, xsBefore[name], name + " moved on a value change");
             // Move to a 4-digit coordinate region.
             hoverImageAt(0.95);
             wait(30);
             for (const name of names)
-                compare(columns[name].x, xsBefore[name], name + " moved on a coordinate digit change");
+                compare(columns[name].mapToItem(readout, 0, 0).x, xsBefore[name], name + " moved on a coordinate digit change");
             // A wider window can unwrap the fields; every value must still fit its field.
             root.width = 1440;
             wait(60);
@@ -539,6 +540,39 @@ Item {
             }
             root.width = 960;
             workspace.clearImageHover();
+        }
+
+        function test_compact_pair_readout_wraps_complete_channel_groups() {
+            root.height = 640;
+            workspace.compactChrome = true;
+            workspace.compactDetailsOpen = true;
+            verify(imageReview.captureProbeSample(2, 40, 30));
+            const readout = findChild(workspace, "imagePairPixelReadout");
+            const groups = [
+                ["imagePairCoordA", "imagePairHexA", "imagePairColAR", "imagePairColAG", "imagePairColAB", "imagePairColAAlpha"],
+                ["imagePairCoordB", "imagePairHexB", "imagePairColBR", "imagePairColBG", "imagePairColBB", "imagePairColBAlpha"],
+                ["imagePairDeltaLabel", "imagePairColDeltaR", "imagePairColDeltaG", "imagePairColDeltaB", "imagePairColDeltaAlpha"]
+            ].map(group => group.map(name => findChild(readout, name)));
+            tryCompare(readout, "visible", true);
+            for (const width of [960, 800]) {
+                root.width = width;
+                for (const format of [0, 1]) {
+                    workspace.setNumericFormat(format);
+                    waitForRendering(workspace);
+                    for (const group of groups) {
+                        const start = group[0].mapToItem(readout, 0, 0);
+                        let lastRight = start.x;
+                        for (const field of group) {
+                            const pos = field.mapToItem(readout, 0, 0);
+                            verify(field.visible && field.width > 0, field.objectName);
+                            compare(pos.y, start.y, field.objectName + " separated from its label at width " + width);
+                            verify(pos.x >= lastRight && pos.x + field.width <= readout.width + 0.5, field.objectName);
+                            lastRight = pos.x + field.width;
+                        }
+                    }
+                }
+            }
+            workspace.compactDetailsOpen = false;
         }
 
         function test_each_side_card_names_its_own_original() {
