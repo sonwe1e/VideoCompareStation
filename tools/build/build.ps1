@@ -49,7 +49,9 @@ param(
     # Extra `-D` definitions for the configure step, e.g. -Define 'DVS_UI_TESTS_PARALLEL=ON'.
     # This exists so a cache option can be measured without hand-running cmake and losing the
     # wrapper's process bound and vcvars setup.
-    [string[]]$Define = @()
+    [string[]]$Define = @(),
+    # A single release build also serves the hardware, performance, package and soak test presets.
+    [string]$TestPreset = $Preset
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,6 +68,15 @@ if (-not $configurePreset -or
 }
 if ($TestGroup -and $TestRegex) {
     throw 'Use either -TestGroup or -TestRegex, not both.'
+}
+if ($PSBoundParameters.ContainsKey('TestPreset')) {
+    if (-not ($Test -or $TestOnly)) {
+        throw '-TestPreset requires -Test or -TestOnly.'
+    }
+    $selected = $presets.testPresets | Where-Object name -CEQ $TestPreset
+    if (-not $selected -or $selected.configurePreset -cne $Preset) {
+        throw "Test preset '$TestPreset' must use build directory '$Preset'."
+    }
 }
 if (($TestGroup -or $FullMatrix -or $PSBoundParameters.ContainsKey('TestJobs')) -and -not ($Test -or $TestOnly)) {
     throw 'Test selection and parallelism options require -Test or -TestOnly.'
@@ -147,7 +158,7 @@ function Invoke-BuildTool {
 # like a product failure in the host's exit code.
 function Invoke-SingleTestFunction {
     param([string]$Selector, [string]$FunctionName)
-    $metadataText = & $env:CTEST_EXECUTABLE --preset $Preset --show-only=json-v1 -R $Selector 2>$null
+    $metadataText = & $env:CTEST_EXECUTABLE --preset $TestPreset --show-only=json-v1 -R $Selector 2>$null
     if ($LASTEXITCODE -ne 0) {
         throw "ctest could not list the selected test (exit $LASTEXITCODE): $Selector"
     }
@@ -588,7 +599,7 @@ try {
         Test-HeaderDependencies
     }
     if ($Test -or $TestOnly) {
-        $testArgs = @('--preset', $Preset, '--output-on-failure', '--no-tests=error')
+        $testArgs = @('--preset', $TestPreset, '--output-on-failure', '--no-tests=error')
         if ($TestRegex) { $testArgs += @('-R', $TestRegex) }
         if ($TestGroup -and -not $FullMatrix) {
             # Keep Basic/100% once per QML suite. Name exclusion composes with the
@@ -603,7 +614,9 @@ try {
         if (-not $TestFunction) {
             $effectiveTestJobs = $TestJobs
             if ($effectiveTestJobs -lt 0) {
-                $effectiveTestJobs = if ($TestRegex -or $TestGroup) { [math]::Min(2, $resourceState.CpuCount) } else { 0 }
+                $effectiveTestJobs = if ($TestPreset -ceq $Preset -and ($TestRegex -or $TestGroup)) {
+                    [math]::Min(2, $resourceState.CpuCount)
+                } else { 0 }
             }
             if ($effectiveTestJobs -gt 0) {
                 $testArgs += @('-j', $effectiveTestJobs)

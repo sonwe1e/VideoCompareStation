@@ -35,6 +35,7 @@ pwsh tools/build/build.ps1 -Preset dev -Doctor
 pwsh tools/build/build.ps1 -Preset dev -Test -TestGroup Sidebar -TestJobs 2
 pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex '^ui[.]ImageReviewControllerTests[.]'
 pwsh tools/build/build.ps1 -Preset dev -Test -TestJobs 2
+pwsh tools/build/build.ps1 -Preset release -Target dvs_media_component_tests -Test -TestPreset hardware-d3d11 -TestRegex '^media[.]SoftwareDecoderHardwareTests[.]'
 pwsh tools/build/build.ps1 -Preset dev -Target format-check
 pwsh tools/build/build.ps1 -Preset dev -Target format-check-changed
 pwsh tools/build/build.ps1 -Preset dev -Target @('dvs_format_check_qml', 'dvs_lint_qml')
@@ -59,6 +60,8 @@ own output.
 失败，此时按提示改用 `-UseInstalledDependencies`，不需要重建。
 默认构建所有目标。定向测试用 `-Test -TestRegex 'ui.ImageReviewControllerTests'`，
 零项匹配会失败。`-TestOnly -TestRegex ...` 只用于源码与二进制已一致的情况。
+同一构建目录有多个 CTest preset 时，可用 `-TestPreset` 选择硬件等专项测试。
+包装器核对目录归属，并默认沿用专项 preset 的并行度。上例在本机单独验证 Release 解码器的硬件路径。
 包装器以仓库为工作目录；从其他目录调用时使用脚本的完整路径。
 `-Define` 把 `-D` 定义透传给 configure（例如 `-Define 'DVS_UI_TESTS_PARALLEL=ON'` 用于
 `RUN_SERIAL` 并行实验，默认 OFF 保持当前串行行为），不需要为一次测量手跑 cmake。

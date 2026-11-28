@@ -409,9 +409,21 @@ Assert-Contract ($result.ExitCode -eq 0 -and $testCalls.Count -eq 1 -and
 Write-Host 'PASS: unfiltered test retains the complete preset and its default jobs'
 $passed++
 
+$result = Invoke-WrapperCase @{ Preset = 'release'; Test = $true; TestPreset = 'hardware-d3d11'; TestRegex = '^hardware[.]' }
+$buildCalls = @($result.Records | Where-Object { $_.Arguments -contains '--build' })
+$testCalls = @($result.Records | Where-Object { $_.Tool -eq 'ctest' })
+Assert-Contract ($result.ExitCode -eq 0 -and $buildCalls.Count -eq 1 -and
+    $buildCalls[0].Arguments -contains 'release' -and $testCalls.Count -eq 1 -and
+    $testCalls[0].Arguments -contains 'hardware-d3d11' -and $testCalls[0].Arguments -contains '^hardware[.]' -and
+    $testCalls[0].Arguments -contains '--no-tests=error' -and $testCalls[0].Arguments -notcontains '-j') `
+    'The release hardware route must build release and run the selected CTest preset at its own parallelism.' $result
+$passed++
+
 foreach ($invalidSelection in @(
         @{ Test = $true; TestGroup = 'Sidebar'; TestRegex = 'ui' },
         @{ TestGroup = 'Sidebar' },
+        @{ Test = $true; TestPreset = 'hardware-d3d11' },
+        @{ TestPreset = 'dev' },
         @{ Test = $true; FullMatrix = $true })) {
     $result = Invoke-WrapperCase $invalidSelection
     Assert-Contract ($result.ExitCode -ne 0 -and $result.Records.Count -eq 0) `
@@ -628,5 +640,5 @@ try {
 } finally { Set-Content -LiteralPath $fixtureResource -Value $resourceSource -NoNewline }
 $passed++
 
-if ($passed -ne 35) { throw "Expected 35 build-script contract cases; ran $passed." }
+if ($passed -ne 38) { throw "Expected 38 build-script contract cases; ran $passed." }
 Write-Host "Build-script contracts passed: $passed cases. Fixtures: $fixtureRoot"
