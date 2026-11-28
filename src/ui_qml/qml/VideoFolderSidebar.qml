@@ -10,6 +10,7 @@ Rectangle {
     required property var folderModel
     property string errorText: ""
     property bool showRecent: false
+    property bool recentPageOpened: false
     property var fileActionState: null
     property string actionRevision: ""
     readonly property bool anyMenuOpen: fileMenu.visible
@@ -40,7 +41,11 @@ Rectangle {
             files.positionViewAtIndex(control.anchorRow, ListView.Contain);
     }
     onActionRevisionChanged: fileMenu.close()
-    onShowRecentChanged: fileMenu.close()
+    onShowRecentChanged: {
+        if (showRecent)
+            recentPageOpened = true;
+        fileMenu.close();
+    }
     onVisibleChanged: if (!visible)
         fileMenu.close()
 
@@ -407,7 +412,9 @@ Rectangle {
         visible: control.showRecent
         anchors.fill: files
         clip: true
-        model: control.folderModel ? control.folderModel.recentFiles : []
+        // Hidden ListViews also build delegates. Load history on its first visit, then keep
+        // its model attached so switching back preserves the keyboard target and scroll.
+        model: control.recentPageOpened && control.folderModel ? control.folderModel.recentFiles : []
         ScrollBar.vertical: VcsScrollBar {}
         delegate: ItemDelegate {
             id: recentRow

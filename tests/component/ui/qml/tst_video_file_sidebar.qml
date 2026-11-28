@@ -42,6 +42,10 @@ Item {
     }
 
     Item { id: otherFocus }
+    Component {
+        id: freshSidebar
+        Dvs.VideoFolderSidebar { width: Theme.fileSidebarWidthDefault; height: 320 }
+    }
     Popup {
         id: nextDialog
         width: 180
@@ -463,6 +467,31 @@ Item {
             mouseClick(row);
             compare(folderSpy.count, 1);
             compare(folderSpy.signalArguments[0][0], 1);
+        }
+
+        function test_history_delegates_wait_for_first_visit_and_retain_navigation() {
+            const panel = createTemporaryObject(freshSidebar, sidebar.parent, { folderModel: folder });
+            verify(panel);
+            const files = findChild(panel, "videoFolderFileList");
+            const history = findChild(panel, "videoRecentFileList");
+            files.forceLayout();
+            history.forceLayout();
+            compare(files.count, folder.count);
+            verify(files.itemAtIndex(folder.currentRow) !== null);
+            verify(folder.recentFiles.length > 0);
+            compare(history.count, 0);
+            verify(history.itemAtIndex(0) === null);
+
+            mouseClick(findChild(panel, "videoRecentTab"));
+            tryCompare(history, "count", folder.recentFiles.length);
+            history.forceLayout();
+            const selected = history.itemAtIndex(1);
+            verify(selected !== null);
+            history.currentIndex = 1;
+            mouseClick(findChild(panel, "videoFolderTab"));
+            mouseClick(findChild(panel, "videoRecentTab"));
+            compare(history.currentIndex, 1);
+            compare(history.itemAtIndex(1), selected);
         }
 
         function test_historyRemainsUsableDuringFolderScanAndError() {

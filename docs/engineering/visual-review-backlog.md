@@ -12,7 +12,7 @@
 
 | ID | 状态 | 问题、下一步与退出依据 |
 |---|---|---|
-| 起播 UI 响应 | 待定位 | 单源长 GOP、D3D11VA、四逻辑 CPU、Debug 两轮测到调用 `play()` 均用 5 ms，播放态通知分别在 111/13 ms 到达，轮询分别在 146/133 ms 读到，均超过 100 ms 门限。第二轮通知后又经过 120 ms。需在同一次启动对齐 GUI 事件分发、Qt Quick 场景同步与轮询时间；两轮没有线程栈证据。原始报告见 `out/verification/20261128-ui-proportions/ui-play-response-*-stderr.log`。 |
+| 起播 UI 响应 | 单源长 GOP 短测通过 | 四逻辑 CPU、Debug、D3D11VA 下，原版两轮响应为 146、133 ms。两次 GUI 事件追踪均发现，打开文件夹时，隐藏的历史页仍花约 54 ms 创建列表项。改为首次打开历史页时创建，之后保留导航位置。去掉追踪后，同一素材三轮响应为 88、88、70 ms，均低于 100 ms 门限。原版记录在 `out/verification/20261128-ui-proportions/ui-play-response-*-stderr.log`；事件时间线和修后数据在 `out/verification/20261128-image-review/ui-events-*.json` 与 `lazy-history-*-stderr.log`。多源和长时间播放另验。 |
 | DPI-01（原 10-24 P0） | 源码已修，待实机验证 | 原实现 `Main.qml` 写死 1440×900、最小 960×640，未按可用屏幕几何钳制；可用区更小时窗口原点为负、底部控件被裁（10-25 取证更正见下）。2026-11-01 改为由 `LayoutMetrics.fitWindowToScreen(Screen.width, Screen.height, 1440, 900, 960, 640)` 派生尺寸与两个下限，`DesktopApplication` 的跨屏居中同时钳制在可用区内；纯函数用例 `tst_layout_metrics.qml::test_window_fit_keeps_the_frame_inside_the_screen`。**仍待**自然启动、不同启动入口、100–200% 缩放与多屏的真实环境复核；测试宿主的样式/DPI 截图不能替代 |
 | EX-01 / EX-02 / F03 | 单源硬解短测已验证，分账与长测待补 | 2026-11-28。单源跳转和连续倒退会保留已解出的相邻帧，并按字节和原生解码表面数限制占用。1080p60、GOP 240 的两轮首反步 P95 为 18／16 ms，基线唯一完整一轮为 172 ms；持续倒退为 22.49／21.07 帧每秒，基线为 20.15／22.41。两种 GOP 共 80 次首反步全部呈现正确帧号，表面耗尽为零。长 GOP 松手 P95 为 67／388 ms，一轮启动响应超限。测试使用虚拟显示；预算分账、多源长时门禁与实屏体验另验。见[缓存路线及实测表](../plans/cache-first-roadmap-2026-10-20.md)。 |
 | ENG-01（10-18 审计遗留） | 源码已修，待实机验证 | `RenderPublishResult` 现区分 `Closed`／`DeviceUnavailable`／`StaleContext`／`InvalidSet`，`graphics/D3d11RenderChannel.cpp` 逐项映射 `GpuTransferSubmitResult`；`PlaybackCoordinator` 三处 publish 失败改走 `renderPublishError`：设备不可用→`kGraphicsUnavailable`、换代或关闭→`kGraphicsDeviceLost`、帧组不可用→`kMediaDecodeFailed`，操作标为 `kFramePresentation`。图形类错误会被 `handleGraphicsReady` 清除，设备恢复后不再常驻。锁定测试：`application.PlaybackCoordinatorTests.DeviceUnavailablePublishKeepsItsReason`、`.StalePublishContextIsReportedAsDeviceLost`、`platform.D3d11RenderChannelTests.KeepsTheActorReasonInsteadOfCollapsingEveryFailure`。**仍缺**：真机 TDR 复核；跨代 publish 仍按一次失败终止本轮播放，没有自动重试或续播（恢复需用户再触发） |
@@ -126,6 +126,7 @@ worker 降 BELOW_NORMAL；软解 sws 色彩配置按需重设；悬停缩略图�
 
 ## 已解决或已有能力索引
 
+- **图片分割比较与视频操作反馈（2026-11-28）**　分割画面两侧的 A/B 标牌按文件名和各自分区宽度收紧，上下分割时分别停在对应区域。切到图片工作区会清除上一个视频的区间或比较操作提示，共用消息继续显示。回归用例见 `ui.ImageWorkspaceManual` 和 `VideoRangeFeedbackExpiresOnWorkspaceSwitchButSharedMessagesSurvive`。
 - **小窗口视频审查（2026-11-28）**　800×480 逻辑像素下，文件栏改用抽屉，关闭时画布宽 772，原先停靠时仅 518。打开抽屉可选择文件、查看历史或返回画布，遮罩覆盖底部播放控件。960×640 下文件栏继续以 232 像素停靠。窄窗与停靠边界由 `FileSidebarKeepsFixedWidthAndYieldsToTheCanvasGuard` 验证。
 - **欢迎页与播放控件（2026-11-28）**　640×300 的欢迎区完整显示四个入口；标签无法横排时按列放置，焦点跟随滚动。真实视频窗口已复拍中央播放及两侧八个导航图标，`ui.vcs_tool_button_icon` 检查播放、暂停和禁用态的实际像素。前后证据保存在 `out/verification/20261128-ui-proportions/`。
 
