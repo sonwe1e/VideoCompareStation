@@ -248,14 +248,34 @@ TEST(MainQmlContractTests, CanvasGuardDrivesInspectorDockingAndPanelClamps) {
     EXPECT_DOUBLE_EQ(inspector->width(), 288.0);
 }
 
-// U01: the file sidebar resizes inside its 200-288 band and yields to the canvas guard by
-// temporary suppression - the user's visible flag survives, so widening the window restores
-// the sidebar without the user re-opening it.
+// The file sidebar keeps its fixed width and yields to the canvas guard on small screens.
 TEST(MainQmlContractTests, FileSidebarKeepsFixedWidthAndYieldsToTheCanvasGuard) {
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    std::vector<std::filesystem::path> sources;
+    for (const auto* name : {"take-01.mp4", "take-02.mp4"}) {
+        QFile file{directory.filePath(QString::fromLatin1(name))};
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_EQ(file.write("frame"), 5);
+        sources.emplace_back(file.fileName().toStdWString());
+    }
+    const auto rate = domain::RationalRate::create(30, 1);
+    ASSERT_TRUE(rate);
     WorkspaceHarness harness;
     harness.withVideoFolder = true;
+    ASSERT_TRUE(installValidatedVideoSet(harness.snapshot, sources, rate.value(), 120, 400'000));
+    harness.snapshot->displayedFrame = domain::FrameId{0};
     ASSERT_TRUE(harness.create()) << harness.error;
-    // Hidden window: the 620 px suppression case sits below the 960 px minimum width.
+    const auto evidence = qEnvironmentVariable("DVS_REVIEW_EVIDENCE_DIR");
+    if (!evidence.isEmpty()) {
+        ASSERT_TRUE(QDir{}.mkpath(evidence));
+    }
+    harness.window->setFlag(Qt::FramelessWindowHint, true);
+    harness.window->setMinimumSize({0, 0});
+    harness.window->show();
+    ASSERT_TRUE(harness.videoFolder.loadFolder(QUrl::fromLocalFile(directory.path())));
+    ASSERT_TRUE(harness.waitUntil([&] { return !harness.videoFolder.scanning(); }));
+    ASSERT_EQ(harness.videoFolder.rowCount(), 2);
     harness.settle();
 
     auto* const loader =
@@ -303,26 +323,115 @@ TEST(MainQmlContractTests, FileSidebarKeepsFixedWidthAndYieldsToTheCanvasGuard) 
     EXPECT_DOUBLE_EQ(choose->y(), refresh->y());
     EXPECT_GT(choose->y(), folder->y());
 
-    // 620 px window: 592 canvas without any sidebar is under the 600 guard, so the sidebar
-    // is temporarily suppressed while the user's flag stays on.
-    auto* const layoutRoot = qobject_cast<QQuickItem*>(loader->parentItem());
-    ASSERT_NE(layoutRoot, nullptr);
-    harness.window->resize(620, 480);
-    for (int iteration = 0; iteration < 8; ++iteration) {
-        QCoreApplication::processEvents();
-    }
-    layoutRoot->setSize(QSizeF{620.0, 480.0});
-    processLayout();
+    auto* const viewport =
+        harness.root->findChild<QQuickItem*>(QStringLiteral("mediaViewportFocusTarget"));
+    ASSERT_NE(viewport, nullptr);
+    const auto resize = [&](const QSize size) {
+        harness.window->resize(size);
+        // ApplicationWindow positions its content below the menu. Setting the content item
+        // to the full window height would push its bottom row past the client area.
+        ASSERT_TRUE(harness.waitUntil([&] {
+            return harness.window->size() == size && loader->parentItem()->width() == size.width();
+        }));
+        processLayout();
+    };
+    const auto capture = [&](const QString& name) {
+        if (!evidence.isEmpty()) {
+            harness.settleAnimations();
+            ASSERT_TRUE(harness.window->grabWindow().save(QDir{evidence}.filePath(name)));
+        }
+    };
+    resize({800, 480});
+    capture(QStringLiteral("video-file-sidebar-800.png"));
+    auto* const range = harness.root->findChild<QQuickItem*>(QStringLiteral("transportRangeRow"));
+    ASSERT_NE(range, nullptr);
+    EXPECT_LE(range->mapToScene({0, range->height()}).y(), harness.window->height());
+    EXPECT_GE(viewport->width(), 600.0) << "docking a file panel must preserve the canvas guard";
+    EXPECT_FALSE(loader->property("active").toBool());
+    EXPECT_TRUE(harness.root->property("videoFolderSidebarVisible").toBool());
+
+    resize({620, 480});
     EXPECT_FALSE(loader->property("active").toBool())
         << "the sidebar must yield when it would push the canvas under the guard";
     EXPECT_TRUE(harness.root->property("videoFolderSidebarVisible").toBool())
         << "suppression is temporary; the user's visible flag is untouched";
 
+    // 28 px canvas margins + 254 px dock + 600 px canvas makes 882 the first dockable width.
+    for (const int width : {881, 882, 883}) {
+        resize({width, 640});
+        EXPECT_EQ(loader->property("active").toBool(), width >= 882) << width;
+        EXPECT_GE(viewport->width(), 600.0) << width;
+    }
     // Widening past the guard brings the sidebar back by itself.
-    harness.window->resize(960, 640);
-    processLayout();
+    resize({960, 640});
+    capture(QStringLiteral("video-file-sidebar-960.png"));
     EXPECT_TRUE(loader->property("active").toBool());
     EXPECT_DOUBLE_EQ(sidebarWidth(), 232.0);
+    EXPECT_GE(viewport->width(), 600.0);
+
+    // Opening the file list from View at the small-screen floor gives its rows the whole
+    // stage height without squeezing either compared frame. The two drawers yield to each
+    // other. A committed file selection returns directly to the canvas.
+    resize({800, 480});
+    auto* const toggle =
+        harness.root->findChild<QObject*>(QStringLiteral("toggleVideoFolderMenuItem"));
+    ASSERT_NE(toggle, nullptr);
+    harness.shell->setInspectorVisible(true);
+    processLayout();
+    ASSERT_TRUE(harness.root->property("drawerMode").toBool());
+    ASSERT_TRUE(QMetaObject::invokeMethod(toggle, "triggered"));
+    processLayout();
+    ASSERT_TRUE(loader->property("active").toBool());
+    EXPECT_FALSE(harness.shell->inspectorVisible());
+    EXPECT_DOUBLE_EQ(viewport->width(), 772.0);
+    auto* const panel = qobject_cast<QQuickItem*>(loader->property("item").value<QObject*>());
+    ASSERT_NE(panel, nullptr);
+    auto* const list = panel->findChild<QQuickItem*>(QStringLiteral("videoFolderFileList"));
+    ASSERT_NE(list, nullptr);
+    ASSERT_TRUE(harness.waitUntil([&] { return list->isVisible() && list->height() >= 84.0; }))
+        << "both 42 px rows must fit in the active drawer, actual height " << list->height();
+    capture(QStringLiteral("video-file-drawer-800.png"));
+    harness.shell->setInspectorVisible(true);
+    processLayout();
+    EXPECT_FALSE(loader->property("active").toBool());
+    ASSERT_TRUE(QMetaObject::invokeMethod(toggle, "triggered"));
+    processLayout();
+    auto* const forward = harness.root->findChild<QQuickItem*>(QStringLiteral("nextSecondButton"));
+    ASSERT_NE(forward, nullptr);
+    ASSERT_TRUE(forward->isVisible());
+    ASSERT_TRUE(forward->isEnabled());
+    const auto forwardPoint = forward->mapToScene(forward->boundingRect().center());
+    ASSERT_GT(forwardPoint.x(), loader->mapToScene({loader->width(), 0}).x());
+    harness.submitted.clear();
+    sendMousePress(*harness.window, forwardPoint);
+    sendMouseRelease(*harness.window, forwardPoint);
+    EXPECT_FALSE(loader->property("active").toBool());
+    EXPECT_TRUE(harness.submitted.empty()) << "the scrim must consume the transport click";
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(toggle, "triggered"));
+    auto* const sidebar = qobject_cast<QQuickItem*>(loader->property("item").value<QObject*>());
+    ASSERT_NE(sidebar, nullptr);
+    auto* const next = sidebar->findChild<QQuickItem*>(QStringLiteral("videoFolderNext"));
+    ASSERT_NE(next, nullptr);
+    ASSERT_TRUE(next->isEnabled());
+    ASSERT_TRUE(harness.waitUntil([&] {
+        return next->isVisible() && next->mapToScene(next->boundingRect().center()).y() >
+                                        forward->mapToScene({0, 0}).y();
+    }));
+    const auto nextPoint = next->mapToScene(next->boundingRect().center());
+    sendMousePress(*harness.window, nextPoint);
+    sendMouseRelease(*harness.window, nextPoint);
+    ASSERT_FALSE(harness.submitted.empty());
+    const auto* const open = std::get_if<application::OpenComparisonCommand>(&harness.submitted[0]);
+    ASSERT_NE(open, nullptr);
+    ASSERT_EQ(open->sources.size(), 1U);
+    ASSERT_EQ(open->sources.front().path, sources.front());
+    harness.snapshot->sessionId = open->context.sessionId;
+    harness.snapshot->sessionEpoch = open->context.sessionEpoch;
+    ASSERT_TRUE(succeedPendingVideoOpen(harness, {sources.front()}));
+    EXPECT_EQ(harness.videoFolder.currentRow(), 0);
+    EXPECT_FALSE(loader->property("active").toBool());
+    EXPECT_DOUBLE_EQ(viewport->width(), 772.0);
 }
 
 // U03: the five stage states are mutually exclusive and each drives exactly its own surface.

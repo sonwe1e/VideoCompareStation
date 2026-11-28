@@ -111,10 +111,19 @@ ApplicationWindow {
     property real inspectorPanelWidth: Theme.inspectorWidthDefault
     readonly property real clampedSidebarWidth: LayoutMetrics.clampFileSidebarWidth(videoFolderSidebarWidth)
     readonly property real clampedInspectorWidth: LayoutMetrics.clampInspectorWidth(inspectorPanelWidth)
-    readonly property bool videoFolderListVisible: videoFolderModel !== null && videoFolderSidebarVisible && chromeVisible && LayoutMetrics.fileSidebarAllowed(LayoutMetrics.availableCanvasWidth(root.width, chromeVisible, false, 0, false, 0), Theme.canvasMinimumWidth)
-    readonly property real videoFolderInset: videoFolderListVisible ? LayoutMetrics.fileSidebarStageWidth(clampedSidebarWidth) : 0
+    readonly property bool fileSidebarCanDock: LayoutMetrics.fileSidebarAllowed(LayoutMetrics.availableCanvasWidth(root.width, chromeVisible, true, clampedSidebarWidth, false, 0), Theme.canvasMinimumWidth)
+    property bool fileSidebarDrawerOpen: false
+    readonly property bool videoFolderListVisible: videoFolderModel !== null && videoFolderSidebarVisible && chromeVisible && (fileSidebarCanDock || fileSidebarDrawerOpen)
+    readonly property bool fileSidebarDocked: videoFolderListVisible && fileSidebarCanDock
+    readonly property real videoFolderInset: fileSidebarDocked ? LayoutMetrics.fileSidebarStageWidth(clampedSidebarWidth) : 0
+    onFileSidebarCanDockChanged: if (fileSidebarCanDock)
+        fileSidebarDrawerOpen = false
+    onChromeVisibleChanged: if (!chromeVisible)
+        fileSidebarDrawerOpen = false
+    onInspectorOpenChanged: if (inspectorOpen)
+        fileSidebarDrawerOpen = false
     // Canvas width before the inspector's own claim; the guard decision below consumes it.
-    readonly property real availableCanvasWithoutInspector: LayoutMetrics.availableCanvasWidth(root.width, chromeVisible, videoFolderListVisible, clampedSidebarWidth, false, 0)
+    readonly property real availableCanvasWithoutInspector: LayoutMetrics.availableCanvasWidth(root.width, chromeVisible, fileSidebarDocked, clampedSidebarWidth, false, 0)
     readonly property bool inspectorDocked: alignmentBar.visible && LayoutMetrics.inspectorShouldDock(availableCanvasWithoutInspector, clampedInspectorWidth, Theme.canvasMinimumWidth)
     readonly property bool drawerMode: alignmentBar.visible && !inspectorDocked
     property int visibilityBeforeFullScreen: Window.Windowed
@@ -1528,8 +1537,8 @@ ApplicationWindow {
             if (kind !== "single" && target.secondaryPath && target.secondaryPath.length > 0)
                 root.preferences.rememberMediaPath(target.secondaryPath);
         }
-        if (root.videoFolderModel)
-            root.videoFolderModel.finishPendingImageOpen(true, "", target.primaryPath);
+        if (root.videoFolderModel && root.videoFolderModel.finishPendingImageOpen(true, "", target.primaryPath))
+            root.fileSidebarDrawerOpen = false;
 
         root.continueImageIssueRestore();
     }
@@ -1782,10 +1791,19 @@ ApplicationWindow {
         return true;
     }
 
+    function setFileSidebarOpen(open) {
+        // Closing a temporary drawer preserves the docked layout for a wider window.
+        if (fileSidebarCanDock || open)
+            videoFolderSidebarVisible = open;
+        fileSidebarDrawerOpen = open && !fileSidebarCanDock;
+        if (fileSidebarDrawerOpen && drawerMode && shell)
+            shell.inspectorVisible = false;
+    }
+
     function loadVideoFolder(folder) {
         if (!videoFolderModel)
             return false;
-        videoFolderSidebarVisible = true;
+        setFileSidebarOpen(true);
         return videoFolderModel.loadFolder(folder);
     }
 
@@ -3139,8 +3157,8 @@ ApplicationWindow {
             if (target.secondaryPath && target.secondaryPath.length > 0)
                 root.preferences.rememberMediaPath(target.secondaryPath);
         }
-        if (root.videoFolderModel)
-            root.videoFolderModel.finishPendingImageOpen(true, "", target.primaryPath);
+        if (root.videoFolderModel && root.videoFolderModel.finishPendingImageOpen(true, "", target.primaryPath))
+            root.fileSidebarDrawerOpen = false;
         root.continueImageIssueRestore();
     }
     function handleImageTaskOpenFailure(error) {
@@ -4772,7 +4790,7 @@ ApplicationWindow {
         sourceOffsets: root.sourceOffsets
         resetSourceOffsets: root.resetSourceOffsets
         videoFolderAvailable: root.videoFolderModel !== null
-        videoFolderVisible: root.videoFolderSidebarVisible
+        videoFolderVisible: root.videoFolderListVisible
         videoHasSession: root.videoHasSession
         imageHasSession: root.imageHasContent
         onIssueLogCaptureRequested: root.captureIssueLog()
@@ -4780,7 +4798,7 @@ ApplicationWindow {
         onIssueLogSaveRequested: issueSaveDialog.open()
         onIssueLogLoadRequested: issueLoadDialog.open()
         onOpenVideoFolderRequested: root.requestOpenVideoFolder()
-        onVideoFolderToggleRequested: root.videoFolderSidebarVisible = !root.videoFolderSidebarVisible
+        onVideoFolderToggleRequested: root.setFileSidebarOpen(!root.videoFolderListVisible)
         onOpenFilesRequested: root.requestOpenMediaFiles()
         onAddVideoRequested: root.requestAddVideo()
         onAddImageRequested: root.requestImageAdd()
@@ -4914,9 +4932,11 @@ ApplicationWindow {
 
         // A held jog keeps the docked-chrome Esc (ReviewShortcuts) as the sole owner, so the
         // drawer waits for the next press instead of racing it on the same sequence.
-        enabled: root.drawerMode && root.inputContext === 0 && !root.fullScreen && !reviewShortcuts.actions.jogActive
+        enabled: (root.drawerMode || root.fileSidebarDrawerOpen) && root.inputContext === 0 && !root.fullScreen && !reviewShortcuts.actions.jogActive
         onActivated: {
-            if (root.shell)
+            if (root.fileSidebarDrawerOpen)
+                root.setFileSidebarOpen(false);
+            else if (root.shell)
                 root.shell.inspectorVisible = false;
         }
     }
@@ -5166,6 +5186,7 @@ ApplicationWindow {
 
         function onCurrentFileOpened() {
             root.videoFolderSidebarVisible = true;
+            root.fileSidebarDrawerOpen = false;
         }
     }
 
@@ -5755,8 +5776,8 @@ ApplicationWindow {
         id: inspectorScrim
 
         objectName: "inspectorScrim"
-        z: 19
-        visible: root.drawerMode
+        z: root.fileSidebarDrawerOpen ? videoFolderSidebarLoader.z : 19
+        visible: root.drawerMode || root.fileSidebarDrawerOpen
         color: Theme.modalScrim
         anchors {
             left: parent.left
@@ -5773,7 +5794,9 @@ ApplicationWindow {
         MouseArea {
             anchors.fill: parent
             onClicked: {
-                if (root.shell)
+                if (root.fileSidebarDrawerOpen)
+                    root.setFileSidebarOpen(false);
+                else if (root.shell)
                     root.shell.inspectorVisible = false;
             }
         }
@@ -5985,13 +6008,14 @@ ApplicationWindow {
         active: root.videoFolderListVisible
         visible: active
         width: root.clampedSidebarWidth
-        z: 36
+        // A temporary drawer covers the full stage, including the OSC and its popovers.
+        z: root.fileSidebarDrawerOpen ? issueLogPanel.z + 1 : 36
         anchors.left: parent.left
         anchors.leftMargin: LayoutMetrics.fileSidebarLoaderMargin
         anchors.top: parent.top
         anchors.topMargin: root.imageWorkspaceActive ? 0 : (root.chromeVisible ? (root.videoTabsStripVisible ? videoTabs.height : 0) + root.videoChromeHeight + 6 : 0)
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: root.imageWorkspaceActive ? 0 : (root.transportDocked ? root.transportDockHeight : 0)
+        anchors.bottomMargin: !root.fileSidebarDrawerOpen && !root.imageWorkspaceActive && root.transportDocked ? root.transportDockHeight : 0
         sourceComponent: VideoFolderSidebar {
             folderModel: root.videoFolderModel
             fileActionState: url => root.sidebarVideoActionState(url)
@@ -6006,7 +6030,7 @@ ApplicationWindow {
             onFileRequested: row => root.openFolderVideo(row)
             onRecentFileRequested: row => root.openRecentVideo(row)
             onStepRequested: delta => root.stepFolderVideo(delta)
-            onCloseRequested: root.videoFolderSidebarVisible = false
+            onCloseRequested: root.setFileSidebarOpen(false)
         }
     }
 

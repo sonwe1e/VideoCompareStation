@@ -68,11 +68,9 @@ function inspectorShouldDock(availableWithoutInspector, inspectorWidth, canvasGu
     return availableWithoutInspector - inspectorWidth >= canvasGuard;
 }
 
-// The file sidebar stays shown only while the canvas (with no docked inspector claiming
-// width) would keep the guard. When the guard fails the sidebar is temporarily suppressed -
-// the user's visible flag is untouched, so widening the window brings it back.
-function fileSidebarAllowed(availableWithoutSidebar, canvasGuard) {
-    return availableWithoutSidebar >= canvasGuard;
+// Try the file sidebar's full docked width before deciding whether to reserve that space.
+function fileSidebarAllowed(availableWithSidebar, canvasGuard) {
+    return availableWithSidebar >= canvasGuard;
 }
 
 // Panel resize clamps. The defaults and bands come from the theme tokens so a token change
