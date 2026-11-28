@@ -49,11 +49,68 @@ function Test-NinjaResourcePools {
     }
     return $true
 }
+
+function Assert-NinjaFullLint {
+    param([string]$Graph, [string[]]$Files)
+    $sources = [System.Collections.Generic.HashSet[string]]::new([string[]]$Files)
+    if ($sources.Count -eq 0 -or $sources.Count -ne $Files.Count) {
+        throw 'The full lint manifest is empty or contains duplicate sources.'
+    }
+    $barrier = [regex]::Match($Graph, '(?m)^build dvs_lint_prerequisites: phony ([^\r\n]+)')
+    $prerequisites = $barrier.Groups[1].Value.Split(' ')
+    foreach ($gate in @('dvs_check_no_playback_qimage', 'dvs_check_msvc_dependencies', 'dvs_lint_qml')) {
+        if ($Graph -match "(?m)^build ${gate}: phony " -and $gate -notin $prerequisites) {
+            throw "Full lint is missing prerequisite $gate."
+        }
+    }
+    $production = if ($Graph -match '(?m)^build CompareStation: phony ') {
+        'CompareStation', 'CompareStationCli'
+    } else {
+        'dvs_domain', 'dvs_application', 'dvs_presentation_contract'
+    }
+    foreach ($target in $production) {
+        $output = [regex]::Match($Graph, "(?m)^build ${target}: phony ([^\r\n]+)").Groups[1].Value
+        if (-not $output -or $output -notin $prerequisites) {
+            throw "Full lint must wait for the production output of $target."
+        }
+    }
+    $aggregate = [regex]::Match($Graph, '(?m)^build lint: phony ([^\r\n]+)')
+    $targets = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($name in $aggregate.Groups[1].Value.Split(' ')) {
+        if ($name -match '^dvs_lint_tu_\d+$' -and -not $targets.Add($name)) {
+            throw "Duplicate lint target $name."
+        }
+    }
+    $edges = [regex]::Matches($Graph,
+        '(?m)^build CMakeFiles[/\\](dvs_lint_tu_\d+) [^\r\n]*: CUSTOM_COMMAND ([^\r\n]*)\r?\n((?:  [^\r\n]+\r?\n)+)')
+    foreach ($edge in $edges) {
+        $name = $edge.Groups[1].Value
+        $inputs = $edge.Groups[2].Value
+        $attributes = $edge.Groups[3].Value
+        if (-not $targets.Remove($name) -or $inputs -notmatch '\|\|[^\r\n]*\bdvs_lint_prerequisites\b' -or
+            $attributes -notmatch '(?m)^  pool = dvs_background\r?$') {
+            throw "$name needs the public lint target, prior production checks, and the two-job pool."
+        }
+        $command = [regex]::Match($attributes,
+            '(?m)^  COMMAND = [^\r\n]*[/\\]clang-tidy(?:\.exe)?"? "?-p=[^\r\n]* --extra-arg=-Wno-unused-command-line-argument "?(?<file>[^"\r\n]+\.cpp)"{0,2}\r?$')
+        $source = $command.Groups['file'].Value.Replace('\', '/').Replace('$$', '$')
+        if (-not $sources.Remove($source)) { throw "$name analyzes a duplicate or unexpected file: $source" }
+    }
+    if ($edges.Count -ne $Files.Count -or $sources.Count -ne 0 -or $targets.Count -ne 0) {
+        throw "Expected one reachable clang-tidy job per source ($($Files.Count)); found $($edges.Count) jobs."
+    }
+    Write-Host "Full lint graph verified: $($edges.Count)/$($Files.Count) sources in the shared pool."
+}
 if ($BuildDirectory) {
     $graph = Get-Content -LiteralPath (Join-Path $BuildDirectory 'build.ninja') -Raw
     $rules = Get-Content -LiteralPath (Join-Path $BuildDirectory 'CMakeFiles/rules.ninja') -Raw
     if (-not (Test-NinjaResourcePools $graph $rules)) {
         $errors.Add('Generated Ninja compile/link edges do not all share the two-slot pool.')
+    }
+    $cache = Get-Content -LiteralPath (Join-Path $BuildDirectory 'CMakeCache.txt') -Raw
+    if ($cache -match '(?im)^DVS_ENABLE_QUALITY_TOOLS:BOOL=(ON|1|YES|TRUE|Y)\r?$') {
+        $files = Get-Content -LiteralPath (Join-Path $BuildDirectory 'dvs-cpp-lint-files.txt')
+        Assert-NinjaFullLint $graph $files
     }
     # Mutate in memory only. These counterexamples must be rejected by the same check.
     $counterexamples = 0

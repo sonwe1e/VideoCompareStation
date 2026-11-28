@@ -124,9 +124,11 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestGroup Sidebar -FullMatrix -Tes
   `dvs_format_check_cpp`／`dvs_format_check_qml` 仍扫描该语言的全仓文件；不想付全仓扫描时
   用 `format-check-changed`（与 `lint-changed` 同模式：按工作区 diff 自计数，空选择合法通过），
   交付前仍以全量 `format-check` 为准。
-- 当前 `lint` 在 `cmake/Quality.cmake` 中是一个 custom target，依次执行全部纳入范围的生产
-  C++ 翻译单元，且依赖生产构建和 QML lint；每次调用都会重新分析。增大 `-TestJobs` 不会
-  加速它。开发循环可用 `lint-changed`（见下节）只分析工作区改动的 C++ 文件；全量 `lint`
+- 全量 `lint` 先完成生产构建和适用的前置检查，再逐个调度纳入范围的生产 C++ 翻译单元。
+  每次调用都重新分析，clang-tidy 和编译、链接共享 Ninja 的两个作业槽。日志逐项显示源文件。
+  2026-11-28 在本机四逻辑 CPU 的 dev 配置中，118 个文件从首项开始到末项结束耗时
+  818 秒，之前串行运行耗时 1255 秒。并行这一轮期间另一个 preset 同时运行回归测试。
+  检查失败后按 Ninja 默认行为停止调度。开发循环可用 `lint-changed`（见下节）只分析工作区改动的 C++ 文件；全量 `lint`
   是否需要在本次交付运行由上方选择表决定；没有按头文件依赖的缓存，涉及头文件时不能用
   `lint-changed` 冒充依赖调用者的检查。
 - 默认 `-Test` 先构建全部目标；已明确测试二进制及其依赖时，可用 `-Target` 限定构建目标后
