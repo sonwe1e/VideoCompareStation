@@ -9,6 +9,7 @@
 
 #include "AvRaii.h"
 #include "FrameTimelineIndex.h"
+#include "SourceFrameCache.h"
 
 extern "C" {
 #include <libavutil/error.h>
@@ -17,6 +18,7 @@ extern "C" {
 #include <libavutil/pixdesc.h>
 }
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <climits>
@@ -147,7 +149,8 @@ public:
          const std::atomic<bool>* const externalInterrupt,
          std::shared_ptr<platform::GraphicsDeviceBroker> deviceBrokerValue,
          const std::uint32_t softwareThreadCountValue,
-         const std::int64_t maximumSequentialStrideValue)
+         const std::int64_t maximumSequentialStrideValue,
+         const std::size_t cachedDecoderSurfaces)
         : sourceId(sourceIdValue), descriptor(std::move(descriptorValue)), frameBudget(frameBudget),
           deviceBroker(std::move(deviceBrokerValue)),
           factory(frameBudget,
@@ -158,7 +161,10 @@ public:
                   }),
           interruptState{.requested = &interrupted, .externalRequested = externalInterrupt},
           bufferPool(3U), softwareThreadCount(softwareThreadCountValue),
-          maximumSequentialStride(maximumSequentialStrideValue) {}
+          maximumSequentialStride(maximumSequentialStrideValue),
+          extraHardwareFrames(
+              static_cast<int>((std::max)(cachedDecoderSurfaces, kMinimumDecoderSurfaceHistory) +
+                               kFrameSetCacheEntries)) {}
 
     // NOLINTBEGIN(bugprone-exception-escape)
     // FFmpeg get_format callback: cannot throw across the C boundary by contract.
@@ -180,6 +186,9 @@ public:
         }
         return avcodec_default_get_format(context, formats);
     }
+
+    [[nodiscard]] domain::Result<DecodedFrame> normalizeFrame(const AVFrame& decoded,
+                                                              std::int64_t timestamp);
 
     void resetForReuse() noexcept {
         // The same cleanup the exact path performs after av_seek_frame: drop buffered packets and
@@ -232,6 +241,7 @@ public:
     std::uint32_t softwareThreadCount = 0U;
     // Forward-walk bound for decodeSequential; see kDefaultMaximumSequentialStrideFrames.
     std::int64_t maximumSequentialStride = kDefaultMaximumSequentialStrideFrames;
+    int extraHardwareFrames;
     // Colorspace configuration last applied to the sws context. sws_setColorspaceDetails is
     // re-run only when the source format/range change or sws_getCachedContext hands back a
     // fresh context; per-frame calls with identical inputs are pure repetition on the
@@ -248,14 +258,16 @@ SoftwareDecoder::SoftwareDecoder(const domain::SourceId sourceId,
                                  const std::atomic<bool>* const externalInterrupt,
                                  std::shared_ptr<platform::GraphicsDeviceBroker> deviceBroker,
                                  const std::uint32_t softwareThreadCount,
-                                 const std::int64_t maximumSequentialStride)
+                                 const std::int64_t maximumSequentialStride,
+                                 const std::size_t cachedDecoderSurfaces)
     : impl_(std::make_unique<Impl>(sourceId,
                                    std::move(descriptor),
                                    frameBudget,
                                    externalInterrupt,
                                    std::move(deviceBroker),
                                    softwareThreadCount,
-                                   maximumSequentialStride)) {}
+                                   maximumSequentialStride,
+                                   cachedDecoderSurfaces)) {}
 
 SoftwareDecoder::~SoftwareDecoder() = default;
 
@@ -420,7 +432,7 @@ domain::Status SoftwareDecoder::openInternal(const std::atomic<bool>& cancellati
                 if (hardwareInitResult >= 0) {
                     openedCodec->opaque = impl_.get();
                     openedCodec->get_format = &Impl::selectHardwareFormat;
-                    openedCodec->extra_hw_frames = 8;
+                    openedCodec->extra_hw_frames = impl_->extraHardwareFrames;
                     openedCodec->hw_device_ctx = av_buffer_ref(hardwareDevice.get());
                     if (openedCodec->hw_device_ctx != nullptr) {
                         impl_->hardwareRequested = true;
@@ -515,11 +527,277 @@ domain::Status SoftwareDecoder::openInternal(const std::atomic<bool>& cancellati
     return domain::Status::success();
 }
 
+domain::Result<DecodedFrame> SoftwareDecoder::Impl::normalizeFrame(const AVFrame& decoded,
+                                                                   const std::int64_t timestamp) {
+    if (decoded.format == AV_PIX_FMT_D3D11) {
+        if (!hardwareLease || !deviceBroker ||
+            deviceBroker->currentGeneration() != hardwareLease->deviceGeneration) {
+            return domain::Result<DecodedFrame>::failure(
+                decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
+                            sourceId,
+                            "The shared D3D11 device generation changed during hardware decode.",
+                            true));
+        }
+        auto* const texture = reinterpret_cast<ID3D11Texture2D*>(decoded.data[0]);
+        const std::intptr_t sliceValue = reinterpret_cast<std::intptr_t>(decoded.data[1]);
+        if (texture == nullptr || sliceValue < 0 ||
+            static_cast<std::uint64_t>(sliceValue) > (std::numeric_limits<std::uint32_t>::max)()) {
+            return domain::Result<DecodedFrame>::failure(
+                decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
+                            sourceId,
+                            "FFmpeg returned an invalid D3D11VA texture slice.",
+                            true));
+        }
+        D3D11_TEXTURE2D_DESC textureDescription{};
+        texture->GetDesc(&textureDescription);
+        std::optional<application::NormalizedFrameFormat> outputFormat;
+        if (textureDescription.Format == DXGI_FORMAT_NV12 && descriptor.bitDepth == 8U) {
+            outputFormat = application::NormalizedFrameFormat::Nv12_8;
+        } else if (textureDescription.Format == DXGI_FORMAT_P010 && descriptor.bitDepth == 10U) {
+            outputFormat = application::NormalizedFrameFormat::P010_10;
+        }
+        if (!outputFormat) {
+            return domain::Result<DecodedFrame>::failure(
+                decodeError(domain::MediaErrorCode::kUnsupportedPixelFormat,
+                            sourceId,
+                            "D3D11VA returned a texture outside the normalized NV12/P010 contract.",
+                            true));
+        }
+
+        AVFrame* const clonedFrame = av_frame_clone(&decoded);
+        if (clonedFrame == nullptr) {
+            return domain::Result<DecodedFrame>::failure(
+                decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
+                            sourceId,
+                            "FFmpeg could not retain the decoded D3D11VA frame.",
+                            true));
+        }
+        std::shared_ptr<const void> lifetimeAnchor{
+            clonedFrame,
+            [](const void* const opaque) noexcept {
+                auto* retained = const_cast<AVFrame*>(static_cast<const AVFrame*>(opaque));
+                av_frame_free(&retained);
+            },
+        };
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> retainedTexture = texture;
+        auto handle = platform::D3d11DecodedFrameResource::create(
+            std::move(retainedTexture),
+            static_cast<std::uint32_t>(sliceValue),
+            static_cast<std::uint32_t>(decoded.width),
+            static_cast<std::uint32_t>(decoded.height),
+            hardwareLease->deviceGeneration,
+            *outputFormat,
+            descriptor.colorMetadata,
+            application::FramePresentation{
+                .rotationDegrees = descriptor.rotationDegrees,
+                .sampleAspectNumerator = descriptor.sampleAspectRatio.numerator,
+                .sampleAspectDenominator = descriptor.sampleAspectRatio.denominator,
+            },
+            std::move(lifetimeAnchor),
+            frameBudget);
+        if (!handle) {
+            return domain::Result<DecodedFrame>::failure(
+                decodeError(domain::MediaErrorCode::kFrameBudgetExceeded,
+                            sourceId,
+                            "The shared frame budget could not retain the D3D11VA frame.",
+                            true));
+        }
+        const std::int64_t presentationMicroseconds =
+            av_rescale_q(timestamp, timeBase, AVRational{.num = 1, .den = AV_TIME_BASE});
+        return domain::Result<DecodedFrame>::success(DecodedFrame{
+            .handle = std::move(*handle),
+            .presentationTime = domain::MediaTime{presentationMicroseconds},
+        });
+    }
+
+    if (!isSupportedDecodedFormat(decoded)) {
+        return domain::Result<DecodedFrame>::failure(
+            decodeError(domain::MediaErrorCode::kUnsupportedPixelFormat,
+                        sourceId,
+                        "The decoder produced a pixel format outside the normalized 8/10-bit "
+                        "4:2:0 contract.",
+                        true));
+    }
+
+    if (decoded.width <= 0 || decoded.height <= 0 ||
+        static_cast<std::uint32_t>(decoded.width) != descriptor.extent.width ||
+        static_cast<std::uint32_t>(decoded.height) != descriptor.extent.height) {
+        return domain::Result<DecodedFrame>::failure(
+            decodeError(domain::MediaErrorCode::kSourceFingerprintMismatch,
+                        sourceId,
+                        "Decoded frame geometry changed after media probing.",
+                        true));
+    }
+    const std::uint32_t width = static_cast<std::uint32_t>(decoded.width);
+    const std::uint32_t height = static_cast<std::uint32_t>(decoded.height);
+    const bool outputP010 = descriptor.bitDepth == 10U;
+    const std::uint64_t alignedWidth = (static_cast<std::uint64_t>(width) + 1U) & ~1ULL;
+    const std::uint64_t stride64 = alignedWidth * (outputP010 ? 2U : 1U);
+    if (width == 0U || height == 0U || stride64 > static_cast<std::uint64_t>(INT_MAX)) {
+        return domain::Result<DecodedFrame>::failure(
+            decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
+                        sourceId,
+                        "Decoded frame dimensions cannot form a valid normalized layout."));
+    }
+    const std::uint32_t stride = static_cast<std::uint32_t>(stride64);
+    try {
+        std::optional<platform::WritableCpuNv12Frame> writableNv12;
+        std::optional<platform::WritableCpuP010Frame> writableP010;
+        if (outputP010) {
+            writableP010 = factory.acquireWritableCpuP010(
+                platform::P010FrameLayout{
+                    .width = width,
+                    .height = height,
+                    .yStride = stride,
+                    .uvStride = stride,
+                },
+                descriptor.colorMetadata,
+                bufferPool);
+        } else {
+            writableNv12 = factory.acquireWritableCpuNv12(
+                platform::Nv12FrameLayout{
+                    .width = width,
+                    .height = height,
+                    .yStride = stride,
+                    .uvStride = stride,
+                },
+                descriptor.colorMetadata,
+                bufferPool);
+        }
+        if ((!outputP010 && !writableNv12) || (outputP010 && !writableP010)) {
+            return domain::Result<DecodedFrame>::failure(
+                decodeError(domain::MediaErrorCode::kFrameBudgetExceeded,
+                            sourceId,
+                            "The shared frame budget could not reserve this normalized frame.",
+                            true));
+        }
+
+        // Display-space normalization contract: every source (RGB, 4:4:4, 4:2:2 or
+        // 4:2:0, 8- or 10-bit) is converted to the NV12/P010 4:2:0 display path with
+        // matrix/range-correct swscale. This is an explicit, consistent display
+        // conversion; sampled pixel values are display-converted and never original
+        // code values for RGB/4:4:4/4:2:2 sources. ComparisonExactness keeps the
+        // "display space converted" marking in sync with this path — do not remove
+        // that marking if this conversion stays.
+        const AVPixelFormat outputFormat = outputP010 ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12;
+        SwsContext* const cached = sws_getCachedContext(sws.release(),
+                                                        decoded.width,
+                                                        decoded.height,
+                                                        static_cast<AVPixelFormat>(decoded.format),
+                                                        decoded.width,
+                                                        decoded.height,
+                                                        outputFormat,
+                                                        SWS_BILINEAR,
+                                                        nullptr,
+                                                        nullptr,
+                                                        nullptr);
+        sws.reset(cached);
+        if (sws == nullptr) {
+            return domain::Result<DecodedFrame>::failure(
+                decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
+                            sourceId,
+                            "FFmpeg could not create a normalized conversion context."));
+        }
+        const AVPixFmtDescriptor* const sourcePixelDescriptor =
+            av_pix_fmt_desc_get(static_cast<AVPixelFormat>(decoded.format));
+        const bool sourceRgb = sourcePixelDescriptor != nullptr &&
+                               (sourcePixelDescriptor->flags & AV_PIX_FMT_FLAG_RGB) != 0;
+        const int* const coefficients =
+            sws_getCoefficients(swsColorSpace(descriptor.colorMetadata));
+        const int sourceFullRange = sourceRgb || decoded.color_range == AVCOL_RANGE_JPEG ? 1 : 0;
+        const int destinationFullRange =
+            descriptor.colorMetadata.range == domain::ColorRange::kFull ? 1 : 0;
+        // Apply the colorspace details only when the context was recreated or the
+        // source format/range changed; identical inputs are skipped per frame.
+        if (cached != swsColorspaceOwner || swsColorspaceFormat != decoded.format ||
+            swsColorspaceSourceRange != sourceFullRange ||
+            swsColorspaceDestinationRange != destinationFullRange) {
+            if (coefficients == nullptr || sws_setColorspaceDetails(sws.get(),
+                                                                    coefficients,
+                                                                    sourceFullRange,
+                                                                    coefficients,
+                                                                    destinationFullRange,
+                                                                    0,
+                                                                    1 << 16,
+                                                                    1 << 16) < 0) {
+                return domain::Result<DecodedFrame>::failure(
+                    decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
+                                sourceId,
+                                "FFmpeg could not configure normalized color conversion."));
+            }
+            swsColorspaceOwner = cached;
+            swsColorspaceFormat = decoded.format;
+            swsColorspaceSourceRange = sourceFullRange;
+            swsColorspaceDestinationRange = destinationFullRange;
+        }
+        const std::span<std::uint8_t> yPlane =
+            outputP010 ? writableP010->yPlane() : writableNv12->yPlane();
+        const std::span<std::uint8_t> uvPlane =
+            outputP010 ? writableP010->uvPlane() : writableNv12->uvPlane();
+        std::array<std::uint8_t*, 4> outputPlanes{
+            yPlane.data(),
+            uvPlane.data(),
+            nullptr,
+            nullptr,
+        };
+        const std::array<int, 4> outputStrides{
+            static_cast<int>(stride),
+            static_cast<int>(stride),
+            0,
+            0,
+        };
+        const int convertedRows = sws_scale(sws.get(),
+                                            decoded.data,
+                                            decoded.linesize,
+                                            0,
+                                            decoded.height,
+                                            outputPlanes.data(),
+                                            outputStrides.data());
+        if (convertedRows != decoded.height) {
+            return domain::Result<DecodedFrame>::failure(
+                decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
+                            sourceId,
+                            "FFmpeg could not convert the decoded frame to the normalized "
+                            "storage format."));
+        }
+        auto handle =
+            outputP010 ? std::move(*writableP010).seal() : std::move(*writableNv12).seal();
+        if (!handle) {
+            return domain::Result<DecodedFrame>::failure(
+                decodeError(domain::MediaErrorCode::kFrameBudgetExceeded,
+                            sourceId,
+                            "The shared frame budget could not seal this normalized frame.",
+                            true));
+        }
+        const std::int64_t presentationMicroseconds =
+            av_rescale_q(timestamp, timeBase, AVRational{.num = 1, .den = AV_TIME_BASE});
+        return domain::Result<DecodedFrame>::success(DecodedFrame{
+            .handle = std::move(*handle),
+            .presentationTime = domain::MediaTime{presentationMicroseconds},
+        });
+    } catch (const std::exception& exception) {
+        return domain::Result<DecodedFrame>::failure(
+            decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
+                        sourceId,
+                        "Decoded normalized allocation failed: " + std::string{exception.what()},
+                        true));
+    }
+}
+
 domain::Result<DecodedFrame>
 SoftwareDecoder::decodeExact(const domain::FrameId frameId,
-                             const std::atomic<bool>& cancellationRequested) {
-    auto result = decodeInternal(frameId, cancellationRequested, false, true);
+                             const std::atomic<bool>& cancellationRequested,
+                             std::optional<DecodedFrame>* const predecessor,
+                             const ReverseDecodeTrail* const trail) {
+    if (predecessor != nullptr) {
+        predecessor->reset();
+    }
+    auto result =
+        decodeInternal(frameId, cancellationRequested, false, true, 0U, predecessor, trail);
     if (!result) {
+        if (trail != nullptr) {
+            trail->discard();
+        }
         impl_->sequentialReady = false;
     }
     return result;
@@ -552,7 +830,9 @@ SoftwareDecoder::decodeInternal(const domain::FrameId frameId,
                                 const std::atomic<bool>& cancellationRequested,
                                 const bool continueSequentially,
                                 const bool allowTimelineRecovery,
-                                const std::size_t seekOrdinalBackOff) {
+                                const std::size_t seekOrdinalBackOff,
+                                std::optional<DecodedFrame>* const predecessor,
+                                const ReverseDecodeTrail* const trail) {
     const domain::SourceId sourceId = impl_->sourceId;
     impl_->interrupted.store(cancellationRequested.load(std::memory_order_acquire),
                              std::memory_order_release);
@@ -590,6 +870,21 @@ SoftwareDecoder::decodeInternal(const domain::FrameId frameId,
     }
     const std::int64_t targetTimestamp =
         (*impl_->presentationTimestamps)[static_cast<std::size_t>(frameId.value())];
+    const std::int64_t previousTimestamp =
+        predecessor != nullptr && frameId.value() > 0
+            ? (*impl_->presentationTimestamps)[static_cast<std::size_t>(frameId.value() - 1)]
+            : AV_NOPTS_VALUE;
+    AvFramePtr previousFrame;
+    const auto targetPosition = impl_->presentationTimestamps->begin() + frameId.value();
+    const auto trailStart =
+        trail != nullptr ? impl_->presentationTimestamps->begin() +
+                               std::clamp(trail->firstFrame.value(),
+                                          (std::max)(std::int64_t{0},
+                                                     frameId.value() - kExactFullDecodeTailFrames),
+                                          frameId.value())
+                         : targetPosition;
+    std::optional<platform::FrameBudget::Reservation> targetHeadroom;
+    bool collectTrail = trailStart != targetPosition;
     std::optional<std::int64_t> fullDecodeTimestamp;
     if (!continueSequentially) {
         impl_->codec->skip_frame = AVDISCARD_DEFAULT;
@@ -652,17 +947,18 @@ SoftwareDecoder::decodeInternal(const domain::FrameId frameId,
         return cancellationRequested.load(std::memory_order_acquire) ||
                impl_->interrupted.load(std::memory_order_acquire) || external;
     };
+    const auto interruptedResult = [&] {
+        impl_->lastDecodeInterrupted = true;
+        impl_->resetForReuse();
+        return domain::Result<DecodedFrame>::failure(
+            decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
+                        sourceId,
+                        "Frame decoding was interrupted.",
+                        true));
+    };
     for (;;) {
         if (interruptionRequested()) {
-            // A clean cancellation: flush the codec and demuxer cursors so the decoder stays
-            // reusable, and record that this failure was an interruption rather than corruption.
-            impl_->lastDecodeInterrupted = true;
-            impl_->resetForReuse();
-            return domain::Result<DecodedFrame>::failure(
-                decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
-                            sourceId,
-                            "Frame decoding was interrupted.",
-                            true));
+            return interruptedResult();
         }
 
         const int receiveResult = avcodec_receive_frame(impl_->codec.get(), impl_->frame.get());
@@ -678,10 +974,43 @@ SoftwareDecoder::decodeInternal(const domain::FrameId frameId,
                                 true));
             }
             if (timestamp < targetTimestamp) {
+                if (collectTrail && timestamp >= *trailStart) {
+                    const auto position = std::lower_bound(trailStart, targetPosition, timestamp);
+                    if (position != targetPosition && *position == timestamp) {
+                        auto candidate = impl_->normalizeFrame(*impl_->frame, timestamp);
+                        if (candidate) {
+                            // Normalize one frame at a time into the ordinary bounded cache.
+                            // Keep one more reservation for the mandatory target across the walk.
+                            if (!targetHeadroom) {
+                                targetHeadroom = impl_->frameBudget.tryReserve(
+                                    candidate.value().handle.accountedBytes());
+                            }
+                            if (targetHeadroom) {
+                                trail->retain(
+                                    domain::FrameId{position -
+                                                    impl_->presentationTimestamps->begin()},
+                                    std::move(candidate).value());
+                            } else {
+                                collectTrail = false;
+                            }
+                        } else if (candidate.error().code ==
+                                   domain::MediaErrorCode::kFrameBudgetExceeded) {
+                            collectTrail = false;
+                        }
+                    }
+                }
+                if (timestamp == previousTimestamp) {
+                    previousFrame.reset(av_frame_clone(impl_->frame.get()));
+                }
                 av_frame_unref(impl_->frame.get());
                 continue;
             }
             if (timestamp > targetTimestamp) {
+                previousFrame.reset();
+                targetHeadroom.reset();
+                if (trail != nullptr) {
+                    trail->discard();
+                }
                 if (!continueSequentially && allowTimelineRecovery) {
                     // Open-GOP captures can make the DTS-ordered keyframe seek overshoot the
                     // indexed target (the target decodes after that keyframe). Re-seek to an
@@ -696,7 +1025,9 @@ SoftwareDecoder::decodeInternal(const domain::FrameId frameId,
                                               cancellationRequested,
                                               false,
                                               true,
-                                              nextBackOff);
+                                              nextBackOff,
+                                              predecessor,
+                                              trail);
                     }
                     // An FFmpeg demuxer interrupted by a superseding request can retain a
                     // poisoned read position even after av_seek_frame reports success. Reopening
@@ -709,7 +1040,8 @@ SoftwareDecoder::decodeInternal(const domain::FrameId frameId,
                             return domain::Result<DecodedFrame>::failure(reopened.error());
                         }
                         impl_->exactSeekCount = seekAttempts;
-                        return decodeInternal(frameId, cancellationRequested, false, false);
+                        return decodeInternal(
+                            frameId, cancellationRequested, false, false, 0U, predecessor, trail);
                     }
                 }
                 return domain::Result<DecodedFrame>::failure(
@@ -722,276 +1054,31 @@ SoftwareDecoder::decodeInternal(const domain::FrameId frameId,
                                 true));
             }
 
-            if (impl_->frame->format == AV_PIX_FMT_D3D11) {
-                if (!impl_->hardwareLease || !impl_->deviceBroker ||
-                    impl_->deviceBroker->currentGeneration() !=
-                        impl_->hardwareLease->deviceGeneration) {
-                    return domain::Result<DecodedFrame>::failure(decodeError(
-                        domain::MediaErrorCode::kMediaDecodeFailed,
-                        sourceId,
-                        "The shared D3D11 device generation changed during hardware decode.",
-                        true));
-                }
-                auto* const texture = reinterpret_cast<ID3D11Texture2D*>(impl_->frame->data[0]);
-                const std::intptr_t sliceValue =
-                    reinterpret_cast<std::intptr_t>(impl_->frame->data[1]);
-                if (texture == nullptr || sliceValue < 0 ||
-                    static_cast<std::uint64_t>(sliceValue) >
-                        (std::numeric_limits<std::uint32_t>::max)()) {
-                    return domain::Result<DecodedFrame>::failure(
-                        decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
-                                    sourceId,
-                                    "FFmpeg returned an invalid D3D11VA texture slice.",
-                                    true));
-                }
-                D3D11_TEXTURE2D_DESC textureDescription{};
-                texture->GetDesc(&textureDescription);
-                std::optional<application::NormalizedFrameFormat> outputFormat;
-                if (textureDescription.Format == DXGI_FORMAT_NV12 &&
-                    impl_->descriptor.bitDepth == 8U) {
-                    outputFormat = application::NormalizedFrameFormat::Nv12_8;
-                } else if (textureDescription.Format == DXGI_FORMAT_P010 &&
-                           impl_->descriptor.bitDepth == 10U) {
-                    outputFormat = application::NormalizedFrameFormat::P010_10;
-                }
-                if (!outputFormat) {
-                    return domain::Result<DecodedFrame>::failure(decodeError(
-                        domain::MediaErrorCode::kUnsupportedPixelFormat,
-                        sourceId,
-                        "D3D11VA returned a texture outside the normalized NV12/P010 contract.",
-                        true));
-                }
-
-                AVFrame* const clonedFrame = av_frame_clone(impl_->frame.get());
-                if (clonedFrame == nullptr) {
-                    return domain::Result<DecodedFrame>::failure(
-                        decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
-                                    sourceId,
-                                    "FFmpeg could not retain the decoded D3D11VA frame.",
-                                    true));
-                }
-                std::shared_ptr<const void> lifetimeAnchor{
-                    clonedFrame,
-                    [](const void* const opaque) noexcept {
-                        auto* frame = const_cast<AVFrame*>(static_cast<const AVFrame*>(opaque));
-                        av_frame_free(&frame);
-                    },
-                };
-                Microsoft::WRL::ComPtr<ID3D11Texture2D> retainedTexture = texture;
-                auto handle = platform::D3d11DecodedFrameResource::create(
-                    std::move(retainedTexture),
-                    static_cast<std::uint32_t>(sliceValue),
-                    static_cast<std::uint32_t>(impl_->frame->width),
-                    static_cast<std::uint32_t>(impl_->frame->height),
-                    impl_->hardwareLease->deviceGeneration,
-                    *outputFormat,
-                    impl_->descriptor.colorMetadata,
-                    application::FramePresentation{
-                        .rotationDegrees = impl_->descriptor.rotationDegrees,
-                        .sampleAspectNumerator = impl_->descriptor.sampleAspectRatio.numerator,
-                        .sampleAspectDenominator = impl_->descriptor.sampleAspectRatio.denominator,
-                    },
-                    std::move(lifetimeAnchor),
-                    impl_->frameBudget);
-                if (!handle) {
-                    return domain::Result<DecodedFrame>::failure(
-                        decodeError(domain::MediaErrorCode::kFrameBudgetExceeded,
-                                    sourceId,
-                                    "The shared frame budget could not retain the D3D11VA frame.",
-                                    true));
-                }
-                const std::int64_t presentationMicroseconds = av_rescale_q(
-                    timestamp, impl_->timeBase, AVRational{.num = 1, .den = AV_TIME_BASE});
-                auto result = domain::Result<DecodedFrame>::success(DecodedFrame{
-                    .handle = std::move(*handle),
-                    .presentationTime = domain::MediaTime{presentationMicroseconds},
-                });
-                av_frame_unref(impl_->frame.get());
+            targetHeadroom.reset();
+            auto result = impl_->normalizeFrame(*impl_->frame, timestamp);
+            if (!result && trail != nullptr &&
+                result.error().code == domain::MediaErrorCode::kFrameBudgetExceeded) {
+                // Other shared-budget consumers may win the reservation as it is handed back.
+                trail->discard();
+                result = impl_->normalizeFrame(*impl_->frame, timestamp);
+            }
+            av_frame_unref(impl_->frame.get());
+            if (trail != nullptr && interruptionRequested()) {
+                return interruptedResult();
+            }
+            if (result) {
                 impl_->lastReturnedFrame = frameId;
                 impl_->sequentialReady = true;
-                return result;
-            }
-
-            if (!isSupportedDecodedFormat(*impl_->frame)) {
-                return domain::Result<DecodedFrame>::failure(decodeError(
-                    domain::MediaErrorCode::kUnsupportedPixelFormat,
-                    sourceId,
-                    "The decoder produced a pixel format outside the normalized 8/10-bit "
-                    "4:2:0 contract.",
-                    true));
-            }
-
-            if (impl_->frame->width <= 0 || impl_->frame->height <= 0 ||
-                static_cast<std::uint32_t>(impl_->frame->width) != impl_->descriptor.extent.width ||
-                static_cast<std::uint32_t>(impl_->frame->height) !=
-                    impl_->descriptor.extent.height) {
-                return domain::Result<DecodedFrame>::failure(
-                    decodeError(domain::MediaErrorCode::kSourceFingerprintMismatch,
-                                sourceId,
-                                "Decoded frame geometry changed after media probing.",
-                                true));
-            }
-            const std::uint32_t width = static_cast<std::uint32_t>(impl_->frame->width);
-            const std::uint32_t height = static_cast<std::uint32_t>(impl_->frame->height);
-            const bool outputP010 = impl_->descriptor.bitDepth == 10U;
-            const std::uint64_t alignedWidth = (static_cast<std::uint64_t>(width) + 1U) & ~1ULL;
-            const std::uint64_t stride64 = alignedWidth * (outputP010 ? 2U : 1U);
-            if (width == 0U || height == 0U || stride64 > static_cast<std::uint64_t>(INT_MAX)) {
-                return domain::Result<DecodedFrame>::failure(
-                    decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
-                                sourceId,
-                                "Decoded frame dimensions cannot form a valid normalized layout."));
-            }
-            const std::uint32_t stride = static_cast<std::uint32_t>(stride64);
-            try {
-                std::optional<platform::WritableCpuNv12Frame> writableNv12;
-                std::optional<platform::WritableCpuP010Frame> writableP010;
-                if (outputP010) {
-                    writableP010 = impl_->factory.acquireWritableCpuP010(
-                        platform::P010FrameLayout{
-                            .width = width,
-                            .height = height,
-                            .yStride = stride,
-                            .uvStride = stride,
-                        },
-                        impl_->descriptor.colorMetadata,
-                        impl_->bufferPool);
-                } else {
-                    writableNv12 = impl_->factory.acquireWritableCpuNv12(
-                        platform::Nv12FrameLayout{
-                            .width = width,
-                            .height = height,
-                            .yStride = stride,
-                            .uvStride = stride,
-                        },
-                        impl_->descriptor.colorMetadata,
-                        impl_->bufferPool);
-                }
-                if ((!outputP010 && !writableNv12) || (outputP010 && !writableP010)) {
-                    return domain::Result<DecodedFrame>::failure(decodeError(
-                        domain::MediaErrorCode::kFrameBudgetExceeded,
-                        sourceId,
-                        "The shared frame budget could not reserve this normalized frame.",
-                        true));
-                }
-
-                // Display-space normalization contract: every source (RGB, 4:4:4, 4:2:2 or
-                // 4:2:0, 8- or 10-bit) is converted to the NV12/P010 4:2:0 display path with
-                // matrix/range-correct swscale. This is an explicit, consistent display
-                // conversion; sampled pixel values are display-converted and never original
-                // code values for RGB/4:4:4/4:2:2 sources. ComparisonExactness keeps the
-                // "display space converted" marking in sync with this path — do not remove
-                // that marking if this conversion stays.
-                const AVPixelFormat outputFormat = outputP010 ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12;
-                SwsContext* const cached =
-                    sws_getCachedContext(impl_->sws.release(),
-                                         impl_->frame->width,
-                                         impl_->frame->height,
-                                         static_cast<AVPixelFormat>(impl_->frame->format),
-                                         impl_->frame->width,
-                                         impl_->frame->height,
-                                         outputFormat,
-                                         SWS_BILINEAR,
-                                         nullptr,
-                                         nullptr,
-                                         nullptr);
-                impl_->sws.reset(cached);
-                if (impl_->sws == nullptr) {
-                    return domain::Result<DecodedFrame>::failure(
-                        decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
-                                    sourceId,
-                                    "FFmpeg could not create a normalized conversion context."));
-                }
-                const AVPixFmtDescriptor* const sourcePixelDescriptor =
-                    av_pix_fmt_desc_get(static_cast<AVPixelFormat>(impl_->frame->format));
-                const bool sourceRgb = sourcePixelDescriptor != nullptr &&
-                                       (sourcePixelDescriptor->flags & AV_PIX_FMT_FLAG_RGB) != 0;
-                const int* const coefficients =
-                    sws_getCoefficients(swsColorSpace(impl_->descriptor.colorMetadata));
-                const int sourceFullRange =
-                    sourceRgb || impl_->frame->color_range == AVCOL_RANGE_JPEG ? 1 : 0;
-                const int destinationFullRange =
-                    impl_->descriptor.colorMetadata.range == domain::ColorRange::kFull ? 1 : 0;
-                // Apply the colorspace details only when the context was recreated or the
-                // source format/range changed; identical inputs are skipped per frame.
-                if (cached != impl_->swsColorspaceOwner ||
-                    impl_->swsColorspaceFormat != impl_->frame->format ||
-                    impl_->swsColorspaceSourceRange != sourceFullRange ||
-                    impl_->swsColorspaceDestinationRange != destinationFullRange) {
-                    if (coefficients == nullptr || sws_setColorspaceDetails(impl_->sws.get(),
-                                                                            coefficients,
-                                                                            sourceFullRange,
-                                                                            coefficients,
-                                                                            destinationFullRange,
-                                                                            0,
-                                                                            1 << 16,
-                                                                            1 << 16) < 0) {
-                        return domain::Result<DecodedFrame>::failure(
-                            decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
-                                        sourceId,
-                                        "FFmpeg could not configure normalized color conversion."));
+                // The requested frame owns its budget first. Missing headroom, a keyframe
+                // landing or cancellation only makes the optional reverse step cold.
+                if (previousFrame && !interruptionRequested()) {
+                    auto previous = impl_->normalizeFrame(*previousFrame, previousTimestamp);
+                    if (previous) {
+                        *predecessor = std::move(previous).value();
                     }
-                    impl_->swsColorspaceOwner = cached;
-                    impl_->swsColorspaceFormat = impl_->frame->format;
-                    impl_->swsColorspaceSourceRange = sourceFullRange;
-                    impl_->swsColorspaceDestinationRange = destinationFullRange;
                 }
-                const std::span<std::uint8_t> yPlane =
-                    outputP010 ? writableP010->yPlane() : writableNv12->yPlane();
-                const std::span<std::uint8_t> uvPlane =
-                    outputP010 ? writableP010->uvPlane() : writableNv12->uvPlane();
-                std::array<std::uint8_t*, 4> outputPlanes{
-                    yPlane.data(),
-                    uvPlane.data(),
-                    nullptr,
-                    nullptr,
-                };
-                const std::array<int, 4> outputStrides{
-                    static_cast<int>(stride),
-                    static_cast<int>(stride),
-                    0,
-                    0,
-                };
-                const int convertedRows = sws_scale(impl_->sws.get(),
-                                                    impl_->frame->data,
-                                                    impl_->frame->linesize,
-                                                    0,
-                                                    impl_->frame->height,
-                                                    outputPlanes.data(),
-                                                    outputStrides.data());
-                if (convertedRows != impl_->frame->height) {
-                    return domain::Result<DecodedFrame>::failure(
-                        decodeError(domain::MediaErrorCode::kMediaDecodeFailed,
-                                    sourceId,
-                                    "FFmpeg could not convert the decoded frame to the normalized "
-                                    "storage format."));
-                }
-                auto handle =
-                    outputP010 ? std::move(*writableP010).seal() : std::move(*writableNv12).seal();
-                if (!handle) {
-                    return domain::Result<DecodedFrame>::failure(
-                        decodeError(domain::MediaErrorCode::kFrameBudgetExceeded,
-                                    sourceId,
-                                    "The shared frame budget could not seal this normalized frame.",
-                                    true));
-                }
-                const std::int64_t presentationMicroseconds = av_rescale_q(
-                    timestamp, impl_->timeBase, AVRational{.num = 1, .den = AV_TIME_BASE});
-                auto result = domain::Result<DecodedFrame>::success(DecodedFrame{
-                    .handle = std::move(*handle),
-                    .presentationTime = domain::MediaTime{presentationMicroseconds},
-                });
-                av_frame_unref(impl_->frame.get());
-                impl_->lastReturnedFrame = frameId;
-                impl_->sequentialReady = true;
-                return result;
-            } catch (const std::exception& exception) {
-                return domain::Result<DecodedFrame>::failure(decodeError(
-                    domain::MediaErrorCode::kMediaDecodeFailed,
-                    sourceId,
-                    "Decoded normalized allocation failed: " + std::string{exception.what()},
-                    true));
             }
+            return result;
         }
 
         if (receiveResult != AVERROR(EAGAIN) && receiveResult != AVERROR_EOF) {

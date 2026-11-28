@@ -5,6 +5,7 @@
 
 #include <Windows.h>
 #include <algorithm>
+#include <bitset>
 #include <chrono>
 #include <exception>
 #include <limits>
@@ -110,10 +111,17 @@ SourceDecodeActor::SourceDecodeActor(const domain::SourceId sourceId,
                                      const std::atomic<bool>* const externalInterrupt,
                                      const bool lowPriority,
                                      const std::size_t cacheCapacityBytes,
-                                     std::shared_ptr<platform::GraphicsDeviceBroker> deviceBroker)
+                                     std::shared_ptr<platform::GraphicsDeviceBroker> deviceBroker,
+                                     const std::size_t decoderSurfaceLimit)
     : sourceId_(sourceId), sourceFrameCount_(descriptor.frameCount.value),
-      decoder_(std::make_unique<SoftwareDecoder>(
-          sourceId, descriptor, frameBudget, externalInterrupt, deviceBroker)),
+      decoder_(std::make_unique<SoftwareDecoder>(sourceId,
+                                                 descriptor,
+                                                 frameBudget,
+                                                 externalInterrupt,
+                                                 deviceBroker,
+                                                 0U,
+                                                 kDefaultMaximumSequentialStrideFrames,
+                                                 decoderSurfaceLimit)),
       exactDecoder_(supportsDedicatedExactDecode(descriptor)
                         ? std::make_unique<SoftwareDecoder>(sourceId,
                                                             descriptor,
@@ -122,9 +130,11 @@ SourceDecodeActor::SourceDecodeActor(const domain::SourceId sourceId,
                                                             prefersHardwareExactDecode(descriptor)
                                                                 ? std::move(deviceBroker)
                                                                 : nullptr,
-                                                            kExactSoftwareThreadCount)
+                                                            kExactSoftwareThreadCount,
+                                                            kDefaultMaximumSequentialStrideFrames,
+                                                            decoderSurfaceLimit)
                         : nullptr),
-      worker_([this] { run(); }), backendStatus_{.sourceId = sourceId}, cache_(cacheCapacityBytes),
+      backendStatus_{.sourceId = sourceId}, cache_(cacheCapacityBytes, decoderSurfaceLimit),
       cacheKey_{
           .sourceFingerprint = descriptor.sourceIdentity.has_value()
                                    ? descriptor.sourceIdentity->fingerprintSha256
@@ -137,7 +147,8 @@ SourceDecodeActor::SourceDecodeActor(const domain::SourceId sourceId,
                   .width = descriptor.extent.width,
                   .height = descriptor.extent.height,
               },
-      } {
+      },
+      worker_([this] { run(); }) {
     if (lowPriority) {
         static_cast<void>(SetThreadPriority(worker_.native_handle(), THREAD_PRIORITY_BELOW_NORMAL));
     }
@@ -648,8 +659,7 @@ void SourceDecodeActor::run() noexcept { // NOLINT(bugprone-exception-escape): a
             result = preferSequentialDecode
                          ? selectedDecoder.decodeSequential(decode->request.frameId,
                                                             *decode->request.cancellationRequested)
-                         : selectedDecoder.decodeExact(decode->request.frameId,
-                                                       *decode->request.cancellationRequested);
+                         : decodeExact(selectedDecoder, decode->request);
             emitDecodeStageTrace(application::TraceEventKind::SourceDecodeCompleted,
                                  decode->request,
                                  sourceId_,
@@ -696,6 +706,71 @@ void SourceDecodeActor::run() noexcept { // NOLINT(bugprone-exception-escape): a
     }
 }
 
+domain::Result<DecodedFrame> SourceDecodeActor::decodeExact(SoftwareDecoder& decoder,
+                                                            const SourceDecodeRequest& request) {
+    const auto& profile = cacheKey_.profile;
+    const auto bytes = estimatedFrameBytes(profile.width, profile.height, profile.format);
+    if (!request.retainSeekPredecessor || request.frameId.value() <= 0 || bytes == 0U ||
+        bytes > cache_.capacityBytes() / 2U) {
+        return decoder.decodeExact(request.frameId, *request.cancellationRequested);
+    }
+    if (request.priority == SourceDecodePriority::Reverse && request.reverseWindowFrames > 0U) {
+        const auto capacity = cache_.capacityBytes() / bytes;
+        const auto surfaces = decoder.backend() == DecoderBackend::D3d11Va
+                                  ? (std::min)(capacity, cache_.decoderSurfaceLimit())
+                                  : capacity;
+        const auto depth = (std::min)({surfaces - 1U,
+                                       static_cast<std::size_t>(request.reverseWindowFrames),
+                                       kMaximumSourceCacheFrames,
+                                       static_cast<std::size_t>(request.frameId.value())});
+        return decodeReverseTrail(decoder, request, depth);
+    }
+    SourceFrameCacheKey previousKey = cacheKey_;
+    previousKey.sourceFrame = domain::FrameId{request.frameId.value() - 1};
+    std::optional<DecodedFrame> previous;
+    auto target = decoder.decodeExact(request.frameId,
+                                      *request.cancellationRequested,
+                                      cache_.find(previousKey) ? nullptr : &previous);
+    if (previous) {
+        cache_.insert(std::move(previousKey),
+                      CachedSourceFrame{
+                          .handle = std::move(previous->handle),
+                          .presentationTime = previous->presentationTime,
+                      });
+    }
+    return target;
+}
+
+domain::Result<DecodedFrame> SourceDecodeActor::decodeReverseTrail(
+    SoftwareDecoder& decoder, const SourceDecodeRequest& request, const std::size_t depth) {
+    SourceFrameCacheKey key = cacheKey_;
+    const auto first = request.frameId.value() - static_cast<std::int64_t>(depth);
+    std::bitset<kMaximumSourceCacheFrames> inserted;
+    const ReverseDecodeTrail trail{
+        .firstFrame = domain::FrameId{first},
+        .retain =
+            [&](domain::FrameId id, DecodedFrame frame) {
+                key.sourceFrame = id;
+                if (!cache_.find(key)) {
+                    cache_.insert(
+                        key, CachedSourceFrame{std::move(frame.handle), frame.presentationTime});
+                    inserted.set(static_cast<std::size_t>(id.value() - first));
+                }
+            },
+        .discard =
+            [&] {
+                for (std::size_t i = 0; i < depth; ++i) {
+                    if (inserted[i]) {
+                        key.sourceFrame = domain::FrameId{first + static_cast<std::int64_t>(i)};
+                        cache_.erase(key);
+                    }
+                }
+                inserted.reset();
+            },
+    };
+    return decoder.decodeExact(request.frameId, *request.cancellationRequested, nullptr, &trail);
+}
+
 void SourceDecodeActor::cancelQueuedLocked() {
     const auto cancel = [this](std::deque<DecodeJob>& queue) {
         while (!queue.empty()) {
@@ -740,7 +815,10 @@ void SourceDecodeActor::fillReverseGopWindow(
         return;
     }
 
-    const std::size_t cacheFrameCapacity = cache_.capacityBytes() / frameBytes;
+    const std::size_t cacheFrameCapacity =
+        selectedDecoder.backend() == DecoderBackend::D3d11Va
+            ? (std::min)(cache_.capacityBytes() / frameBytes, cache_.decoderSurfaceLimit())
+            : cache_.capacityBytes() / frameBytes;
     // Held-backward hardware/size gate: a cache that cannot retain a useful multi-frame window
     // must not block reverse steps on speculative builds. Per-step Exact remains correct.
     if (cacheFrameCapacity < 2U) {
@@ -757,6 +835,14 @@ void SourceDecodeActor::fillReverseGopWindow(
         return;
     }
 
+    if (request.retainSeekPredecessor) {
+        cacheKey_.sourceFrame = domain::FrameId{base - 1};
+        if (cache_.find(cacheKey_)) {
+            // The natural tail already serves the next step. Starting a second keyframe seek
+            // here would put speculative work ahead of the next interactive request.
+            return;
+        }
+    }
     const std::size_t budgetFrames = static_cast<std::size_t>(std::min<std::uint8_t>(
         request.reverseWindowFrames,
         static_cast<std::uint8_t>((std::min)(

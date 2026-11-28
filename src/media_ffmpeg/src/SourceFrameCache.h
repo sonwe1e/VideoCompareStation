@@ -44,13 +44,15 @@ struct CachedSourceFrame final {
 // layout expresses the same global budget in frames, which is the unit the reverse window and
 // read-ahead actually need.
 //
-// The frame count is the only per-source bound. An additional byte cap was removed because it
-// truncated the one case the window exists for: a single 1080p source has a 112 MiB share and
-// can hold the full 24-frame window in 71 MiB, while the old 48 MiB cap stopped it at 16. What
-// keeps one large source from swallowing the budget is the share itself, which is divided by
-// both the source count and a factor of two for in-flight work; the actor's `< 2` frame gate
-// still sends a share that cannot hold a window to per-step Exact.
+// A single 1080p source has a 112 MiB share and can retain 24 CPU frames in 71 MiB.
+// Hardware surfaces also occupy fixed decoder-array slices, so their count has a separate
+// limit. The actor falls back to per-step Exact if the byte share cannot hold two frames.
 inline constexpr std::size_t kMaximumSourceCacheFrames = 24U;
+inline constexpr std::size_t kMinimumDecoderSurfaceHistory = 4U;
+inline constexpr std::size_t kFrameSetCacheEntries = 4U;
+
+[[nodiscard]] std::size_t decoderSurfaceHistory(std::size_t cacheBytes,
+                                                std::size_t frameBytes) noexcept;
 
 // Bytes one normalized frame occupies for the given storage format. NV12 is 1.5 bytes/pixel and
 // P010 is 3 bytes/pixel; unknown or packed formats use 4 bytes/pixel so the estimate never
@@ -71,9 +73,12 @@ inline constexpr std::size_t kMaximumSourceCacheFrames = 24U;
 // is the only thread that reads or mutates it.
 class SourceFrameCache final {
 public:
-    explicit SourceFrameCache(std::size_t capacityBytes) noexcept;
+    explicit SourceFrameCache(
+        std::size_t capacityBytes,
+        std::size_t decoderSurfaceLimit = kMinimumDecoderSurfaceHistory) noexcept;
 
     [[nodiscard]] std::optional<CachedSourceFrame> find(const SourceFrameCacheKey& key);
+    void erase(const SourceFrameCacheKey& key) noexcept;
     void insert(SourceFrameCacheKey key, CachedSourceFrame frame);
     // Drops all cached content. Callers use this to invalidate frames (decoder close, read-ahead
     // with a one-frame cache); the run's eviction evidence survives, because a content
@@ -84,6 +89,7 @@ public:
     void resetStatistics() noexcept;
 
     [[nodiscard]] std::size_t capacityBytes() const noexcept;
+    [[nodiscard]] std::size_t decoderSurfaceLimit() const noexcept;
     [[nodiscard]] std::size_t retainedBytes() const noexcept;
     [[nodiscard]] std::size_t entryCount() const noexcept;
     // Entries dropped by evictToFit since the last explicit statistics reset (open). E05 cache
@@ -96,15 +102,18 @@ private:
         SourceFrameCacheKey key;
         CachedSourceFrame frame;
         std::size_t bytes = 0U;
+        bool decoderSurface = false;
     };
 
     using EntryList = std::list<Entry>;
     using EntryIndex =
         std::unordered_map<SourceFrameCacheKey, EntryList::iterator, SourceFrameCacheKeyHash>;
 
-    void evictToFit(std::size_t incomingBytes) noexcept;
+    void evict(EntryList::iterator entry) noexcept;
+    void evictToFit(std::size_t incomingBytes, bool decoderSurface) noexcept;
 
     std::size_t capacityBytes_ = 0U;
+    std::size_t decoderSurfaceLimit_;
     std::size_t retainedBytes_ = 0U;
     std::uint64_t evictionCount_ = 0U;
     EntryList entries_;

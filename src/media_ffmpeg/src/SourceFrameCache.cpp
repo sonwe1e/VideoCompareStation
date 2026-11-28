@@ -1,7 +1,10 @@
 #include "SourceFrameCache.h"
 
+#include "dvs/platform/D3d11DecodedFrameResource.h"
+
 #include <algorithm>
 #include <functional>
+#include <iterator>
 #include <type_traits>
 #include <utility>
 
@@ -62,9 +65,19 @@ std::size_t SourceFrameCacheKeyHash::operator()(const SourceFrameCacheKey& key) 
     return result;
 }
 
+std::size_t decoderSurfaceHistory(const std::size_t cacheBytes,
+                                  const std::size_t frameBytes) noexcept {
+    // The playback and exact decoder can each allocate a static texture array. Split the
+    // source's cache share between their pools before adding frame-set headroom.
+    const auto frames = frameBytes == 0U ? 0U : cacheBytes / frameBytes;
+    return (std::max)(kMinimumDecoderSurfaceHistory,
+                      (std::min)(kMaximumSourceCacheFrames, frames) / 2U);
+}
+
 SourceFrameCache::SourceFrameCache( // NOLINT(bugprone-exception-escape)
-    const std::size_t capacityBytes) noexcept
-    : capacityBytes_(capacityBytes) {}
+    const std::size_t capacityBytes,
+    const std::size_t decoderSurfaceLimit) noexcept
+    : capacityBytes_(capacityBytes), decoderSurfaceLimit_(decoderSurfaceLimit) {}
 
 std::optional<CachedSourceFrame> SourceFrameCache::find(const SourceFrameCacheKey& key) {
     const EntryIndex::iterator indexed = index_.find(key);
@@ -76,23 +89,29 @@ std::optional<CachedSourceFrame> SourceFrameCache::find(const SourceFrameCacheKe
     return entry->frame;
 }
 
-void SourceFrameCache::insert(SourceFrameCacheKey key, CachedSourceFrame frame) {
-    const std::size_t bytes = frame.handle.accountedBytes();
-    if (capacityBytes_ == 0U || bytes == 0U || bytes > capacityBytes_) {
-        return;
-    }
-
+void SourceFrameCache::erase(const SourceFrameCacheKey& key) noexcept {
     const EntryIndex::iterator existing = index_.find(key);
     if (existing != index_.end()) {
         retainedBytes_ -= existing->second->bytes;
         entries_.erase(existing->second);
         index_.erase(existing);
     }
-    evictToFit(bytes);
+}
+
+void SourceFrameCache::insert(SourceFrameCacheKey key, CachedSourceFrame frame) {
+    const std::size_t bytes = frame.handle.accountedBytes();
+    if (capacityBytes_ == 0U || bytes == 0U || bytes > capacityBytes_) {
+        return;
+    }
+    erase(key);
+    const bool decoderSurface = dynamic_cast<const platform::D3d11DecodedFrameResource*>(
+                                    frame.handle.resource().get()) != nullptr;
+    evictToFit(bytes, decoderSurface);
     entries_.push_front(Entry{
         .key = std::move(key),
         .frame = std::move(frame),
         .bytes = bytes,
+        .decoderSurface = decoderSurface,
     });
     try {
         const bool inserted = index_.emplace(entries_.front().key, entries_.begin()).second;
@@ -121,6 +140,10 @@ std::size_t SourceFrameCache::capacityBytes() const noexcept {
     return capacityBytes_;
 }
 
+std::size_t SourceFrameCache::decoderSurfaceLimit() const noexcept {
+    return decoderSurfaceLimit_;
+}
+
 std::size_t SourceFrameCache::retainedBytes() const noexcept {
     return retainedBytes_;
 }
@@ -133,12 +156,27 @@ std::uint64_t SourceFrameCache::evictionCount() const noexcept {
     return evictionCount_;
 }
 
-void SourceFrameCache::evictToFit(const std::size_t incomingBytes) noexcept {
+void SourceFrameCache::evict(EntryList::iterator entry) noexcept {
+    retainedBytes_ -= entry->bytes;
+    index_.erase(entry->key);
+    entries_.erase(entry);
+    ++evictionCount_;
+}
+
+void SourceFrameCache::evictToFit(const std::size_t incomingBytes,
+                                  const bool decoderSurface) noexcept {
     while (!entries_.empty() && retainedBytes_ > capacityBytes_ - incomingBytes) {
-        retainedBytes_ -= entries_.back().bytes;
-        index_.erase(entries_.back().key);
-        entries_.pop_back();
-        ++evictionCount_;
+        evict(std::prev(entries_.end()));
+    }
+    if (decoderSurface && entries_.size() >= decoderSurfaceLimit_) {
+        // Entries are in most-recent-first order. Only native slices pin the FFmpeg pool.
+        std::size_t surfaces = 0U;
+        const auto oldest = std::find_if(entries_.begin(), entries_.end(), [&](const Entry& entry) {
+            return entry.decoderSurface && ++surfaces == decoderSurfaceLimit_;
+        });
+        if (oldest != entries_.end()) {
+            evict(oldest);
+        }
     }
 }
 

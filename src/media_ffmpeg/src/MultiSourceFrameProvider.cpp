@@ -35,7 +35,7 @@ namespace {
 inline constexpr std::size_t kExactRequestSlots = 1U;
 inline constexpr std::size_t kSequentialRequestSlots = 2U;
 inline constexpr std::size_t kPrefetchRequestSlots = 8U;
-inline constexpr std::size_t kSetTableCapacity = 4U;
+inline constexpr std::size_t kSetTableCapacity = internal::kFrameSetCacheEntries;
 inline constexpr std::size_t kMaximumFrameSetCacheBytes = std::size_t{96U} * 1024U * 1024U;
 
 enum class ProviderOperationKind : std::uint8_t {
@@ -881,22 +881,22 @@ private:
                     : frameBudget_.capacityBytes() / (2U * request.sources.size());
             for (std::size_t slot = 0; slot < request.sources.size(); ++slot) {
                 const domain::MediaDescriptor& sourceDescriptor = request.sources[slot].descriptor;
-                const std::size_t cacheCapacity = internal::sourceCacheCapacityBytes(
-                    cacheBudgetShare,
-                    internal::estimatedFrameBytes(
-                        sourceDescriptor.extent.width,
-                        sourceDescriptor.extent.height,
-                        sourceDescriptor.bitDepth == 10U
-                            ? application::NormalizedFrameFormat::P010_10
-                            : application::NormalizedFrameFormat::Nv12_8));
-                decodeActors_.push_back(
-                    std::make_unique<internal::SourceDecodeActor>(request.sources[slot].id,
-                                                                  request.sources[slot].descriptor,
-                                                                  frameBudget_,
-                                                                  &interruptRequested_,
-                                                                  lowPriority_,
-                                                                  cacheCapacity,
-                                                                  deviceBroker_));
+                const std::size_t frameBytes = internal::estimatedFrameBytes(
+                    sourceDescriptor.extent.width,
+                    sourceDescriptor.extent.height,
+                    sourceDescriptor.bitDepth == 10U ? application::NormalizedFrameFormat::P010_10
+                                                     : application::NormalizedFrameFormat::Nv12_8);
+                const std::size_t cacheCapacity =
+                    internal::sourceCacheCapacityBytes(cacheBudgetShare, frameBytes);
+                decodeActors_.push_back(std::make_unique<internal::SourceDecodeActor>(
+                    request.sources[slot].id,
+                    request.sources[slot].descriptor,
+                    frameBudget_,
+                    &interruptRequested_,
+                    lowPriority_,
+                    cacheCapacity,
+                    deviceBroker_,
+                    internal::decoderSurfaceHistory(cacheCapacity, frameBytes)));
             }
 
             // Each actor opens on its own worker; dispatch every open before joining so a
@@ -1245,6 +1245,10 @@ private:
                         .frameId = frameId,
                         .priority = decodePriority(request.priority),
                         .continueSequentially = sequential,
+                        .retainSeekPredecessor =
+                            decodeActors_.size() == 1U &&
+                            (request.priority == application::FrameRequestPriority::Exact ||
+                             request.priority == application::FrameRequestPriority::Reverse),
                         .readAheadCount =
                             request.priority == application::FrameRequestPriority::Sequential
                                 ? std::uint8_t{3U}

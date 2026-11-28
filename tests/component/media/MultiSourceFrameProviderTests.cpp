@@ -338,6 +338,80 @@ TEST(MultiSourceFrameProviderTests, OpensAndDecodesOneCanonicalSourceAsAComplete
     EXPECT_TRUE(ready->set.find(0U)->hasFrame());
 }
 
+TEST(MultiSourceFrameProviderTests, FirstReverseStepReusesTheExactSeekPredecessor) {
+    platform::FrameBudget budget{4U * 1024U * 1024U};
+    MultiSourceFrameProvider provider{budget};
+    const auto events = std::make_shared<RecordingEventSink>();
+    auto open = makeOpenRequest(704U);
+    open.sources.pop_back();
+    ASSERT_EQ(provider.submit(open, events), application::PortSubmitResult::Accepted);
+    ASSERT_TRUE(events->waitForEventCount(1U));
+
+    const application::FrameRequest seek{
+        .context = makeFrameContext(705U),
+        .frameId = domain::FrameId{8},
+        .priority = application::FrameRequestPriority::Exact,
+    };
+    ASSERT_EQ(provider.submit(seek, events), application::PortSubmitResult::Accepted);
+    ASSERT_TRUE(events->waitForEventCount(3U));
+    ASSERT_TRUE(findFrameSetReady(events, seek.context));
+    const auto before = provider.decoderBackendStatuses();
+    ASSERT_EQ(before.size(), 1U);
+    ASSERT_EQ(before.front().exactSeekCount, 1U);
+
+    const application::FrameRequest step{
+        .context = makeFrameContext(706U, 9U),
+        .frameId = domain::FrameId{7},
+        .priority = application::FrameRequestPriority::Reverse,
+    };
+    ASSERT_EQ(provider.submit(step, events), application::PortSubmitResult::Accepted);
+    ASSERT_TRUE(events->waitForEventCount(5U));
+    const auto ready = findFrameSetReady(events, step.context);
+    ASSERT_TRUE(ready);
+    const auto* const source = ready->set.find(0U);
+    ASSERT_NE(source, nullptr);
+    EXPECT_TRUE(source->hasFrame());
+    EXPECT_EQ(source->sourceFrameId, step.frameId);
+    EXPECT_EQ(source->presentationTime, domain::MediaTime{233333});
+    const auto after = provider.decoderBackendStatuses();
+    ASSERT_EQ(after.size(), 1U);
+    EXPECT_EQ(after.front().cacheHitCount, before.front().cacheHitCount + 1U);
+    EXPECT_EQ(after.front().exactSeekCount, before.front().exactSeekCount);
+}
+
+TEST(MultiSourceFrameProviderTests, ColdReverseWalksTheNaturalGopTailWithoutASeedSeek) {
+    platform::FrameBudget budget{4U * 1024U * 1024U};
+    MultiSourceFrameProvider provider{budget};
+    const auto events = std::make_shared<RecordingEventSink>();
+    auto open = makeOpenRequest(707U);
+    open.sources.pop_back();
+    ASSERT_EQ(provider.submit(open, events), application::PortSubmitResult::Accepted);
+    ASSERT_TRUE(events->waitForEventCount(1U));
+
+    for (std::int64_t frame = 8; frame >= 0; --frame) {
+        const application::FrameRequest step{
+            .context = makeFrameContext(720U - static_cast<std::uint64_t>(frame),
+                                        20U - static_cast<std::uint64_t>(frame)),
+            .frameId = domain::FrameId{frame},
+            .priority = application::FrameRequestPriority::Reverse,
+        };
+        events->clear();
+        ASSERT_EQ(provider.submit(step, events), application::PortSubmitResult::Accepted);
+        ASSERT_TRUE(events->waitForEventCount(2U));
+        const auto ready = findFrameSetReady(events, step.context);
+        ASSERT_TRUE(ready);
+        ASSERT_NE(ready->set.find(0U), nullptr);
+        EXPECT_EQ(ready->set.find(0U)->sourceFrameId, step.frameId);
+        EXPECT_EQ(ready->set.find(0U)->presentationTime,
+                  domain::MediaTime{(frame * 1000000 + 15) / 30});
+    }
+    const auto status = provider.decoderBackendStatuses();
+    ASSERT_EQ(status.size(), 1U);
+    EXPECT_EQ(status.front().cacheHitCount, 8U);
+    EXPECT_EQ(status.front().exactSeekCount, 1U);
+    EXPECT_EQ(status.front().reverseWindowBuildCount, 0U);
+}
+
 TEST(AlignmentAnalysisServiceTests, CompletesSequenceJobOnIndependentDecodeProvider) {
     AlignmentAnalysisService service;
     const auto events = std::make_shared<AnalysisEventSink>();
@@ -1602,6 +1676,10 @@ TEST(MultiSourceFrameProviderTests, SourceCacheCapacityYieldsAUsableWindowPerPix
     EXPECT_EQ(framesFor(capacityFor(1920U, 1080U, 10U, 1U), p010HdFrame), 18U);
     EXPECT_EQ(framesFor(capacityFor(1920U, 1080U, 8U, 2U), nv12HdFrame), 18U);
     EXPECT_EQ(framesFor(capacityFor(1920U, 1080U, 8U, 3U), nv12HdFrame), 12U);
+    EXPECT_EQ(internal::decoderSurfaceHistory(capacityFor(1920U, 1080U, 8U, 1U), nv12HdFrame), 12U);
+    EXPECT_EQ(internal::decoderSurfaceHistory(capacityFor(1920U, 1080U, 8U, 3U), nv12HdFrame), 6U);
+    EXPECT_EQ(internal::decoderSurfaceHistory(capacityFor(3840U, 2160U, 10U, 3U), p010UhdFrame),
+              4U);
     EXPECT_GE(framesFor(capacityFor(1920U, 1080U, 10U, 2U), p010HdFrame), 6U);
     EXPECT_GE(framesFor(capacityFor(3840U, 2160U, 8U, 2U), nv12UhdFrame), 2U);
     EXPECT_GE(framesFor(capacityFor(3840U, 2160U, 10U, 2U), p010UhdFrame), 2U);

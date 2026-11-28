@@ -39,6 +39,7 @@ struct SourceDecodeRequest final {
     domain::FrameId frameId{0};
     SourceDecodePriority priority = SourceDecodePriority::Exact;
     bool continueSequentially = false;
+    bool retainSeekPredecessor = false;
     std::uint8_t readAheadCount = 0U;
     // Desired Reverse GOP Window length (frames below the reverse target to retain). The actor
     // shrinks this to the byte budget; 0 disables window construction for the request.
@@ -66,7 +67,8 @@ public:
                       const std::atomic<bool>* externalInterrupt,
                       bool lowPriority = false,
                       std::size_t cacheCapacityBytes = 0U,
-                      std::shared_ptr<platform::GraphicsDeviceBroker> deviceBroker = {});
+                      std::shared_ptr<platform::GraphicsDeviceBroker> deviceBroker = {},
+                      std::size_t decoderSurfaceLimit = kMinimumDecoderSurfaceHistory);
     ~SourceDecodeActor();
 
     SourceDecodeActor(const SourceDecodeActor&) = delete;
@@ -111,6 +113,10 @@ private:
 
     [[nodiscard]] std::deque<DecodeJob>& queueFor(SourceDecodePriority priority) noexcept;
     [[nodiscard]] bool hasPendingLocked() const noexcept;
+    [[nodiscard]] domain::Result<DecodedFrame> decodeExact(SoftwareDecoder& decoder,
+                                                           const SourceDecodeRequest& request);
+    [[nodiscard]] domain::Result<DecodedFrame> decodeReverseTrail(
+        SoftwareDecoder& decoder, const SourceDecodeRequest& request, std::size_t depth);
     [[nodiscard]] std::optional<DecodeJob> takeNextDecodeLocked();
     void run() noexcept;
     void cancelQueuedLocked();
@@ -145,7 +151,6 @@ private:
     std::optional<application::FrameRequestContext> latestContext_;
     bool stopping_ = false;
     bool started_ = false;
-    std::thread worker_;
     std::thread::id workerThreadId_;
     std::thread::id lastDecodeThreadId_;
     std::uint64_t completedDecodeCount_ = 0U;
@@ -175,6 +180,8 @@ private:
     media::DecoderBackendStatus backendStatus_;
     SourceFrameCache cache_;
     SourceFrameCacheKey cacheKey_;
+    // run() can access the actor as soon as the thread is started.
+    std::thread worker_;
 };
 
 } // namespace dvs::media::internal

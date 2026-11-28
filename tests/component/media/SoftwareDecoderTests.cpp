@@ -6,6 +6,7 @@
 #include "dvs/platform/GraphicsDeviceBroker.h"
 
 #include "SoftwareDecoder.h"
+#include "SourceFrameCache.h"
 
 #include <algorithm>
 #include <array>
@@ -674,9 +675,132 @@ TEST(SoftwareDecoderTests, VfrPresentationTimesAndPlanarHashesMatchIndexedDispla
     EXPECT_EQ(budget.reservedBytes(), 0U);
 }
 
-// Exact seek and the adjacent/sequential walk must never drift identity across the long PTS gap. We
-// decode every FrameId both ways (one decoder per strategy, sharing one budget), then assert the
-// is strictly wider than a regular cadence step, and the walk performs exactly one seek.
+TEST(SoftwareDecoderTests, SeekPredecessorMatchesIndexedVfrPixelsAndExpiresOnCancel) {
+    platform::FrameBudget budget{1024U * 1024U};
+    SoftwareDecoder decoder{0U, probeDescriptor(fixture("h264_vfr_320x180_12.mp4"), 0U), budget};
+    std::atomic<bool> canceled = false;
+    ASSERT_TRUE(decoder.open(canceled));
+    std::optional<DecodedFrame> previous;
+    {
+        const auto target = decoder.decodeExact(domain::FrameId{7}, canceled, &previous);
+        ASSERT_TRUE(target);
+        ASSERT_TRUE(previous);
+        EXPECT_EQ(target.value().presentationTime, domain::MediaTime{266667});
+        EXPECT_EQ(previous->presentationTime, domain::MediaTime{200000});
+        EXPECT_EQ(planarYuv420Sha256(*previous),
+                  "bf8620ad58b4c2da23fb8584570a9ba047c961be29beec067f4de167534cbe4e");
+    }
+    canceled = true;
+    EXPECT_FALSE(decoder.decodeExact(domain::FrameId{8}, canceled, &previous));
+    EXPECT_FALSE(previous);
+    EXPECT_TRUE(decoder.lastDecodeInterrupted());
+    EXPECT_EQ(budget.reservedBytes(), 0U);
+}
+
+TEST(SoftwareDecoderTests, OptionalPredecessorYieldsTheLastFrameReservationToTheTarget) {
+    constexpr std::size_t kFrameBytes = 320U * 180U * 3U / 2U;
+    platform::FrameBudget budget{kFrameBytes};
+    SoftwareDecoder decoder{
+        0U, probeDescriptor(fixture("h264_a_320x180_30fps_12.mp4"), 0U), budget};
+    std::atomic<bool> canceled = false;
+    ASSERT_TRUE(decoder.open(canceled));
+    std::optional<DecodedFrame> previous;
+    const auto target = decoder.decodeExact(domain::FrameId{8}, canceled, &previous);
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.value().presentationTime, domain::MediaTime{266667});
+    EXPECT_FALSE(previous);
+    EXPECT_EQ(budget.reservedBytes(), kFrameBytes);
+}
+
+TEST(SoftwareDecoderTests, LandingOnAKeyframeDoesNotSeekAgainToInventAPredecessor) {
+    platform::FrameBudget budget{1024U * 1024U};
+    SoftwareDecoder decoder{
+        0U, probeDescriptor(fixture("h264_nonzero_start_multigop_64x48_30fps_12.mp4"), 0U), budget};
+    std::atomic<bool> canceled = false;
+    ASSERT_TRUE(decoder.open(canceled));
+    std::optional<DecodedFrame> previous;
+    ASSERT_TRUE(decoder.decodeExact(domain::FrameId{5}, canceled, &previous));
+    ASSERT_TRUE(previous);
+    const auto target = decoder.decodeExact(domain::FrameId{6}, canceled, &previous);
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.value().presentationTime, domain::MediaTime{1200000});
+    EXPECT_FALSE(previous);
+    EXPECT_EQ(decoder.exactSeekCount(), 2U);
+}
+
+TEST(SoftwareDecoderTests, ReverseTrailKeepsOnlyActualIndexedFramesAfterTheLandingKeyframe) {
+    platform::FrameBudget budget{1024U * 1024U};
+    SoftwareDecoder decoder{
+        0U, probeDescriptor(fixture("h264_nonzero_start_multigop_64x48_30fps_12.mp4"), 0U), budget};
+    std::atomic<bool> canceled = false;
+    ASSERT_TRUE(decoder.open(canceled));
+    std::vector<std::int64_t> ordinals;
+    const ReverseDecodeTrail trail{
+        .firstFrame = domain::FrameId{1},
+        .retain =
+            [&](domain::FrameId id, DecodedFrame frame) {
+                ordinals.push_back(id.value());
+                EXPECT_EQ(frame.presentationTime,
+                          domain::MediaTime{1000000 + (id.value() * 1000000 + 15) / 30});
+            },
+        .discard = [&] { ordinals.clear(); },
+    };
+    const auto target = decoder.decodeExact(domain::FrameId{8}, canceled, nullptr, &trail);
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.value().presentationTime, domain::MediaTime{1266667});
+    EXPECT_EQ(ordinals, (std::vector<std::int64_t>{6, 7}));
+    EXPECT_EQ(decoder.exactSeekCount(), 1U);
+}
+
+TEST(SoftwareDecoderTests, CanceledReverseTrailReleasesItsFramesAndDoesNotPoisonTheNextSeek) {
+    platform::FrameBudget budget{1024U * 1024U};
+    SoftwareDecoder decoder{0U, probeDescriptor(fixture("h264_vfr_320x180_12.mp4"), 0U), budget};
+    std::atomic<bool> canceled = false;
+    ASSERT_TRUE(decoder.open(canceled));
+    std::vector<DecodedFrame> frames;
+    std::size_t retained = 0U;
+    const ReverseDecodeTrail trail{
+        .firstFrame = domain::FrameId{4},
+        .retain =
+            [&](domain::FrameId, DecodedFrame frame) {
+                frames.push_back(std::move(frame));
+                if (++retained == 2U) {
+                    canceled = true;
+                }
+            },
+        .discard = [&] { frames.clear(); },
+    };
+    EXPECT_FALSE(decoder.decodeExact(domain::FrameId{8}, canceled, nullptr, &trail));
+    EXPECT_TRUE(decoder.lastDecodeInterrupted());
+    EXPECT_EQ(retained, 2U);
+    EXPECT_TRUE(frames.empty());
+    EXPECT_EQ(budget.reservedBytes(), 0U);
+    canceled = false;
+    const auto target = decoder.decodeExact(domain::FrameId{7}, canceled);
+    ASSERT_TRUE(target);
+    EXPECT_EQ(planarYuv420Sha256(target.value()),
+              "d427a60004402873d5e36aed70e090095f94871af123f0671e8c4ea3dd00f3fc");
+}
+
+TEST(SoftwareDecoderTests, AOneFrameBudgetAlwaysServesThePrimaryReverseTarget) {
+    constexpr std::size_t kFrameBytes = 320U * 180U * 3U / 2U;
+    platform::FrameBudget budget{kFrameBytes};
+    SoftwareDecoder decoder{
+        0U, probeDescriptor(fixture("h264_a_320x180_30fps_12.mp4"), 0U), budget};
+    std::atomic<bool> canceled = false;
+    ASSERT_TRUE(decoder.open(canceled));
+    const ReverseDecodeTrail trail{
+        .firstFrame = domain::FrameId{1},
+        .retain = [](domain::FrameId, DecodedFrame) { ADD_FAILURE() << "No optional frame fits."; },
+        .discard = [] {},
+    };
+    const auto target = decoder.decodeExact(domain::FrameId{8}, canceled, nullptr, &trail);
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.value().presentationTime, domain::MediaTime{266667});
+    EXPECT_EQ(budget.reservedBytes(), kFrameBytes);
+}
+
+// A nominal frame duration cannot identify the predecessor across the VFR gap.
 TEST(SoftwareDecoderTests, VfrSequentialWalkAcrossLongPtsGapReproducesExactFrames) {
     platform::FrameBudget budget{1024U * 1024U};
     const auto descriptor = probeDescriptor(fixture("h264_vfr_320x180_12.mp4"), 0U);
@@ -802,7 +926,14 @@ TEST(SoftwareDecoderTests, ReportsWhySoftwareFallbackIsActiveWithoutASharedDevic
               nullptr);
 }
 
-TEST(SoftwareDecoderHardwareTests, RetainsNv12AndP010D3d11VaSurfacesOnTheSharedDevice) {
+class SoftwareDecoderHardwareTests : public testing::Test {
+protected:
+    void SetUp() override;
+    std::shared_ptr<platform::GraphicsDeviceBroker> broker =
+        std::make_shared<platform::GraphicsDeviceBroker>();
+};
+
+void SoftwareDecoderHardwareTests::SetUp() {
     Microsoft::WRL::ComPtr<ID3D11Device> device;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
     D3D_FEATURE_LEVEL featureLevel{};
@@ -821,9 +952,11 @@ TEST(SoftwareDecoderHardwareTests, RetainsNv12AndP010D3d11VaSurfacesOnTheSharedD
         GTEST_SKIP() << "No hardware D3D11 video device is available.";
     }
 
-    auto broker = std::make_shared<platform::GraphicsDeviceBroker>();
     ASSERT_EQ(broker->adoptQtDevice(device.Get(), context.Get()),
               platform::GraphicsDeviceBrokerResult::Ready);
+}
+
+TEST_F(SoftwareDecoderHardwareTests, RetainsNv12AndP010D3d11VaSurfacesOnTheSharedDevice) {
     platform::FrameBudget budget{8U * 1024U * 1024U};
     SoftwareDecoder decoder{
         0U,
@@ -856,7 +989,8 @@ TEST(SoftwareDecoderHardwareTests, RetainsNv12AndP010D3d11VaSurfacesOnTheSharedD
         broker,
     };
     ASSERT_TRUE(tenBitDecoder.open(canceled)) << tenBitDecoder.fallbackReason();
-    const auto tenBitDecoded = tenBitDecoder.decodeExact(domain::FrameId{0}, canceled);
+    std::optional<DecodedFrame> previous;
+    const auto tenBitDecoded = tenBitDecoder.decodeExact(domain::FrameId{8}, canceled, &previous);
     ASSERT_TRUE(tenBitDecoded) << (tenBitDecoded ? "" : tenBitDecoded.error().technicalDetail);
     EXPECT_EQ(tenBitDecoder.backend(), DecoderBackend::D3d11Va) << tenBitDecoder.fallbackReason();
     const auto p010Resource = std::dynamic_pointer_cast<const platform::D3d11DecodedFrameResource>(
@@ -864,6 +998,53 @@ TEST(SoftwareDecoderHardwareTests, RetainsNv12AndP010D3d11VaSurfacesOnTheSharedD
     ASSERT_NE(p010Resource, nullptr);
     EXPECT_EQ(p010Resource->format(), application::NormalizedFrameFormat::P010_10);
     EXPECT_EQ(p010Resource->deviceGeneration(), broker->currentGeneration());
+    ASSERT_TRUE(previous);
+    EXPECT_EQ(previous->presentationTime, domain::MediaTime{233333});
+    const auto previousResource =
+        std::dynamic_pointer_cast<const platform::D3d11DecodedFrameResource>(
+            previous->handle.resource());
+    ASSERT_NE(previousResource, nullptr);
+    EXPECT_EQ(previousResource->format(), application::NormalizedFrameFormat::P010_10);
+    EXPECT_EQ(previousResource->deviceGeneration(), p010Resource->deviceGeneration());
+    EXPECT_FALSE(previousResource->texture() == p010Resource->texture() &&
+                 previousResource->arraySlice() == p010Resource->arraySlice());
+}
+
+TEST_F(SoftwareDecoderHardwareTests, EvictsOnlyTheLeastRecentlyUsedBorrowedSurfaceAtItsLimit) {
+    const auto descriptor = probeDescriptor(fixture("h264_a_320x180_30fps_12.mp4"), 0U);
+    platform::FrameBudget budget{8U * 1024U * 1024U};
+    SourceFrameCache cache{budget.capacityBytes()};
+    SoftwareDecoder cpu{0U, descriptor, budget};
+    SoftwareDecoder gpu{0U, descriptor, budget, nullptr, broker};
+    std::atomic<bool> canceled = false;
+    ASSERT_TRUE(cpu.open(canceled));
+    ASSERT_TRUE(gpu.open(canceled));
+    const auto key = [](const std::int64_t frame) {
+        return SourceFrameCacheKey{.sourceFingerprint = "mixed",
+                                   .sourceFrame = domain::FrameId{frame}};
+    };
+    const auto insert = [&](SoftwareDecoder& decoder, const std::int64_t frame) {
+        const auto result = decoder.decodeExact(domain::FrameId{frame}, canceled);
+        ASSERT_TRUE(result);
+        cache.insert(key(frame),
+                     CachedSourceFrame{result.value().handle, result.value().presentationTime});
+    };
+    for (std::int64_t frame = 0; frame < 6; ++frame) {
+        insert(cpu, frame);
+    }
+    for (std::int64_t frame = 6; frame < 10; ++frame) {
+        insert(gpu, frame);
+    }
+    ASSERT_EQ(gpu.backend(), DecoderBackend::D3d11Va);
+    ASSERT_TRUE(cache.find(key(6)));
+    insert(gpu, 10);
+    EXPECT_FALSE(cache.find(key(7)));
+    EXPECT_TRUE(cache.find(key(6)));
+    EXPECT_EQ(cache.evictionCount(), 1U);
+    EXPECT_EQ(cache.entryCount(), 10U);
+    for (std::int64_t frame = 0; frame < 6; ++frame) {
+        EXPECT_TRUE(cache.find(key(frame))) << frame;
+    }
 }
 
 } // namespace

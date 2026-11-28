@@ -7,8 +7,11 @@
 #include "dvs/media/DecoderBackend.h"
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace dvs::platform {
@@ -21,6 +24,14 @@ namespace dvs::media::internal {
 struct DecodedFrame final {
     application::FrameHandle handle;
     domain::MediaTime presentationTime;
+};
+
+// Worker-local sink. Frames are matched against the display index before delivery.
+// discard releases this attempt's speculative frames if the primary needs the budget.
+struct ReverseDecodeTrail final {
+    domain::FrameId firstFrame;
+    std::function<void(domain::FrameId, DecodedFrame)> retain;
+    std::function<void()> discard;
 };
 
 // Default bound on how far decodeSequential may walk forward from the decoder's parked cursor
@@ -41,7 +52,8 @@ public:
                     const std::atomic<bool>* externalInterrupt = nullptr,
                     std::shared_ptr<platform::GraphicsDeviceBroker> deviceBroker = {},
                     std::uint32_t softwareThreadCount = 0U,
-                    std::int64_t maximumSequentialStride = kDefaultMaximumSequentialStrideFrames);
+                    std::int64_t maximumSequentialStride = kDefaultMaximumSequentialStrideFrames,
+                    std::size_t cachedDecoderSurfaces = 0U);
     ~SoftwareDecoder();
 
     SoftwareDecoder(const SoftwareDecoder&) = delete;
@@ -56,8 +68,13 @@ public:
     // inside one actor control job; the stream-geometry re-check inside open still applies.
     [[nodiscard]] domain::Status
     openWithVerifiedIdentity(const std::atomic<bool>& cancellationRequested);
+    // If requested, also returns the indexed predecessor when the seek naturally decodes it
+    // and the shared budget can retain it after reserving the primary frame.
     [[nodiscard]] domain::Result<DecodedFrame>
-    decodeExact(domain::FrameId frameId, const std::atomic<bool>& cancellationRequested);
+    decodeExact(domain::FrameId frameId,
+                const std::atomic<bool>& cancellationRequested,
+                std::optional<DecodedFrame>* predecessor = nullptr,
+                const ReverseDecodeTrail* trail = nullptr);
     // Continues from the decoder's cursor only while the target lies within the configured
     // sequential stride; a target further ahead seeks (with the bounded ordinal back-off)
     // instead of walking and decoding every intermediate frame.
@@ -86,7 +103,9 @@ private:
                    const std::atomic<bool>& cancellationRequested,
                    bool continueSequentially,
                    bool allowTimelineRecovery,
-                   std::size_t seekOrdinalBackOff = 0U);
+                   std::size_t seekOrdinalBackOff = 0U,
+                   std::optional<DecodedFrame>* predecessor = nullptr,
+                   const ReverseDecodeTrail* trail = nullptr);
 
     class Impl;
 
