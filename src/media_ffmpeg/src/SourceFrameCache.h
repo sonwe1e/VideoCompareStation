@@ -109,7 +109,7 @@ private:
     using EntryIndex =
         std::unordered_map<SourceFrameCacheKey, EntryList::iterator, SourceFrameCacheKeyHash>;
 
-    void evict(EntryList::iterator entry) noexcept;
+    void evict(const EntryList::iterator& entry) noexcept;
     void evictToFit(std::size_t incomingBytes, bool decoderSurface) noexcept;
 
     std::size_t capacityBytes_ = 0U;

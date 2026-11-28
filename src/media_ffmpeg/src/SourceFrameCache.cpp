@@ -156,7 +156,7 @@ std::uint64_t SourceFrameCache::evictionCount() const noexcept {
     return evictionCount_;
 }
 
-void SourceFrameCache::evict(EntryList::iterator entry) noexcept {
+void SourceFrameCache::evict(const EntryList::iterator& entry) noexcept {
     retainedBytes_ -= entry->bytes;
     index_.erase(entry->key);
     entries_.erase(entry);
