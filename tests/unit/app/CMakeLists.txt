@@ -39,3 +39,15 @@ dvs_add_test(
         -ModulePath "${PROJECT_SOURCE_DIR}/tools/testing/PlaybackTraceGate.psm1"
         -TestRoot "${PROJECT_BINARY_DIR}/test-output"
 )
+
+dvs_add_test(
+    NAME app.playback-trace-stages
+    LAYER unit
+    MODULE app
+    TIMEOUT 20
+    COMMAND
+        "${DVS_POWERSHELL_EXECUTABLE}" -NoLogo -NoProfile
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/PlaybackTraceStageTests.ps1"
+        -AnalyzerPath "${PROJECT_SOURCE_DIR}/tools/testing/analyze-playback-trace-stages.ps1"
+        -TestRoot "${PROJECT_BINARY_DIR}/test-output/trace-stages"
+)
