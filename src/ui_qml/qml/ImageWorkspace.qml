@@ -1795,9 +1795,12 @@ Rectangle {
         id: sourceChip
 
         required property int sourceSlot
+        required property real compactWidthLimit
         property string chipTitle: ""
         property string chipPath: ""
         readonly property bool isSecondary: sourceSlot === 3
+        readonly property real nameInset: leftPadding + rightPadding + sourceBadge.width + sourceChipLabel.spacing
+        readonly property real naturalChipWidth: nameInset + Math.ceil(sourceName.implicitWidth)
         // The chip highlights itself while the stage shows exactly this side.
         readonly property bool isDisplayed: control.hasPair && control.compareMode === 0 && (isSecondary === control.singleViewShowSecondary)
         readonly property color sourceAccent: isSecondary ? Theme.sourceB : Theme.sourceA
@@ -1812,10 +1815,7 @@ Rectangle {
         signal closeRequested
 
         implicitHeight: 30
-        // Compact tier caps the chip harder (90/24) so the identity pair + modes + menu fit
-        // the single band partition; the middle-elided label keeps the name readable and the
-        // tooltip keeps the full title.
-        implicitWidth: Math.min(control.compactChrome ? 90 : 220, Math.max(control.compactChrome ? 90 : 120, sourceChipLabel.implicitWidth + 34))
+        implicitWidth: control.compactChrome ? Math.min(naturalChipWidth, compactWidthLimit) : Math.min(220, Math.max(120, sourceChipLabel.implicitWidth + 34))
         leftPadding: Theme.spaceMain
         rightPadding: Theme.spaceMain
         focusTarget: control
@@ -1851,6 +1851,8 @@ Rectangle {
             leftPadding: 0
 
             Rectangle {
+                id: sourceBadge
+
                 width: 18
                 height: 18
                 radius: Theme.radiusMicro
@@ -1870,11 +1872,13 @@ Rectangle {
             }
 
             Text {
+                id: sourceName
+
                 text: sourceChip.chipTitle
                 color: sourceChip.enabled ? (sourceChip.isDisplayed ? Theme.primaryText : Theme.secondaryText) : Theme.disabledText
                 font.pixelSize: Theme.fontSecondary
                 elide: Text.ElideMiddle
-                width: Math.min(implicitWidth, control.compactChrome ? 48 : 150)
+                width: Math.min(implicitWidth, control.compactChrome ? Math.max(0, sourceChip.width - sourceChip.nameInset) : 150)
                 anchors.verticalCenter: parent.verticalCenter
 
                 HoverHandler {
@@ -3141,6 +3145,11 @@ Rectangle {
                 }
 
                 Row {
+                    id: identityRow
+
+                    // The compact strip contains only the visible source chips. A short name
+                    // yields its unused share to its neighbour; two long names split the row.
+                    readonly property real compactChipSpace: Math.max(0, imageSourceStrip.width - 2 * anchors.leftMargin - (control.hasSecondary ? spacing : 0))
                     spacing: Theme.spaceMain
                     anchors {
                         left: parent.left
@@ -3149,8 +3158,11 @@ Rectangle {
                     }
 
                     ImageSourceChip {
+                        id: sourceA
+
                         objectName: "imageSourceChipA"
                         sourceSlot: 2
+                        compactWidthLimit: identityRow.compactChipSpace - (control.hasSecondary ? Math.min(sourceB.naturalChipWidth, identityRow.compactChipSpace / 2) : 0)
                         visible: control.hasPrimary
                         chipTitle: control.imageTitle(control.imageReview.primaryPath, control.imageReview.secondaryPath)
                         chipPath: String((control.imageReview && control.imageReview.primaryPath) || "")
@@ -3173,8 +3185,11 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                     }
                     ImageSourceChip {
+                        id: sourceB
+
                         objectName: "imageSourceChipB"
                         sourceSlot: 3
+                        compactWidthLimit: identityRow.compactChipSpace - Math.min(sourceA.naturalChipWidth, identityRow.compactChipSpace / 2)
                         visible: control.hasSecondary
                         chipTitle: control.imageTitle(control.imageReview.secondaryPath, control.imageReview.primaryPath)
                         chipPath: String((control.imageReview && control.imageReview.secondaryPath) || "")
@@ -4644,26 +4659,21 @@ Rectangle {
                             font.pixelSize: Theme.fontSecondary
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
-                            width: Math.max(0, (wipeOverlay.wipeHorizontal ? wipeOverlay.width : wipeOverlay.splitX) - 36)
+                            width: Math.min(implicitWidth, Math.max(0, (wipeOverlay.wipeHorizontal ? wipeOverlay.width : wipeOverlay.splitX) - 36))
                             anchors.centerIn: parent
                         }
                     }
 
                     Rectangle {
                         visible: control.hasPair && (wipeOverlay.wipeHorizontal ? (wipeOverlay.height - wipeOverlay.splitY) > 44 : (wipeOverlay.width - wipeOverlay.splitX) > 44)
+                        x: wipeOverlay.wipeHorizontal ? 10 : wipeOverlay.width - width - 10
+                        y: wipeOverlay.wipeHorizontal ? wipeOverlay.height - height - 10 : 10
                         width: wipeIdentityRight.width + 18
                         height: wipeIdentityRight.implicitHeight + 12
                         radius: Theme.radiusSmall
                         color: Theme.stageLabel
                         border.width: 1
                         border.color: Theme.stageLabelBorder
-                        anchors {
-                            bottom: wipeOverlay.wipeHorizontal ? parent.bottom : undefined
-                            right: wipeOverlay.wipeHorizontal ? undefined : parent.right
-                            top: wipeOverlay.wipeHorizontal ? undefined : parent.top
-                            margins: 10
-                        }
-
                         Text {
                             id: wipeIdentityRight
 
@@ -4674,7 +4684,7 @@ Rectangle {
                             font.pixelSize: Theme.fontSecondary
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
-                            width: Math.max(0, (wipeOverlay.wipeHorizontal ? wipeOverlay.width : wipeOverlay.width - wipeOverlay.splitX) - 36)
+                            width: Math.min(implicitWidth, Math.max(0, (wipeOverlay.wipeHorizontal ? wipeOverlay.width : wipeOverlay.width - wipeOverlay.splitX) - 36))
                             anchors.centerIn: parent
                         }
                     }

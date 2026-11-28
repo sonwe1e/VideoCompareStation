@@ -835,6 +835,48 @@ Item {
             compare(imageReview.wipePosition, 0.5);
         }
 
+        function test_wipe_identity_plates_fit_the_name_and_their_partition() {
+            imageReview.compareMode = 5;
+            waitForPolish(workspace);
+            const stage = findChild(workspace, "wipeOverlay");
+            const first = findChild(stage, "wipeIdentityLeft");
+            const second = findChild(stage, "wipeIdentityRight");
+            verify(first.visible && second.visible);
+            compare(first.width, first.implicitWidth, "the short B name needs no empty strip");
+            compare(second.width, second.implicitWidth, "the short A name needs no empty strip");
+
+            // Keep a thin but still labelled slice on each side of the vertical divider.
+            // Its long-enough name must elide, and the plate must stay on its side.
+            imageReview.wipePosition = 60 / stage.width;
+            verify(first.visible && first.truncated);
+            verify(first.parent.x + first.parent.width <= stage.splitX);
+            imageReview.wipePosition = 0;
+            verify(!first.parent.visible);
+            imageReview.wipePosition = 1 - 60 / stage.width;
+            verify(first.visible && !first.truncated);
+            verify(second.visible && second.truncated);
+            verify(second.parent.x >= stage.splitX);
+            imageReview.wipePosition = 1;
+            verify(!second.parent.visible);
+
+            imageReview.wipeOrientation = 1;
+            imageReview.wipePosition = 0.5;
+            verify(first.visible && second.visible);
+            compare(first.width, first.implicitWidth);
+            compare(second.width, second.implicitWidth);
+            compare(second.parent.x, first.parent.x, "top and bottom labels share the left inset");
+            verify(first.parent.y + first.parent.height <= stage.splitY);
+            verify(second.parent.y >= stage.splitY, "A plate at " + second.parent.y
+                   + " must stay below split " + stage.splitY);
+            imageReview.wipePosition = 1 - 46 / stage.height;
+            verify(second.visible && second.parent.y >= stage.splitY);
+            imageReview.wipePosition = 1;
+            verify(!second.parent.visible);
+            imageReview.wipeOrientation = 0;
+            imageReview.wipePosition = 0.5;
+            compare(second.parent.y, first.parent.y, "returning to left/right restores the top inset");
+        }
+
         // VP-C: the split position is a number the user is setting, but it lived only in the
         // inspector or the immersive HUD. The handle now shows its own percentage while it is
         // in use and hides it when the interaction ends.
@@ -2152,6 +2194,60 @@ Item {
             tryCompare(sizeB, "visible", true);
             compare(String(sizeA.text), "64×64");
             compare(String(sizeB.text), "64×64");
+        }
+
+        function test_compact_source_strip_shares_space_between_filenames() {
+            root.height = 640;
+            workspace.compactChrome = true;
+            const strip = findChild(workspace, "imageSourceStrip");
+            const a = findChild(strip, "imageSourceChipA");
+            const b = findChild(strip, "imageSourceChipB");
+            function filename(chip) {
+                for (const item of chip.contentItem.children) {
+                    if (item.text === chip.chipTitle)
+                        return item;
+                }
+                return null;
+            }
+            const nameA = filename(a);
+            const nameB = filename(b);
+            verify(nameA !== null && nameB !== null);
+            function setTestTitle(chip, title) {
+                const binding = createTemporaryQmlObject('import QtQuick; Binding { property: "chipTitle" }', root);
+                binding.value = title;
+                binding.target = chip;
+                return binding;
+            }
+            const titleA = setTestTitle(a, "evidence-a.png");
+            const titleB = setTestTitle(b, "evidence-b.png");
+            compare(nameA.text, "evidence-a.png");
+            compare(nameB.text, "evidence-b.png");
+            tryCompare(nameA, "truncated", false);
+            tryCompare(nameB, "truncated", false);
+            compare(strip.height, 32);
+
+            root.width = 320;
+            titleA.value = "reference_".repeat(15) + ".png";
+            tryCompare(nameA, "truncated", true);
+            verify(!nameB.truncated, "a long A should leave the short B fully readable");
+            verify(a.width > b.width, "A can use the space the shorter B does not need");
+
+            titleB.value = "candidate_".repeat(15) + ".png";
+            tryCompare(nameB, "truncated", true);
+            waitForPolish(a.parent);
+            verify(b.x >= a.x + a.width);
+            verify(b.mapToItem(strip, b.width, 0).x <= strip.width);
+            fuzzyCompare(a.width, b.width, 1, "both long names get a share");
+            compare(strip.height, 32);
+
+            const pairWidth = a.width;
+            verify(imageReview.closeSecondary());
+            tryCompare(b, "visible", false);
+            verify(a.width > pairWidth, "the remaining file can use the released width");
+            verify(a.mapToItem(strip, a.width, 0).x <= strip.width);
+            root.width = 960;
+            titleA.value = "evidence-a.png";
+            tryCompare(nameA, "truncated", false);
         }
 
         // Workspace redesign §6: an unequal-size pair in a difference mode explains itself
