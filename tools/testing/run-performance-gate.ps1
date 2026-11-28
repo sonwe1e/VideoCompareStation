@@ -342,6 +342,12 @@ $emitBenchmarkSummary = {
 }
 
 try {
+    # A later decode can recover and finish the benchmark after losing a hardware frame.
+    # FFmpeg only reports the fixed pool allocation failure in its diagnostic stream.
+    $surfaceFailures = @($stderr | Select-String -SimpleMatch 'Static surface pool size exceeded.').Count
+    if ($surfaceFailures -gt 0) {
+        throw "D3D11VA exhausted its fixed surface pool $surfaceFailures time(s)."
+    }
     $expectedSourceCount = switch -Wildcard ($Profile) {
         '*-1source*' { 1 }
         '*-2source*' { 2 }
