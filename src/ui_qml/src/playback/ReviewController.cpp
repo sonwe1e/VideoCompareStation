@@ -2336,6 +2336,9 @@ private:
             normalized.frameMappingStatus = view_.frameMappingStatus;
             normalized.autoAlignmentActive = view_.autoAlignmentActive;
             normalized.differenceEdges = view_.differenceEdges;
+            // The selected edge also exposes its per-frame timing and exactness to QML.
+            normalized.activePairTimeInfo = view_.activePairTimeInfo;
+            normalized.currentInexactReason = view_.currentInexactReason;
             normalized.canPrevious = view_.canPrevious;
             normalized.canNext = view_.canNext;
             // Timecode/media time are derived from the frame

@@ -483,25 +483,71 @@ TEST_F(ReviewControllerTests, RejectsExtraOrMixedImagesWithoutSilentlyDroppingFi
 TEST_F(ReviewControllerTests, FrameAdvanceEmitsFrameStateWithoutBroadStateNotification) {
     auto backend = std::make_shared<FakeBackend>();
     backend->currentSnapshot = readySnapshotWithSources({"C:/media/a.mp4", "C:/media/b.mp4"});
+    auto& snapshot = backend->currentSnapshot;
+    snapshot.displayedFrame = domain::FrameId{2};
+    snapshot.presentedSources = {
+        application::PresentedSourceState{
+            .sourceId = 0U,
+            .sourceFrameId = domain::FrameId{2},
+            .presentationTime = domain::MediaTime{66'667},
+        },
+        application::PresentedSourceState{
+            .sourceId = 1U,
+            .sourceFrameId = domain::FrameId{3},
+            .matchKind = application::FrameMatchKind::GlobalOffset,
+            .presentationTime = domain::MediaTime{100'000},
+        },
+    };
     ReviewController controller{dependenciesFor(backend)};
+    controller.refreshProjection();
+
     int broadNotifications = 0;
     int frameNotifications = 0;
     QObject::connect(
         &controller, &ReviewController::stateChanged, &controller, [&] { ++broadNotifications; });
-    QObject::connect(&controller, &ReviewController::frameStateChanged, &controller, [&] {
-        ++frameNotifications;
-    });
+    const auto frameConnection =
+        QObject::connect(&controller, &ReviewController::frameStateChanged, &controller, [&] {
+            ++frameNotifications;
+            EXPECT_EQ(controller.currentFrame(), 3);
+            const auto* const sources = controller.sources();
+            ASSERT_EQ(sources->rowCount(), 2);
+            const auto role = SourceListModel::CurrentSourceFrameRole;
+            EXPECT_EQ(sources->data(sources->index(0, 0), role).toLongLong(), 3);
+            EXPECT_EQ(sources->data(sources->index(1, 0), role).toLongLong(), 4);
+            const auto timing = controller.activePairTimeInfo();
+            EXPECT_EQ(timing.value(QStringLiteral("firstPresentationTimeUs")).toLongLong(),
+                      100'000);
+            EXPECT_EQ(timing.value(QStringLiteral("secondPresentationTimeUs")).toLongLong(),
+                      133'333);
+        });
 
+    snapshot.displayedFrame = domain::FrameId{3};
+    snapshot.presentedSources[0].sourceFrameId = domain::FrameId{3};
+    snapshot.presentedSources[0].presentationTime = domain::MediaTime{100'000};
+    snapshot.presentedSources[1].sourceFrameId = domain::FrameId{4};
+    snapshot.presentedSources[1].presentationTime = domain::MediaTime{133'333};
     controller.refreshProjection();
-    const int initialBroad = broadNotifications;
-    const int initialFrame = frameNotifications;
 
-    backend->currentSnapshot.displayedFrame = domain::FrameId{1};
+    EXPECT_EQ(frameNotifications, 1);
+    EXPECT_EQ(broadNotifications, 0);
+    QObject::disconnect(frameConnection);
+
+    // With the same +1 mapping, the last canonical frame has no second source frame.
+    // Its new exactness explanation also belongs to the frame projection.
+    ASSERT_FALSE(controller.currentInexactReason().isEmpty());
+    snapshot.displayedFrame = domain::FrameId{11};
+    snapshot.presentedSources[0].sourceFrameId = domain::FrameId{11};
+    snapshot.presentedSources[0].presentationTime = domain::MediaTime{366'667};
+    snapshot.presentedSources[1] = application::PresentedSourceState{
+        .sourceId = 1U,
+        .sourceFrameId = std::nullopt,
+        .matchKind = application::FrameMatchKind::Missing,
+        .missingReason = application::MissingReason::AfterSourceEnd,
+    };
     controller.refreshProjection();
-
-    EXPECT_GT(frameNotifications, initialFrame);
-    EXPECT_EQ(broadNotifications, initialBroad);
-    EXPECT_EQ(controller.currentFrame(), 1);
+    EXPECT_TRUE(controller.sourceBMissing());
+    EXPECT_TRUE(controller.currentInexactReason().isEmpty());
+    EXPECT_EQ(broadNotifications, 0);
     controller.stop();
 }
 
