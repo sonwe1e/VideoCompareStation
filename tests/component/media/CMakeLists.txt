@@ -23,6 +23,7 @@ target_link_libraries(
     dvs_media_component_tests
     PRIVATE
         dvs_media_ffmpeg
+        dvs_graphics_d3d11
         dvs::ffmpeg_dependencies
         dvs::json_dependencies
         dvs::test_dependencies
@@ -38,7 +39,6 @@ target_include_directories(
     dvs_media_component_tests
     PRIVATE
         "${PROJECT_SOURCE_DIR}/src/media_ffmpeg/src"
-        "${PROJECT_SOURCE_DIR}/src/platform_windows/include"
         "${PROJECT_SOURCE_DIR}/src/platform_windows/src/support"
 )
 

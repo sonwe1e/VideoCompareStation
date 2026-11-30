@@ -21,3 +21,11 @@ produce different bytes. The current application rejects both codecs (see
 MediaProbe codec gate, while `.webm` is also outside the current video extension list.
 
 All content is a synthetic `testsrc2` pattern; no third-party media is included.
+
+The 12-frame `h264_160x96_60fps_12.mp4` exercises hardware exact seeks during device
+replacement. Its 60 fps rate selects the high-frame-rate decoder path, and frames 7, 8 and
+9 belong to the same GOP. Generate it from the repository root with:
+
+```powershell
+ffmpeg -f lavfi -i 'testsrc2=size=160x96:rate=60' -frames:v 12 -c:v libx264 -pix_fmt yuv420p -g 12 -bf 2 -threads 1 -fflags +bitexact -flags:v +bitexact tests/fixtures/media/h264_160x96_60fps_12.mp4
+```

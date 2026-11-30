@@ -90,6 +90,7 @@ public:
     [[nodiscard]] media::DecoderBackend backend() const noexcept;
     [[nodiscard]] std::string fallbackReason() const;
     [[nodiscard]] domain::DeviceGeneration deviceGeneration() const noexcept;
+    [[nodiscard]] bool needsDeviceReopen(domain::DeviceGeneration generation) const noexcept;
 
     void requestInterrupt() noexcept;
     void close() noexcept;

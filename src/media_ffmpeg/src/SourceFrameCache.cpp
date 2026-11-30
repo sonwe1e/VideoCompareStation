@@ -104,14 +104,16 @@ void SourceFrameCache::insert(SourceFrameCacheKey key, CachedSourceFrame frame) 
         return;
     }
     erase(key);
-    const bool decoderSurface = dynamic_cast<const platform::D3d11DecodedFrameResource*>(
-                                    frame.handle.resource().get()) != nullptr;
-    evictToFit(bytes, decoderSurface);
+    const auto* const surface =
+        dynamic_cast<const platform::D3d11DecodedFrameResource*>(frame.handle.resource().get());
+    const auto generation =
+        surface != nullptr ? surface->deviceGeneration() : domain::DeviceGeneration{0U};
+    evictToFit(bytes, surface != nullptr);
     entries_.push_front(Entry{
         .key = std::move(key),
         .frame = std::move(frame),
         .bytes = bytes,
-        .decoderSurface = decoderSurface,
+        .surfaceGeneration = generation,
     });
     try {
         const bool inserted = index_.emplace(entries_.front().key, entries_.begin()).second;
@@ -130,6 +132,15 @@ void SourceFrameCache::clear() noexcept {
     index_.clear();
     entries_.clear();
     retainedBytes_ = 0U;
+}
+
+void SourceFrameCache::discardObsoleteSurfaces(const domain::DeviceGeneration generation) noexcept {
+    for (auto iterator = entries_.begin(); iterator != entries_.end();) {
+        const auto entry = iterator++;
+        if (entry->surfaceGeneration.value() != 0U && entry->surfaceGeneration != generation) {
+            evict(entry);
+        }
+    }
 }
 
 void SourceFrameCache::resetStatistics() noexcept {
@@ -172,7 +183,7 @@ void SourceFrameCache::evictToFit(const std::size_t incomingBytes,
         // Entries are in most-recent-first order. Only native slices pin the FFmpeg pool.
         std::size_t surfaces = 0U;
         const auto oldest = std::find_if(entries_.begin(), entries_.end(), [&](const Entry& entry) {
-            return entry.decoderSurface && ++surfaces == decoderSurfaceLimit_;
+            return entry.surfaceGeneration.value() != 0U && ++surfaces == decoderSurfaceLimit_;
         });
         if (oldest != entries_.end()) {
             evict(oldest);

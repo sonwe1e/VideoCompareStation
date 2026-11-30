@@ -595,6 +595,47 @@
                                          ]
                      },
                      {
+                         "path":  "media/h264_160x96_60fps_12.mp4",
+                         "sha256":  "75fc3793ae1edac0b86713c506864bd118b6d1b124ebd5e86b535340e0e8cff5",
+                         "codec":  "h264",
+                         "width":  160,
+                         "height":  96,
+                         "averageFrameRate":  "60/1",
+                         "realFrameRate":  "60/1",
+                         "frameCount":  "12",
+                         "pixelFormat":  "yuv420p",
+                         "colorSpace":  null,
+                         "colorRange":  null,
+                         "displayPts":  [
+                                            0,
+                                            256,
+                                            512,
+                                            768,
+                                            1024,
+                                            1280,
+                                            1536,
+                                            1792,
+                                            2048,
+                                            2304,
+                                            2560,
+                                            2816
+                                        ],
+                         "frameHashes":  [
+                                             "0,          0,          0,        1,    23040, 3baad4a7b3fbf8dc192189d17c08441620d10629e5937329ffe7d05f4dff570d",
+                                             "0,          1,          1,        1,    23040, 7cd84589775f71891b44ab29466d801432f0df51162fbfd1816d9d0ad06917ef",
+                                             "0,          2,          2,        1,    23040, f3034a4c3c80858960c25f24fc28cd39f78829f33ba02c455ec62f24d8d7c7e5",
+                                             "0,          3,          3,        1,    23040, c36c123526859ec6d147d4209aa83896dae495cdab1966c31ac18449492c7d29",
+                                             "0,          4,          4,        1,    23040, 22bda59516ba96cf79688f2ca09d749d4d0fbe689ee307f0ee1324b542950ac8",
+                                             "0,          5,          5,        1,    23040, f0bffcbeff9012d37f2365637a2c42d91418ebaab3207dd0c9f2d9b8d8e50b43",
+                                             "0,          6,          6,        1,    23040, 7cd1021ba141cff54bd911a5198c811c205ae07c2666aa9187787826ba59750d",
+                                             "0,          7,          7,        1,    23040, 38a420935e9fbb140a18b18f25c0f46c9b18a24037320378fb4804babfb68bc5",
+                                             "0,          8,          8,        1,    23040, 0f60334fd6b5cf9fe973aab698b73817f4e695ba4ff0ad51289cd7652e9e1553",
+                                             "0,          9,          9,        1,    23040, 9b04d42d82b612cab3bd58a734742f5c8c8e486e1cecaaae59207f862909fef1",
+                                             "0,         10,         10,        1,    23040, 1eb2ecc02e3734d86ae0c09a8251b102abcba4d044f31baa4d92e802ddfb9b85",
+                                             "0,         11,         11,        1,    23040, be3896e95207da069a2ac25e726a45a6ce84472af0ecca7c0aa94bc244049134"
+                                         ]
+                     },
+                     {
                          "path":  "media/corrupt_h264.mp4",
                          "sha256":  "1330039c283dc55c91ac9be65a35d3fd13a75a944952fca32e02a181af7fb05b",
                          "corrupt":  true

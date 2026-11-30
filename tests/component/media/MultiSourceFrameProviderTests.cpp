@@ -4,8 +4,16 @@
 #include "dvs/media/AlignmentAnalysisService.h"
 #include "dvs/media/MediaProbe.h"
 #include "dvs/media/MultiSourceFrameProvider.h"
+#include "dvs/platform/CpuNv12FrameResource.h"
+#include "dvs/platform/D3d11ComparisonRenderer.h"
+#include "dvs/platform/D3d11DecodedFrameResource.h"
 #include "dvs/platform/FrameBudget.h"
+#include "dvs/platform/FrameMailbox.h"
+#include "dvs/platform/GpuTransferActor.h"
+#include "dvs/platform/GraphicsDeviceBroker.h"
+#include "dvs/platform/PresentationAckMailbox.h"
 
+#include "SoftwareDecoderHardwareTests.h"
 #include "SourceFrameCache.h"
 
 #include <algorithm>
@@ -336,6 +344,263 @@ TEST(MultiSourceFrameProviderTests, OpensAndDecodesOneCanonicalSourceAsAComplete
     EXPECT_EQ(ready->set.sources().size(), 1U);
     ASSERT_NE(ready->set.find(0U), nullptr);
     EXPECT_TRUE(ready->set.find(0U)->hasFrame());
+}
+
+void expectDecodedOnDevice(const application::FrameSetReady& ready,
+                           const std::int64_t canonicalFrame,
+                           const std::size_t sourceCount,
+                           ID3D11Device* const device,
+                           const std::vector<DecoderBackendStatus>& statuses) {
+    ASSERT_TRUE(ready.set.isComplete());
+    EXPECT_EQ(ready.set.canonicalFrameId(), domain::FrameId{canonicalFrame});
+    ASSERT_EQ(ready.set.sources().size(), sourceCount);
+    for (domain::SourceId id = 0U; id < sourceCount; ++id) {
+        SCOPED_TRACE(::testing::Message() << "source " << id);
+        const auto* source = ready.set.find(id);
+        ASSERT_NE(source, nullptr);
+        ASSERT_TRUE(source->hasFrame());
+        const auto mapped = canonicalFrame + static_cast<std::int64_t>(id);
+        EXPECT_EQ(source->sourceFrameId, domain::FrameId{mapped});
+        EXPECT_EQ(source->presentationTime, domain::MediaTime{(mapped * 1000000 + 30) / 60});
+        const auto resource = std::dynamic_pointer_cast<const platform::D3d11DecodedFrameResource>(
+            source->frame->resource());
+        ASSERT_NE(resource, nullptr) << (id < statuses.size() ? statuses[id].fallbackReason : "");
+        EXPECT_EQ(resource->deviceGeneration(), ready.context.deviceGeneration);
+        ASSERT_NE(resource->texture(), nullptr);
+        Microsoft::WRL::ComPtr<ID3D11Device> owner;
+        resource->texture()->GetDevice(owner.GetAddressOf());
+        EXPECT_EQ(owner.Get(), device);
+    }
+}
+
+void renderAndExpectAcknowledgement(platform::D3d11ComparisonRenderer& renderer,
+                                    platform::PresentationAckMailbox& acknowledgements,
+                                    const HardwareVideoDevice& device,
+                                    const application::FrameSetReady& ready) {
+    D3D11_TEXTURE2D_DESC description{};
+    description.Width = 64U;
+    description.Height = 64U;
+    description.MipLevels = 1U;
+    description.ArraySize = 1U;
+    description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    description.SampleDesc.Count = 1U;
+    description.BindFlags = D3D11_BIND_RENDER_TARGET;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> target;
+    ASSERT_HRESULT_SUCCEEDED(
+        device.device->CreateTexture2D(&description, nullptr, target.GetAddressOf()));
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> view;
+    ASSERT_HRESULT_SUCCEEDED(
+        device.device->CreateRenderTargetView(target.Get(), nullptr, view.GetAddressOf()));
+    ID3D11RenderTargetView* const boundTarget = view.Get();
+    device.context->OMSetRenderTargets(1U, &boundTarget, nullptr);
+    const D3D11_VIEWPORT viewport{0.0F, 0.0F, 64.0F, 64.0F, 0.0F, 1.0F};
+    device.context->RSSetViewports(1U, &viewport);
+    platform::SurfaceRenderState state;
+    state.logicalWidth = 64.0F;
+    state.logicalHeight = 64.0F;
+    state.pixelWidth = 64U;
+    state.pixelHeight = 64U;
+    state.clipFromItem = {2.0F / 64, 0, 0, -1, 0, -2.0F / 64, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1};
+    ASSERT_EQ(renderer.render(state), platform::ComparisonRenderResult::Presented);
+    const auto ack = acknowledgements.tryPop();
+    ASSERT_TRUE(ack);
+    EXPECT_EQ(ack->context, ready.context);
+    EXPECT_EQ(ack->frameId, ready.set.canonicalFrameId());
+}
+
+void exerciseDeviceReplacement(const std::shared_ptr<platform::GraphicsDeviceBroker>& broker,
+                               const HardwareVideoDevice& original,
+                               const std::int64_t recoveryFrame) {
+    const auto budget = std::make_shared<platform::FrameBudget>(32U * 1024U * 1024U);
+    MultiSourceFrameProvider provider{*budget, 16U, false, broker};
+    const auto originalGeneration = broker->currentGeneration();
+    const auto mailbox = std::make_shared<platform::FrameMailbox>(originalGeneration);
+    const auto acks = std::make_shared<platform::PresentationAckMailbox>();
+    platform::GpuTransferActor transfer{budget, broker, mailbox};
+    platform::D3d11ComparisonRenderer renderer{broker, mailbox, acks, {}};
+    const auto events = std::make_shared<RecordingEventSink>();
+    constexpr std::int64_t kExactFrame = 8;
+    const bool sourcePredecessor = recoveryFrame == kExactFrame - 1;
+    // The dedicated exact decoder uses hardware for 50+ fps media. The two source actors
+    // decode different frames of the same 60 fps fixture. In single-source mode the first
+    // exact seek retains frame 7 without publishing a frame set for it.
+    application::FrameProviderOpenRequest open{.context = makePlaybackContext(940U),
+                                               .timeline = domain::CanonicalTimeline{makeRate(60)}};
+    for (domain::SourceId id = 0U; id < (sourcePredecessor ? 1U : 2U); ++id) {
+        const auto descriptor = MediaProbe::inspect(fixture("h264_160x96_60fps_12.mp4"), id);
+        ASSERT_TRUE(descriptor);
+        ASSERT_EQ(descriptor.value().frameRate, makeRate(60));
+        open.sources.push_back(domain::ComparisonSource{.id = id,
+                                                        .role = domain::ComparisonRole::kPrediction,
+                                                        .descriptor = descriptor.value(),
+                                                        .displayName = "Video"});
+    }
+    ASSERT_EQ(provider.submit(open, events), application::PortSubmitResult::Accepted);
+    ASSERT_TRUE(events->waitForEventCount(1U));
+    ASSERT_TRUE(findPlaybackSucceeded(events, open.context));
+
+    application::FrameRequest request{.context = makeFrameContext(941U),
+                                      .frameId = domain::FrameId{kExactFrame},
+                                      .priority = application::FrameRequestPriority::Exact};
+    request.context.deviceGeneration = originalGeneration;
+    if (!sourcePredecessor) {
+        request.sourceOffsets = {{.sourceId = 1U, .frames = 1}};
+    }
+    auto decodeAndPresent = [&](const HardwareVideoDevice& device, const std::int64_t frame) {
+        events->clear();
+        ASSERT_EQ(provider.submit(request, events), application::PortSubmitResult::Accepted);
+        ASSERT_TRUE(events->waitForEventCount(2U));
+        const auto ready = findFrameSetReady(events, request.context);
+        ASSERT_TRUE(ready);
+        expectDecodedOnDevice(*ready,
+                              frame,
+                              open.sources.size(),
+                              device.device.Get(),
+                              provider.decoderBackendStatuses());
+        ASSERT_EQ(transfer.submit(ready->context, ready->set),
+                  platform::GpuTransferSubmitResult::Accepted);
+        ASSERT_TRUE(transfer.waitUntilIdle(std::chrono::seconds{2}));
+        renderAndExpectAcknowledgement(renderer, *acks, device, *ready);
+    };
+    ASSERT_NO_FATAL_FAILURE(decodeAndPresent(original, kExactFrame));
+    ASSERT_EQ(provider.statistics().frameSetCacheEntries, 1U);
+    if (sourcePredecessor) {
+        const auto statuses = provider.decoderBackendStatuses();
+        ASSERT_EQ(statuses.size(), 1U);
+        ASSERT_GE(statuses.front().cacheEntryCount, 2U);
+    }
+
+    ASSERT_EQ(broker->reportDeviceLost(originalGeneration, DXGI_ERROR_DEVICE_REMOVED),
+              platform::GraphicsDeviceBrokerResult::Lost);
+    HardwareVideoDevice recovered;
+    ASSERT_HRESULT_SUCCEEDED(recovered.create());
+    ASSERT_NE(recovered.device.Get(), original.device.Get());
+    ASSERT_EQ(broker->adoptQtDevice(recovered.device.Get(), recovered.context.Get()),
+              platform::GraphicsDeviceBrokerResult::Ready);
+    request.context = makeFrameContext(942U);
+    request.context.deviceGeneration = broker->currentGeneration();
+    ASSERT_GT(request.context.deviceGeneration.value(), originalGeneration.value());
+    request.frameId = domain::FrameId{recoveryFrame};
+    if (sourcePredecessor) {
+        request.priority = application::FrameRequestPriority::Reverse;
+    }
+    ASSERT_NO_FATAL_FAILURE(decodeAndPresent(recovered, recoveryFrame));
+    const auto recoveredStatuses = provider.decoderBackendStatuses();
+    ASSERT_EQ(recoveredStatuses.size(), open.sources.size());
+    for (const auto& status : recoveredStatuses) {
+        SCOPED_TRACE(::testing::Message() << "source " << status.sourceId);
+        EXPECT_EQ(status.backend, DecoderBackend::D3d11Va) << status.fallbackReason;
+        EXPECT_EQ(status.deviceGeneration, request.context.deviceGeneration);
+    }
+
+    if (!sourcePredecessor) {
+        events->clear();
+        auto stale = request;
+        stale.context = makeFrameContext(943U);
+        stale.context.deviceGeneration = originalGeneration;
+        ASSERT_EQ(provider.submit(stale, events), application::PortSubmitResult::Accepted);
+        ASSERT_TRUE(events->waitForEventCount(1U));
+        const auto recorded = events->events();
+        ASSERT_EQ(recorded.size(), 1U);
+        const auto* terminal = std::get_if<application::RequestTerminal>(&recorded.front());
+        ASSERT_NE(terminal, nullptr);
+        const auto* canceled = std::get_if<application::RequestCanceled>(terminal);
+        ASSERT_NE(canceled, nullptr);
+        EXPECT_EQ(canceled->context, application::EventContext{stale.context});
+        EXPECT_EQ(canceled->reason, application::CancellationReason::Superseded);
+        request.context.playback.request.requestId = domain::RequestId{944U};
+        ASSERT_NO_FATAL_FAILURE(decodeAndPresent(recovered, recoveryFrame));
+    }
+}
+
+TEST_F(SoftwareDecoderHardwareTests, RebuildsACachedMappedPairOnTheReplacementDevice) {
+    exerciseDeviceReplacement(broker, original, 8);
+}
+
+TEST_F(SoftwareDecoderHardwareTests, RebuildsTheSourceCachedPredecessorOnTheReplacementDevice) {
+    exerciseDeviceReplacement(broker, original, 7);
+}
+
+TEST_F(SoftwareDecoderHardwareTests, StartsHardwarePlaybackAfterOpeningWithoutAGraphicsDevice) {
+    platform::FrameBudget budget{8U * 1024U * 1024U};
+    const auto waitingBroker = std::make_shared<platform::GraphicsDeviceBroker>();
+    MultiSourceFrameProvider provider{budget, 16U, false, waitingBroker};
+    const auto events = std::make_shared<RecordingEventSink>();
+    auto open = makeOpenRequest(950U);
+    open.sources.pop_back();
+    ASSERT_EQ(provider.submit(open, events), application::PortSubmitResult::Accepted);
+    ASSERT_TRUE(events->waitForEventCount(1U));
+    ASSERT_TRUE(findPlaybackSucceeded(events, open.context));
+
+    application::FrameRequest request{.context = makeFrameContext(951U),
+                                      .frameId = domain::FrameId{0},
+                                      .priority = application::FrameRequestPriority::Sequential};
+    request.context.deviceGeneration = waitingBroker->currentGeneration();
+    ASSERT_EQ(provider.submit(request, events), application::PortSubmitResult::Accepted);
+    ASSERT_TRUE(events->waitForEventCount(3U));
+    const auto software = findFrameSetReady(events, request.context);
+    ASSERT_TRUE(software && software->set.isComplete());
+    const auto* first = software->set.find(0U);
+    ASSERT_TRUE(first && first->hasFrame());
+    ASSERT_NE(
+        std::dynamic_pointer_cast<const platform::CpuNv12FrameResource>(first->frame->resource()),
+        nullptr);
+
+    ASSERT_EQ(waitingBroker->adoptQtDevice(original.device.Get(), original.context.Get()),
+              platform::GraphicsDeviceBrokerResult::Ready);
+    request.context = makeFrameContext(952U);
+    request.context.deviceGeneration = waitingBroker->currentGeneration();
+    // Beyond sequential read-ahead, so the decoder must produce a new frame.
+    request.frameId = domain::FrameId{9};
+    ASSERT_EQ(provider.submit(request, events), application::PortSubmitResult::Accepted);
+    ASSERT_TRUE(events->waitForEventCount(5U));
+    const auto hardware = findFrameSetReady(events, request.context);
+    ASSERT_TRUE(hardware && hardware->set.isComplete());
+    const auto* next = hardware->set.find(0U);
+    ASSERT_TRUE(next && next->hasFrame());
+    EXPECT_EQ(next->sourceFrameId, request.frameId);
+    const auto surface = std::dynamic_pointer_cast<const platform::D3d11DecodedFrameResource>(
+        next->frame->resource());
+    ASSERT_NE(surface, nullptr);
+    EXPECT_EQ(surface->deviceGeneration(), request.context.deviceGeneration);
+    Microsoft::WRL::ComPtr<ID3D11Device> owner;
+    surface->texture()->GetDevice(owner.GetAddressOf());
+    EXPECT_EQ(owner.Get(), original.device.Get());
+}
+
+TEST(MultiSourceFrameProviderTests, SoftwareFrameSetSurvivesAGraphicsGenerationChange) {
+    platform::FrameBudget budget{4U * 1024U * 1024U};
+    const auto broker = std::make_shared<platform::GraphicsDeviceBroker>();
+    MultiSourceFrameProvider provider{budget, 16U, false, broker};
+    const auto events = std::make_shared<RecordingEventSink>();
+    ASSERT_EQ(provider.submit(makeOpenRequest(700U), events),
+              application::PortSubmitResult::Accepted);
+    ASSERT_TRUE(events->waitForEventCount(1U));
+
+    application::FrameRequest request{
+        .context = makeFrameContext(701U),
+        .frameId = domain::FrameId{8},
+        .priority = application::FrameRequestPriority::Exact,
+    };
+    request.context.deviceGeneration = broker->currentGeneration();
+    ASSERT_EQ(provider.submit(request, events), application::PortSubmitResult::Accepted);
+    ASSERT_TRUE(events->waitForEventCount(3U));
+    ASSERT_TRUE(findFrameSetReady(events, request.context));
+    const auto before = provider.statistics();
+    ASSERT_EQ(before.frameSetCacheEntries, 1U);
+    ASSERT_EQ(broker->reportUnavailable("Test graphics transition"),
+              platform::GraphicsDeviceBrokerResult::Unavailable);
+    ASSERT_NE(request.context.deviceGeneration, broker->currentGeneration());
+    request.context = makeFrameContext(702U);
+    request.context.deviceGeneration = broker->currentGeneration();
+    ASSERT_EQ(provider.submit(request, events), application::PortSubmitResult::Accepted);
+    ASSERT_TRUE(events->waitForEventCount(5U));
+    const auto ready = findFrameSetReady(events, request.context);
+    ASSERT_TRUE(ready);
+    EXPECT_EQ(ready->set.sources().size(), 2U);
+    const auto after = provider.statistics();
+    EXPECT_EQ(after.frameSetCacheHits, before.frameSetCacheHits + 1U);
+    EXPECT_EQ(after.frameSetCacheRetainedBytes, before.frameSetCacheRetainedBytes);
 }
 
 TEST(MultiSourceFrameProviderTests, FirstReverseStepReusesTheExactSeekPredecessor) {

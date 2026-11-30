@@ -2,6 +2,7 @@
 
 #include "dvs/application/PlaybackTrace.h"
 #include "dvs/domain/MediaError.h"
+#include "dvs/platform/GraphicsDeviceBroker.h"
 
 #include <Windows.h>
 #include <algorithm>
@@ -114,25 +115,25 @@ SourceDecodeActor::SourceDecodeActor(const domain::SourceId sourceId,
                                      std::shared_ptr<platform::GraphicsDeviceBroker> deviceBroker,
                                      const std::size_t decoderSurfaceLimit)
     : sourceId_(sourceId), sourceFrameCount_(descriptor.frameCount.value),
+      deviceBroker_(std::move(deviceBroker)),
       decoder_(std::make_unique<SoftwareDecoder>(sourceId,
                                                  descriptor,
                                                  frameBudget,
                                                  externalInterrupt,
-                                                 deviceBroker,
+                                                 deviceBroker_,
                                                  0U,
                                                  kDefaultMaximumSequentialStrideFrames,
                                                  decoderSurfaceLimit)),
       exactDecoder_(supportsDedicatedExactDecode(descriptor)
-                        ? std::make_unique<SoftwareDecoder>(sourceId,
-                                                            descriptor,
-                                                            frameBudget,
-                                                            externalInterrupt,
-                                                            prefersHardwareExactDecode(descriptor)
-                                                                ? std::move(deviceBroker)
-                                                                : nullptr,
-                                                            kExactSoftwareThreadCount,
-                                                            kDefaultMaximumSequentialStrideFrames,
-                                                            decoderSurfaceLimit)
+                        ? std::make_unique<SoftwareDecoder>(
+                              sourceId,
+                              descriptor,
+                              frameBudget,
+                              externalInterrupt,
+                              prefersHardwareExactDecode(descriptor) ? deviceBroker_ : nullptr,
+                              kExactSoftwareThreadCount,
+                              kDefaultMaximumSequentialStrideFrames,
+                              decoderSurfaceLimit)
                         : nullptr),
       backendStatus_{.sourceId = sourceId}, cache_(cacheCapacityBytes, decoderSurfaceLimit),
       cacheKey_{
@@ -217,6 +218,10 @@ application::PortSubmitResult SourceDecodeActor::submit(SourceDecodeRequest requ
         }
 
         if (job.request.context.has_value()) {
+            if (deviceBroker_ &&
+                job.request.context->deviceGeneration != deviceBroker_->currentGeneration()) {
+                return application::PortSubmitResult::Closed;
+            }
             if (latestContext_.has_value() &&
                 olderPlaybackContext(*job.request.context, *latestContext_)) {
                 return application::PortSubmitResult::Closed;
@@ -347,6 +352,36 @@ bool SourceDecodeActor::hasPendingLocked() const noexcept {
            !prefetchQueue_.empty();
 }
 
+void SourceDecodeActor::refreshDeviceGeneration() noexcept {
+    if (!deviceBroker_) {
+        return;
+    }
+    const auto generation = deviceBroker_->currentGeneration();
+    if (generation == observedDeviceGeneration_) {
+        return;
+    }
+    observedDeviceGeneration_ = generation;
+    cache_.discardObsoleteSurfaces(generation);
+    if (decoder_->needsDeviceReopen(generation)) {
+        decoder_->close();
+        decoderNeedsReopen_ = true;
+    }
+    if (exactDecoder_ && exactDecoder_->needsDeviceReopen(generation)) {
+        exactDecoder_->close();
+        exactDecoderNeedsReopen_ = true;
+    }
+    const std::scoped_lock lock{mutex_};
+    backendStatus_.backend = decoder_->backend();
+    backendStatus_.deviceGeneration = decoder_->deviceGeneration();
+    backendStatus_.cacheEvictCount = cache_.evictionCount();
+    backendStatus_.cacheEntryCount = cache_.entryCount();
+    backendStatus_.cacheRetainedBytes = cache_.retainedBytes();
+}
+
+bool SourceDecodeActor::deviceIsCurrent() const noexcept {
+    return !deviceBroker_ || observedDeviceGeneration_ == deviceBroker_->currentGeneration();
+}
+
 std::optional<SourceDecodeActor::DecodeJob> SourceDecodeActor::takeNextDecodeLocked() {
     const auto take = [](std::deque<DecodeJob>& queue) -> std::optional<DecodeJob> {
         if (queue.empty()) {
@@ -450,6 +485,13 @@ void SourceDecodeActor::run() noexcept { // NOLINT(bugprone-exception-escape): a
         if (!decode.has_value()) {
             continue;
         }
+        refreshDeviceGeneration();
+        if (decode->request.cancellationRequested->load(std::memory_order_acquire) ||
+            (deviceBroker_ && decode->request.context &&
+             decode->request.context->deviceGeneration != observedDeviceGeneration_)) {
+            completeCanceled(std::move(*decode));
+            continue;
+        }
 
         const bool retainInCache = decode->request.priority == SourceDecodePriority::Exact ||
                                    decode->request.priority == SourceDecodePriority::Reverse ||
@@ -464,11 +506,16 @@ void SourceDecodeActor::run() noexcept { // NOLINT(bugprone-exception-escape): a
             // into a bounded reservoir stays nanosecond-scale next to the decode it measures.
             decodeLatencyReservoir_.add(decodeMicroseconds, decodeLatencyStats_);
             decodeLatencyReservoir_.finalizeStats(decodeLatencyStats_);
+            // After a device change an exact seek can reopen its decoder before playback
+            // needs the primary decoder. Report the live backend during that interval.
+            const SoftwareDecoder& activeDecoder =
+                decoderNeedsReopen_ && exactDecoder_ && !exactDecoderNeedsReopen_ ? *exactDecoder_
+                                                                                  : *decoder_;
             backendStatus_ = media::DecoderBackendStatus{
                 .sourceId = sourceId_,
-                .backend = decoder_->backend(),
-                .fallbackReason = decoder_->fallbackReason(),
-                .deviceGeneration = decoder_->deviceGeneration(),
+                .backend = activeDecoder.backend(),
+                .fallbackReason = activeDecoder.fallbackReason(),
+                .deviceGeneration = activeDecoder.deviceGeneration(),
                 .completedDecodeCount = completedDecodeCount_,
                 .cacheHitCount = cacheHitCount_,
                 .exactSeekCount = decoder_->exactSeekCount() +
@@ -516,13 +563,13 @@ void SourceDecodeActor::run() noexcept { // NOLINT(bugprone-exception-escape): a
             // sequential work. A queued successor is also a stop, not a reason to keep walking:
             // it means the caller is stepping faster than one window build, so finishing the
             // walk would delay the step the window was meant to serve.
-            return stopping_ || !controlQueue_.empty() || !exactQueue_.empty() ||
-                   !sequentialQueue_.empty();
+            return !deviceIsCurrent() || stopping_ || !controlQueue_.empty() ||
+                   !exactQueue_.empty() || !sequentialQueue_.empty();
         };
         const auto fillReadAhead = [this, &recordDecode](const SourceDecodeRequest& request,
                                                          const std::size_t frameBytes) {
             if (request.priority != SourceDecodePriority::Sequential ||
-                request.readAheadCount == 0U || frameBytes == 0U) {
+                request.readAheadCount == 0U || frameBytes == 0U || decoderNeedsReopen_) {
                 return;
             }
             const std::size_t cacheFrameCapacity = cache_.capacityBytes() / frameBytes;
@@ -542,7 +589,7 @@ void SourceDecodeActor::run() noexcept { // NOLINT(bugprone-exception-escape): a
                     urgentWorkQueued = stopping_ || !controlQueue_.empty() ||
                                        !exactQueue_.empty() || !sequentialQueue_.empty();
                 }
-                if (urgentWorkQueued ||
+                if (urgentWorkQueued || !deviceIsCurrent() ||
                     request.cancellationRequested->load(std::memory_order_acquire)) {
                     break;
                 }
@@ -588,6 +635,10 @@ void SourceDecodeActor::run() noexcept { // NOLINT(bugprone-exception-escape): a
         };
         cacheKey_.sourceFrame = decode->request.frameId;
         if (std::optional<CachedSourceFrame> cached = cache_.find(cacheKey_)) {
+            if (!deviceIsCurrent()) {
+                completeCanceled(std::move(*decode));
+                continue;
+            }
             {
                 std::scoped_lock lock{mutex_};
                 ++cacheHitCount_;
@@ -678,6 +729,10 @@ void SourceDecodeActor::run() noexcept { // NOLINT(bugprone-exception-escape): a
             static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
                                            std::chrono::steady_clock::now() - decodeStarted)
                                            .count());
+        if (result && !deviceIsCurrent()) {
+            result = domain::Result<DecodedFrame>::failure(
+                actorError(sourceId_, "The graphics device changed before frame delivery."));
+        }
         if (retainInCache && result) {
             cache_.insert(cacheKey_,
                           CachedSourceFrame{

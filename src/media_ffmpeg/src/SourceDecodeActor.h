@@ -118,6 +118,8 @@ private:
     [[nodiscard]] domain::Result<DecodedFrame> decodeReverseTrail(
         SoftwareDecoder& decoder, const SourceDecodeRequest& request, std::size_t depth);
     [[nodiscard]] std::optional<DecodeJob> takeNextDecodeLocked();
+    void refreshDeviceGeneration() noexcept;
+    [[nodiscard]] bool deviceIsCurrent() const noexcept;
     void run() noexcept;
     void cancelQueuedLocked();
     void completeCanceled(DecodeJob job) noexcept;
@@ -135,6 +137,8 @@ private:
 
     domain::SourceId sourceId_;
     std::int64_t sourceFrameCount_ = 0;
+    std::shared_ptr<platform::GraphicsDeviceBroker> deviceBroker_;
+    domain::DeviceGeneration observedDeviceGeneration_{0U};
     std::unique_ptr<SoftwareDecoder> decoder_;
     // Bounded frames use an independent exact decoder so random navigation cannot disturb
     // playback state. It uses software below 50 FPS and D3D11VA for 50/60/120 FPS sources, where

@@ -6,6 +6,7 @@
 #include "dvs/platform/GraphicsDeviceBroker.h"
 
 #include "SoftwareDecoder.h"
+#include "SoftwareDecoderHardwareTests.h"
 #include "SourceFrameCache.h"
 
 #include <algorithm>
@@ -924,36 +925,6 @@ TEST(SoftwareDecoderTests, ReportsWhySoftwareFallbackIsActiveWithoutASharedDevic
     EXPECT_NE(std::dynamic_pointer_cast<const platform::CpuNv12FrameResource>(
                   decoded.value().handle.resource()),
               nullptr);
-}
-
-class SoftwareDecoderHardwareTests : public testing::Test {
-protected:
-    void SetUp() override;
-    std::shared_ptr<platform::GraphicsDeviceBroker> broker =
-        std::make_shared<platform::GraphicsDeviceBroker>();
-};
-
-void SoftwareDecoderHardwareTests::SetUp() {
-    Microsoft::WRL::ComPtr<ID3D11Device> device;
-    Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
-    D3D_FEATURE_LEVEL featureLevel{};
-    const HRESULT created =
-        D3D11CreateDevice(nullptr,
-                          D3D_DRIVER_TYPE_HARDWARE,
-                          nullptr,
-                          D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-                          nullptr,
-                          0U,
-                          D3D11_SDK_VERSION,
-                          device.GetAddressOf(),
-                          &featureLevel,
-                          context.GetAddressOf());
-    if (FAILED(created)) {
-        GTEST_SKIP() << "No hardware D3D11 video device is available.";
-    }
-
-    ASSERT_EQ(broker->adoptQtDevice(device.Get(), context.Get()),
-              platform::GraphicsDeviceBrokerResult::Ready);
 }
 
 TEST_F(SoftwareDecoderHardwareTests, RetainsNv12AndP010D3d11VaSurfacesOnTheSharedDevice) {

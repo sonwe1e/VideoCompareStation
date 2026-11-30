@@ -222,6 +222,9 @@ public:
     AvFramePtr frame;
     AvBufferRefPtr hardwareDevice;
     std::optional<platform::GraphicsDeviceLease> hardwareLease;
+    // A temporary software fallback while the broker has no device can try hardware again
+    // after adoption. A software-only decoder never records a device attempt.
+    std::optional<domain::DeviceGeneration> hardwareAttemptGeneration;
     SwsContextPtr sws;
     platform::Nv12BufferPool bufferPool;
     int streamIndex = -1;
@@ -416,9 +419,11 @@ domain::Status SoftwareDecoder::openInternal(const std::atomic<bool>& cancellati
     } else if (!supportsD3d11Va(decoder)) {
         impl_->fallbackReason = "The FFmpeg decoder does not expose D3D11VA for this codec.";
     } else {
+        impl_->hardwareAttemptGeneration = impl_->deviceBroker->currentGeneration();
         platform::GraphicsDeviceLeaseResult leaseResult = impl_->deviceBroker->tryLease();
         if (leaseResult.status == platform::GraphicsDeviceLeaseStatus::Available &&
             leaseResult.lease) {
+            impl_->hardwareAttemptGeneration = leaseResult.lease->deviceGeneration;
             AvBufferRefPtr hardwareDevice{av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA)};
             if (hardwareDevice != nullptr) {
                 auto* const deviceContext =
@@ -1211,6 +1216,10 @@ domain::DeviceGeneration SoftwareDecoder::deviceGeneration() const noexcept {
                                 : domain::DeviceGeneration{0U};
 }
 
+bool SoftwareDecoder::needsDeviceReopen(const domain::DeviceGeneration generation) const noexcept {
+    return impl_->hardwareAttemptGeneration && *impl_->hardwareAttemptGeneration != generation;
+}
+
 void SoftwareDecoder::requestInterrupt() noexcept {
     // Signal only: this can run on any thread while the decode worker owns every other Impl
     // member. Worker-owned state such as sequentialReady is reset by the worker on its next
@@ -1226,6 +1235,7 @@ void SoftwareDecoder::close() noexcept {
     impl_->codec.reset();
     impl_->hardwareDevice.reset();
     impl_->hardwareLease.reset();
+    impl_->hardwareAttemptGeneration.reset();
     impl_->format.reset();
     impl_->streamIndex = -1;
     impl_->timeBase = AVRational{};

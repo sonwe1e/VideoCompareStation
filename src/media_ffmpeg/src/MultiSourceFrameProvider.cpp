@@ -2,6 +2,7 @@
 
 #include "dvs/application/PlaybackTrace.h"
 #include "dvs/domain/FrameTimeline.h"
+#include "dvs/platform/D3d11DecodedFrameResource.h"
 #include "dvs/platform/FrameBudget.h"
 #include "dvs/platform/GraphicsDeviceBroker.h"
 
@@ -338,15 +339,18 @@ public:
             }
 
             const application::PlaybackRequestContext& playback = request.context.playback;
-            if (!latestFrameContext_.has_value() ||
-                !sameSessionEpoch(*latestFrameContext_, playback)) {
-                latestFrameContext_ = playback;
-            } else if (playback.playbackGeneration.value() <
-                       latestFrameContext_->playbackGeneration.value()) {
-                staleGeneration = true;
+            const bool sameSession =
+                latestFrameContext_.has_value() && sameSessionEpoch(*latestFrameContext_, playback);
+            staleGeneration = (deviceBroker_ && request.context.deviceGeneration !=
+                                                    deviceBroker_->currentGeneration()) ||
+                              (sameSession && playback.playbackGeneration.value() <
+                                                  latestFrameContext_->playbackGeneration.value());
+            if (staleGeneration) {
                 if (operation->requestCancellation(application::CancellationReason::Superseded)) {
                     displaced.push_back(operation);
                 }
+            } else if (!sameSession) {
+                latestFrameContext_ = playback;
             } else if (playback.playbackGeneration != latestFrameContext_->playbackGeneration) {
                 latestFrameContext_ = playback;
                 generationDeltaCount_.fetch_add(1U, std::memory_order_release);
@@ -354,9 +358,7 @@ public:
                 interrupt = cancelActiveOutdatedFrameLocked(playback);
             }
 
-            if (staleGeneration) {
-                // The operation has its one canceled terminal posted after the lock is released.
-            } else {
+            if (!staleGeneration) {
                 switch (request.priority) {
                 case application::FrameRequestPriority::Exact:
                 case application::FrameRequestPriority::Reverse:
@@ -958,6 +960,42 @@ private:
         }
     }
 
+    // Only the provider worker advances this generation. CPU frames can be reused across
+    // devices; any native surface in a set pins the entire set to the device that decoded it.
+    [[nodiscard]] bool acceptsDevice(const std::shared_ptr<ProviderOperation>& operation,
+                                     const application::FrameRequest& request) {
+        if (!deviceBroker_) {
+            return true;
+        }
+        const auto generation = deviceBroker_->currentGeneration();
+        if (generation != setTableDeviceGeneration_) {
+            std::scoped_lock lock(mutex_);
+            const auto removed = std::erase_if(setTable_, [&](const SetTableEntry& entry) {
+                const bool stale = std::ranges::any_of(entry.set.sources(), [&](const auto& slot) {
+                    const auto* surface =
+                        slot.frame ? dynamic_cast<const platform::D3d11DecodedFrameResource*>(
+                                         slot.frame->resource().get())
+                                   : nullptr;
+                    return surface != nullptr && surface->deviceGeneration() != generation;
+                });
+                if (stale) {
+                    setTableRetainedBytes_ -= entry.accountedBytes;
+                }
+                return stale;
+            });
+            frameSetCacheEvictCount_.fetch_add(removed, std::memory_order_release);
+            setTableDeviceGeneration_ = generation;
+            sequentialSetReady_ = false;
+        }
+        if (request.context.deviceGeneration == generation) {
+            return true;
+        }
+        static_cast<void>(
+            operation->requestCancellation(application::CancellationReason::Superseded));
+        postCanceled(operation);
+        return false;
+    }
+
     void cacheSet(const application::FrameRequest& request, const application::FrameSet& set) {
         // Continuous playback has one set in flight and never re-requests an already presented
         // sequential frame. Retaining those CPU resources would make memory grow with playback
@@ -1083,6 +1121,9 @@ private:
         }
         if (!samePlaybackScope(request.context.playback, activeSession_->context)) {
             activeSession_->context = request.context.playback;
+        }
+        if (!acceptsDevice(operation, request)) {
+            return;
         }
         if (const std::optional<application::FrameSet> cached = cachedSet(request)) {
             frameSetCacheHitCount_.fetch_add(1U, std::memory_order_release);
@@ -1276,6 +1317,9 @@ private:
                                                 });
                     });
                 if (submitted != application::PortSubmitResult::Accepted) {
+                    if (!acceptsDevice(operation, request)) {
+                        return;
+                    }
                     postFailed(operation,
                                providerError(domain::MediaErrorCode::kMediaDecodeFailed,
                                              sourceId,
@@ -1336,6 +1380,10 @@ private:
         if (operation->isCanceled()) {
             pendingFrameAssembly_.reset();
             postCanceled(operation);
+            return;
+        }
+        if (!acceptsDevice(operation, request)) {
+            pendingFrameAssembly_.reset();
             return;
         }
         if (request.priority == application::FrameRequestPriority::Prefetch) {
@@ -1405,7 +1453,9 @@ private:
             // Missing is exclusively a mapping-layer result. Decoder failures leave the
             // previously presented FrameSet untouched.
             pendingFrameAssembly_.reset();
-            postFailed(operation, event.completion.result.error());
+            if (acceptsDevice(operation, std::get<application::FrameRequest>(operation->request))) {
+                postFailed(operation, event.completion.result.error());
+            }
             return;
         }
         if (!pendingFrameAssembly_->assembler.complete(application::MappedSourceFrame{
@@ -1574,6 +1624,7 @@ private:
     std::vector<std::unique_ptr<internal::SourceDecodeActor>> decodeActors_;
     std::optional<ActiveSession> activeSession_;
     std::deque<SetTableEntry> setTable_;
+    domain::DeviceGeneration setTableDeviceGeneration_{0U};
     std::size_t setTableRetainedBytes_ = 0U;
     std::uint64_t nextSetAccessOrder_ = 0;
     std::atomic<std::uint64_t> frameSetCacheHitCount_ = 0U;

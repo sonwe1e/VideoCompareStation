@@ -3,6 +3,7 @@
 #include "dvs/application/FrameHandle.h"
 #include "dvs/application/NormalizedFrameFormat.h"
 #include "dvs/domain/FrameTimeline.h"
+#include "dvs/domain/Identifiers.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -80,6 +81,7 @@ public:
     [[nodiscard]] std::optional<CachedSourceFrame> find(const SourceFrameCacheKey& key);
     void erase(const SourceFrameCacheKey& key) noexcept;
     void insert(SourceFrameCacheKey key, CachedSourceFrame frame);
+    void discardObsoleteSurfaces(domain::DeviceGeneration generation) noexcept;
     // Drops all cached content. Callers use this to invalidate frames (decoder close, read-ahead
     // with a one-frame cache); the run's eviction evidence survives, because a content
     // invalidation is not a statistics reset.
@@ -102,7 +104,7 @@ private:
         SourceFrameCacheKey key;
         CachedSourceFrame frame;
         std::size_t bytes = 0U;
-        bool decoderSurface = false;
+        domain::DeviceGeneration surfaceGeneration{0U};
     };
 
     using EntryList = std::list<Entry>;
