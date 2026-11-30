@@ -1826,6 +1826,35 @@ TEST(MainQmlContractTests, SpaceStaysTheGlobalVerbWhileATransportChipHasFocus) {
     EXPECT_FALSE(next->property("activeFocusOnTab").toBool());
 }
 
+// A long menu in a short window must stay inside the window and scroll. The style's content
+// ListView only becomes interactive once the popup is capped, so the cap is the contract.
+TEST(MainQmlContractTests, LongMenuFitsAndScrollsOnAShortWindow) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    // Only the test window, not Main.qml's production minimum height.
+    harness.window->setMinimumHeight(0);
+    harness.window->resize(900, 400);
+    harness.settle();
+
+    auto* const fileMenu = harness.root->findChild<QObject*>(QStringLiteral("fileMenu"));
+    ASSERT_NE(fileMenu, nullptr);
+    fileMenu->setProperty("visible", true);
+    harness.settle();
+    ASSERT_TRUE(fileMenu->property("opened").toBool());
+    auto* const content = fileMenu->property("contentItem").value<QObject*>();
+    ASSERT_NE(content, nullptr);
+    const double menuHeight = fileMenu->property("height").toDouble();
+    const double contentHeight = content->property("contentHeight").toDouble();
+    EXPECT_LE(menuHeight, harness.window->height() - 10.0)
+        << "a menu taller than the window must be capped, not pushed past the edge";
+    EXPECT_GT(contentHeight, content->property("height").toDouble())
+        << "the capped menu must leave its rows scrollable";
+    EXPECT_TRUE(content->property("interactive").toBool())
+        << "the style's content list must scroll once the menu is capped";
+    fileMenu->setProperty("visible", false);
+}
+
 // The help table is taller than a short window. It used to be a bare Column, so the last rows
 // (the static mouse verbs) were pushed past the screen edge with no way to reach them. The table
 // must fit inside the overlay and scroll - with the wheel and with the keyboard.

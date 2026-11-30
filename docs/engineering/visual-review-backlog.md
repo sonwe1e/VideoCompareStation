@@ -318,6 +318,18 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 **方法**：这类“弹窗内容比屏幕高”的缺陷在鼠标大窗口下不可见；审计时先问“最矮窗口 + 最长列表”的组合，
 再决定是否需要滚动容器。QML 的 `Popup` 不会自动裁剪内容，`Column` 也不会。
 
+### 长菜单在矮窗口溢出（2026-12-01 第十一批，已修）
+
+用同一方法查菜单：400 px 高的窗口里，文件菜单高 465 px，最后几行被推出窗口，样式的内容
+`ListView` 因为 `contentHeight == height` 不进入可滚动状态。
+
+| 修复 | 证据 |
+|---|---|
+| `VcsMenu` 把高度封顶写进 **`implicitHeight`**：`QQuickMenu` 打开时会用 implicitHeight 赋值 height（会替换普通 `height` 绑定），所以封顶必须落在 implicitHeight 上；封顶后样式的 ListView 自动 `interactive`，滚轮/键盘可滚动。保留 160 px 下限，避免布局早期 `parent.height == 0` 时算出负尺寸（曾导致弹窗尺寸协商卡死、用例 120 s 超时）。 | 用例 `LongMenuFitsAndScrollsOnAShortWindow`：900×400 窗口里菜单高度 ≤ 窗口 − 10、`contentHeight > height`、`interactive == true`；负向控制（去掉封顶）报 `actual: 465 vs 390`。菜单/快捷键/帮助相关 15 项合同用例全过，`ui.MainQmlContractTests` 全量串行 **202/202**。 |
+
+**教训**：Qt 的 Menu 用 implicitHeight 决定打开尺寸，直接改 `height` 会被打开逻辑覆盖；
+排查“改了没效果”时先确认属性是否被上层命令式赋值覆盖。
+
 ## 后续能力与更新规则
 
 未启动的运动/纹理/时间指标、配方批处理、标签变换接线、数据谱系等继续保留在

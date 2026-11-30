@@ -26,6 +26,17 @@ Menu {
     bottomMargin: 6
     padding: 6
     width: control.menuWidth
+    // A menu taller than the window used to push its last rows past the screen edge with no
+    // way to reach them. QQuickMenu sizes itself from implicitHeight when it opens (an
+    // imperative assignment that replaces a plain `height` binding), so the cap has to live
+    // in implicitHeight. The style's content ListView then turns interactive and scrolls.
+    // The floor keeps a popup that is still being laid out from getting a negative size.
+    implicitHeight: {
+        const natural = control.implicitContentHeight + control.topPadding + control.bottomPadding;
+        if (!control.parent || control.parent.height <= 0)
+            return natural;
+        return Math.min(natural, Math.max(160, control.parent.height - 24));
+    }
     popupType: Popup.Window
     cascade: true
     focus: true
