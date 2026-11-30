@@ -958,6 +958,7 @@ private:
     }
 
     void resetToEmpty() {
+        resetPlaybackRunAccounting();
         state_.sessionState = domain::SessionState::kEmpty;
         state_.playbackState = domain::PlaybackState::kPaused;
         state_.displayedFrame.reset();
@@ -1059,6 +1060,7 @@ private:
         if (failed.phase == PendingPhase::kOpeningProvider ||
             failed.phase == PendingPhase::kOpeningFirstFrame ||
             failed.phase == PendingPhase::kClosingProvider) {
+            resetPlaybackRunAccounting();
             sources_.reset();
             state_.validatedComparison.reset();
             compatibilityReport_.reset();
@@ -2014,8 +2016,9 @@ private:
                                                playbackRunPlanToPublish_);
     }
 
-    // E03: resets the run-scoped accounting at PlaybackRun start (mirrors the skip counters).
     void resetPlaybackRunAccounting() noexcept {
+        playbackRunSkippedFrameSets_ = 0U;
+        playbackRunPresentedFrames_ = 0U;
         playbackRunLateFrameSets_ = 0U;
         playbackRunSteadyMediaMicroseconds_ = 0U;
         playbackRunSteadyWallMicroseconds_ = 0U;
@@ -2274,8 +2277,6 @@ private:
             // E3: resume continues the saved walk direction; a fresh interval walk starts +1.
             .rangeDirection = playbackRangeResumeDirection_.value_or(1),
         };
-        playbackRunSkippedFrameSets_ = 0U;
-        playbackRunPresentedFrames_ = 0U;
         resetPlaybackRunAccounting();
         lastPlaybackProjectionAt_ = playbackRun_->wallAnchor;
         state_.lastError.reset();
@@ -3882,6 +3883,11 @@ private:
         static_cast<void>(dependencies_.deadlineScheduler->cancel(*pending_->presentationTimerId));
         const CommandContext command = pending_->command;
         const bool rollbackAttempt = pending_->rollbackAttempt;
+        if (pending_->phase == PendingPhase::kOpeningFirstFrame && !rollbackAttempt) {
+            // Only a committed replacement owns a new reporting interval. A failed open
+            // restores the old clip together with the run evidence from before the attempt.
+            resetPlaybackRunAccounting();
+        }
         const std::optional<CommandOutcome> terminalOutcomeOverride =
             pending_->terminalOutcomeOverride;
         const std::optional<domain::MediaError> terminalErrorOverride =
@@ -5163,7 +5169,7 @@ private:
     std::uint64_t playbackRunPresentedFrames_ = 0U;
     // E03 run accounting: published-later-than-planned sets and the steady media/wall totals.
     // Run-scoped values survive run teardown (like the skip counters) so a snapshot taken after
-    // pause still reports the finished interval; they reset when the next PlaybackRun starts.
+    // pause still reports the finished interval of the current clip.
     std::uint64_t playbackLateFrameSets_ = 0U;
     std::uint64_t playbackRunLateFrameSets_ = 0U;
     std::uint64_t playbackRunSteadyMediaMicroseconds_ = 0U;

@@ -5934,6 +5934,59 @@ TEST(PlaybackCoordinatorTests, CatchUpSkipAndLateAttributionCoexist) {
               static_cast<std::uint64_t>(expectedLatenessMicroseconds));
     EXPECT_EQ(after->playbackRunPlanToPublishLatency.maxMicroseconds,
               static_cast<std::uint64_t>(expectedLatenessMicroseconds));
+
+    // The same runtime keeps reviewing the old clip if opening a replacement fails.
+    // Only a committed new clip starts with no playback sample of its own.
+    ASSERT_TRUE(after->validatedComparison);
+    const auto oldSources = after->validatedComparison->sources();
+    std::vector<domain::ComparisonSource> replacement{oldSources.begin(), oldSources.end()};
+    replacement.front().descriptor.normalizedPath = "next.mp4";
+    for (const bool failOpen : {true, false}) {
+        const auto openIndex = provider->openRequestCount();
+        const auto frameIndex = provider->frameRequestCount();
+        const auto publishedIndex = render->publishedCount();
+        ASSERT_EQ(coordinator->submit(OpenDirectComparisonCommand{
+                      .context = commandContext(coordinator, domain::CommandId{failOpen ? 3U : 4U}),
+                      .sources = replacement,
+                  }),
+                  PortSubmitResult::Accepted);
+        ASSERT_TRUE(provider->waitForOpenRequestCount(openIndex + 1U));
+        auto open = provider->openRequest(openIndex);
+        ASSERT_TRUE(open);
+        if (failOpen) {
+            ASSERT_TRUE(provider->postOpenFailed(
+                *open,
+                domain::makeMediaError(domain::MediaErrorCode::kMediaDecodeFailed,
+                                       domain::MediaOperation::kMediaDecode,
+                                       std::nullopt,
+                                       true,
+                                       "replacement open failed")));
+            ASSERT_TRUE(provider->waitForOpenRequestCount(openIndex + 2U));
+            open = provider->openRequest(openIndex + 1U);
+            ASSERT_TRUE(open);
+        }
+        ASSERT_TRUE(provider->postOpenSucceeded(*open));
+        ASSERT_TRUE(provider->waitForFrameRequestCount(frameIndex + 1U));
+        const auto first = provider->frameRequest(frameIndex);
+        ASSERT_TRUE(first);
+        ASSERT_TRUE(provider->postFrameReady(*first, makeFrameSet(first->frameId)));
+        ASSERT_TRUE(render->waitForPublishedCount(publishedIndex + 1U));
+        presentPublished(coordinator, render, publishedIndex);
+        ASSERT_TRUE(provider->postFrameSucceeded(*first));
+        const auto terminal = waitForTerminals(coordinator, 1U);
+        ASSERT_EQ(terminal.size(), 1U);
+        EXPECT_EQ(terminal.front().outcome,
+                  failOpen ? CommandOutcome::Failed : CommandOutcome::Succeeded);
+        const auto current = coordinator->snapshot();
+        ASSERT_EQ(current->sessionState, domain::SessionState::kReady);
+        EXPECT_EQ(current->playbackRunPresentedFrames, failOpen ? 1U : 0U);
+        EXPECT_EQ(current->playbackRunSkippedFrameSets, failOpen ? 10U : 0U);
+        EXPECT_EQ(current->playbackRunLateFrameSets, failOpen ? 1U : 0U);
+        EXPECT_EQ(current->playbackRunPlanToPublishLatency.count, failOpen ? 1U : 0U);
+        EXPECT_EQ(current->playbackRunSteadySpeedRatio,
+                  failOpen ? after->playbackRunSteadySpeedRatio : 0.0);
+        EXPECT_EQ(current->playbackSkippedFrameSets, after->playbackSkippedFrameSets);
+    }
 }
 
 // ---------------------------------------------------------------------------
