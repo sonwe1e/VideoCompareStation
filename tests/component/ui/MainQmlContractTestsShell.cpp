@@ -1889,6 +1889,14 @@ TEST(MainQmlContractTests, ShortcutHelpFitsAndScrollsOnAShortWindow) {
     harness.settle();
     ASSERT_TRUE(shortcutHelp->property("opened").toBool());
 
+    // The header hint must name both ways out now that "?" toggles the overlay.
+    auto* const dismissHint =
+        harness.root->findChild<QObject*>(QStringLiteral("shortcutHelpDismissHint"));
+    ASSERT_NE(dismissHint, nullptr);
+    const QString hintText = dismissHint->property("text").toString();
+    EXPECT_TRUE(hintText.contains(QStringLiteral("Esc"))) << qPrintable(hintText);
+    EXPECT_TRUE(hintText.contains(QStringLiteral("?"))) << qPrintable(hintText);
+
     auto* const scroll = harness.root->findChild<QObject*>(QStringLiteral("shortcutHelpScroll"));
     ASSERT_NE(scroll, nullptr);
     const double viewHeight = scroll->property("height").toDouble();

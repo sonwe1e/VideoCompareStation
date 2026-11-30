@@ -107,7 +107,8 @@ Popup {
                     font.weight: Font.DemiBold
                 }
                 Label {
-                    text: qsTr("Esc 关闭")
+                    objectName: "shortcutHelpDismissHint"
+                    text: qsTr("Esc / ? 关闭")
                     color: Theme.mutedText
                     font.pixelSize: Theme.fontSecondary
                     anchors {
