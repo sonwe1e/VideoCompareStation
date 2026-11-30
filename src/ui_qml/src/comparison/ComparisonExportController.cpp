@@ -7,8 +7,6 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QList>
-#include <QMimeData>
-#include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSaveFile>
@@ -142,13 +140,10 @@ bool ComparisonExportController::copyComparison(QQuickItem* const picture) {
         return false;
     }
     auto* const clipboard = QGuiApplication::clipboard();
-    QPointer<QMimeData> payload = new QMimeData;
-    payload->setImageData(capture);
-    clipboard->setMimeData(payload.data());
-    // Qt's Windows backend destroys the submitted payload if OleSetClipboard fails and
-    // returns that exact object from mimeData() while it owns the clipboard. Checking its
-    // identity verifies this write without reading or encoding the bitmap again.
-    if (!payload || clipboard->mimeData() != payload.data()) {
+    clipboard->setImage(capture);
+    // Qt's Windows backend replaces its previous OLE object on every setImage and clears
+    // the replacement if OleSetClipboard fails. Ownership checks this write without a readback.
+    if (!clipboard->ownsClipboard()) {
         setStatus(tr("剪贴板未接受对比图，请重试。"));
         return false;
     }
