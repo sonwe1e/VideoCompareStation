@@ -15,6 +15,7 @@
 
 #include "dvs/ui/ColorClipboardController.h"
 #include "dvs/ui/GraphicsBackend.h"
+#include "dvs/ui/ImageFolderPairModel.h"
 #include "dvs/ui/ImageReviewController.h"
 #include "dvs/ui/QmlTypeRegistration.h"
 #include "dvs/ui/ReviewImageProvider.h"
@@ -125,10 +126,24 @@ class ImageWorkspaceFixture final : public QObject {
     Q_OBJECT
     Q_PROPERTY(dvs::ui::ImageReviewController* controller READ controller CONSTANT)
     Q_PROPERTY(dvs::ui::ColorClipboardController* clipboard READ clipboard CONSTANT)
+    Q_PROPERTY(dvs::ui::ImageFolderPairModel* pairModel READ pairModel CONSTANT)
     Q_PROPERTY(QString evidenceDirectory READ evidenceDirectory CONSTANT)
 
 public:
-    explicit ImageWorkspaceFixture(QObject* parent = nullptr) : QObject(parent) {}
+    explicit ImageWorkspaceFixture(QObject* parent = nullptr) : QObject(parent) {
+        // The sidebar drives the real model; the synchronous opener records the row and
+        // reports success so a keyboard commit is observable without a controller pair.
+        pairModel_.setPairOpener([this](const QUrl&, const QUrl&, const int row) {
+            lastOpenedPair_ = row;
+            return QString();
+        });
+        // Single-sided rows use the async protocol: return a request id, then finish from
+        // the test through finishSingleSideOpen() so pending -> committed is exercised.
+        pairModel_.setSingleSideOpener([this](const QUrl&, const int row, QString*) {
+            lastSingleSideRow_ = row;
+            return 1;
+        });
+    }
 
     [[nodiscard]] QString evidenceDirectory() const {
         return qEnvironmentVariable("DVS_REVIEW_EVIDENCE_DIR");
@@ -139,6 +154,57 @@ public:
     }
     [[nodiscard]] ColorClipboardController* clipboard() noexcept {
         return &clipboard_;
+    }
+    [[nodiscard]] dvs::ui::ImageFolderPairModel* pairModel() noexcept {
+        return &pairModel_;
+    }
+
+    // Two temp folders for the folder-pair sidebar: a.png/b.png/c.png on both sides plus a
+    // left-only d.png, so the list holds three complete rows and one one-sided row.
+    Q_INVOKABLE bool loadPairFolders() {
+        if (!pairDir_.isValid()) {
+            return false;
+        }
+        const QString left = pairDir_.filePath(QStringLiteral("left"));
+        const QString right = pairDir_.filePath(QStringLiteral("right"));
+        if (!QDir{}.mkpath(left) || !QDir{}.mkpath(right)) {
+            return false;
+        }
+        const auto write = [](const QString& directory, const QString& name) {
+            QFile file{QDir{directory}.filePath(name)};
+            if (!file.open(QIODevice::WriteOnly)) {
+                return false;
+            }
+            static_cast<void>(file.write("x"));
+            return true;
+        };
+        for (const QString& name :
+             {QStringLiteral("a.png"), QStringLiteral("b.png"), QStringLiteral("c.png")}) {
+            if (!write(left, name) || !write(right, name)) {
+                return false;
+            }
+        }
+        if (!write(left, QStringLiteral("d.png"))) {
+            return false;
+        }
+        return pairModel_.loadFolders(QUrl::fromLocalFile(left), QUrl::fromLocalFile(right));
+    }
+
+    Q_INVOKABLE void clearPairModel() {
+        pairModel_.clear();
+        lastOpenedPair_ = -1;
+        lastSingleSideRow_ = -1;
+    }
+
+    [[nodiscard]] Q_INVOKABLE int lastOpenedPair() const noexcept {
+        return lastOpenedPair_;
+    }
+    [[nodiscard]] Q_INVOKABLE int lastSingleSideRow() const noexcept {
+        return lastSingleSideRow_;
+    }
+
+    Q_INVOKABLE void finishSingleSideOpen() {
+        pairModel_.completeSingleSideOpen(1, true, QString());
     }
 
     // The suite's baseline pair: 64x64 solids A=(120,130,140,255), B=(122,128,140,255).
@@ -256,8 +322,12 @@ private:
 
     ImageReviewController controller_;
     ColorClipboardController clipboard_;
+    dvs::ui::ImageFolderPairModel pairModel_;
     QTemporaryDir tempDir_;
+    QTemporaryDir pairDir_;
     int highDepthSerial_ = 0;
+    int lastOpenedPair_ = -1;
+    int lastSingleSideRow_ = -1;
 };
 
 class ImageWorkspaceQmlTestSetup final : public QObject {

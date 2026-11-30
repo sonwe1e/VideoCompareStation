@@ -150,6 +150,20 @@ Item {
         sidebarVisible: false
     }
 
+    // The pair sidebar is exercised on its own: the workspace's folder flow needs the real
+    // model wired to the controller, which this suite does not own. The fixture loads two
+    // temp folders into a real ImageFolderPairModel so the rows are real delegates.
+    Dvs.FolderPairSidebar {
+        id: pairSidebarTest
+
+        objectName: "pairSidebarTest"
+        width: 250
+        height: 420
+        visible: false
+        pairModel: fixture.pairModel
+        hasFolders: true
+    }
+
     TestCase {
         name: "ImageWorkspaceManual"
         when: windowShown
@@ -2159,6 +2173,77 @@ Item {
             tryVerify(() => !snap50.activeFocus);
             compare(snap50.border.width, 1, "an unfocused chip keeps the neutral border");
             imageReview.compareMode = 0;
+        }
+
+        // The folder-pair sidebar was pointer-only: rows had no focus target, no Enter path
+        // and no accessible identity, so a folder walk could not be completed from the
+        // keyboard. The list is now a Tab stop with its own cursor, Enter/Space activation
+        // and per-row ListItem roles.
+        function test_folder_pair_sidebar_is_keyboard_reachable_and_opens_rows() {
+            verify(fixture.loadPairFolders());
+            pairSidebarTest.visible = true;
+            // finally: a failed assertion must not leave the sidebar covering the stage, or
+            // every later pointer case in this suite would click the sidebar instead.
+            try {
+                const list = findChild(pairSidebarTest, "folderPairList");
+                verify(list !== null);
+                tryCompare(list, "count", 4);
+                compare(list.activeFocusOnTab, true, "the pair list must be a Tab stop");
+                compare(list.Accessible.role, Accessible.List);
+                let selected = 0;
+                pairSidebarTest.pairSelected.connect(() => selected++);
+
+                list.forceActiveFocus(Qt.TabFocusReason);
+                tryVerify(() => list.activeFocus);
+                compare(pairSidebarTest.navigationRow, 0, "focus starts the cursor on the first row");
+
+                tryVerify(() => findChild(pairSidebarTest, "folderPairRowFocus-0") !== null, 5000,
+                    "the list must materialize its row delegates");
+                const ring0 = findChild(pairSidebarTest, "folderPairRowFocus-0");
+                const ring1 = findChild(pairSidebarTest, "folderPairRowFocus-1");
+                verify(ring0 !== null && ring1 !== null);
+                tryVerify(() => ring0.border.width === 2, 5000, "the cursor ring lights row 0");
+
+                keyClick(Qt.Key_Down);
+                compare(pairSidebarTest.navigationRow, 1);
+                tryVerify(() => ring1.border.width === 2 && ring0.border.width === 0, 5000,
+                    "the ring follows the cursor");
+                keyClick(Qt.Key_End);
+                compare(pairSidebarTest.navigationRow, 3);
+                keyClick(Qt.Key_Home);
+                compare(pairSidebarTest.navigationRow, 0);
+
+                // Return opens a complete row through the model's committed-selection protocol.
+                keyClick(Qt.Key_Return);
+                compare(fixture.lastOpenedPair(), 0);
+                tryCompare(pairSidebarTest, "currentRow", 0);
+                compare(selected, 1);
+
+                // A one-sided row opens the side that exists (async protocol, then terminal).
+                keyClick(Qt.Key_End);
+                compare(pairSidebarTest.navigationRow, 3);
+                keyClick(Qt.Key_Space);
+                compare(fixture.lastSingleSideRow(), 3);
+                compare(fixture.pairModel.pendingPair, 3);
+                compare(selected, 2);
+                fixture.finishSingleSideOpen();
+                tryCompare(pairSidebarTest, "currentRow", 3);
+
+                // Escape clears the cursor without touching the committed selection.
+                keyClick(Qt.Key_Escape);
+                compare(pairSidebarTest.navigationRow, -1);
+                compare(pairSidebarTest.currentRow, 3);
+
+                // The delegate carries the accessible row identity the list role promises.
+                const row3 = findChild(pairSidebarTest, "folderPairRow-3");
+                verify(row3 !== null);
+                compare(row3.Accessible.role, Accessible.ListItem);
+                verify(String(row3.Accessible.name).length > 0);
+                compare(row3.Accessible.selected, true);
+            } finally {
+                pairSidebarTest.visible = false;
+                fixture.clearPairModel();
+            }
         }
 
         // ---- Gain: inline chips on a wide strip, dropdown fallback below ------------------------

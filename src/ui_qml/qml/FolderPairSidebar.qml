@@ -37,6 +37,28 @@ Rectangle {
     readonly property string rightFolderPathText: pairModel && pairModel.rightFolderPath !== undefined ? String(pairModel.rightFolderPath) : ""
     readonly property string modelErrorText: pairModel && pairModel.errorText !== undefined ? String(pairModel.errorText) : ""
 
+    // Keyboard cursor. It is deliberately separate from currentRow: that one follows the
+    // pair the canvas actually committed, while this one only says where Return would go.
+    // -1 means the list does not hold focus (or the user cleared the cursor with Escape).
+    property int navigationRow: -1
+
+    // Return/Enter/Space on a row: a complete row opens its pair, a one-sided row opens the
+    // side that exists - the same two verbs the pointer row offers.
+    function activateRow(row) {
+        if (!pairModel || row < 0 || row >= pairModel.pairCount)
+            return;
+        const urls = pairModel.pairUrlsAt(row);
+        if (urls && urls.hasBoth)
+            selectRow(row);
+        else
+            openMissingSide(row);
+    }
+
+    onNavigationRowChanged: {
+        if (navigationRow >= 0)
+            pairList.positionViewAtIndex(navigationRow, ListView.Contain);
+    }
+
     function selectRow(row) {
         if (!pairModel || row < 0 || row >= pairModel.pairCount)
             return;
@@ -223,6 +245,12 @@ Rectangle {
                     anchors.fill: parent
                     model: control.pairModel
                     boundsBehavior: Flickable.StopAtBounds
+                    // Arrows drive the sidebar's own cursor; the committed row drives the
+                    // highlight, so the view must never rewrite currentIndex itself.
+                    keyNavigationEnabled: false
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.List
+                    Accessible.name: qsTr("配对列表")
                     // T6: the committed selection drives currentIndex so the highlighted row
                     // and the auto-scroll below stay on the pair the canvas actually shows.
                     currentIndex: control.currentRow
@@ -230,6 +258,41 @@ Rectangle {
                     onCurrentIndexChanged: {
                         if (pairList.currentIndex >= 0)
                             pairList.positionViewAtIndex(pairList.currentIndex, ListView.Contain);
+                    }
+                    onActiveFocusChanged: {
+                        if (activeFocus) {
+                            control.navigationRow = Math.max(0, control.currentRow);
+                            if (control.navigationRow >= count)
+                                control.navigationRow = count - 1;
+                        } else {
+                            control.navigationRow = -1;
+                        }
+                    }
+                    Keys.onPressed: event => {
+                        const last = count - 1;
+                        if (last < 0) {
+                            event.accepted = false;
+                        } else if (event.key === Qt.Key_Down) {
+                            control.navigationRow = Math.min(last, Math.max(0, control.navigationRow) + 1);
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Up) {
+                            control.navigationRow = Math.max(0, Math.max(0, control.navigationRow) - 1);
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Home) {
+                            control.navigationRow = 0;
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_End) {
+                            control.navigationRow = last;
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                            control.activateRow(control.navigationRow);
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Escape) {
+                            control.navigationRow = -1;
+                            event.accepted = true;
+                        } else {
+                            event.accepted = false;
+                        }
                     }
 
                     delegate: Rectangle {
@@ -242,6 +305,16 @@ Rectangle {
                         required property bool hasBoth
                         required property bool caseConflict
                         required property string caseConflictDetail
+
+                        // Keyboard target: the ring shows only while the list holds focus, so
+                        // the committed-row fill and the cursor never argue.
+                        readonly property bool navigationTarget: pairList.activeFocus && pairRow.index === control.navigationRow
+
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: pairRow.hasBoth ? pairRow.fileName : pairRow.fileName + " · " + (pairRow.hasLeft ? qsTr("仅 A") : qsTr("仅 B"))
+                        Accessible.selected: pairRow.index === control.currentRow
+                        Accessible.focusable: true
+                        Accessible.onPressAction: control.activateRow(pairRow.index)
 
                         objectName: "folderPairRow-" + index
                         width: pairList.width
@@ -344,6 +417,15 @@ Rectangle {
                         VcsToolTip {
                             visible: rowHover.hovered
                             text: pairRow.hasBoth ? pairRow.fileName : qsTr("查看存在的一侧：%1").arg(pairRow.fileName)
+                        }
+
+                        Rectangle {
+                            objectName: "folderPairRowFocus-" + pairRow.index
+                            anchors.fill: parent
+                            radius: pairRow.radius
+                            color: "transparent"
+                            border.width: pairRow.navigationTarget ? 2 : 0
+                            border.color: Theme.focus
                         }
 
                         MouseArea {

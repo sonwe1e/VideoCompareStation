@@ -237,10 +237,23 @@ wrapper 却留下 ctest 继续跑并占住 preset 锁，后续命令报“另一
 `visualFocus`/可跟踪的 `focusReason`，chip 的环因此按 `FocusRing.js` 注释里的“指针区从不取焦”
 例外使用 `activeFocus`。
 
-**图片工作区仍未处理**（同一审计，`file:line` 已核，下一批候选）：
+### 文件夹配对侧栏键盘路径（2026-12-01 第四批，已修）
 
-- 文件夹配对侧栏列表不可聚焦、无 Enter 打开、无 `Accessible` 角色与行焦点
-  （`FolderPairSidebar.qml`），与视频侧栏契约不一致。
+配对侧栏此前只有指针路径：行不可聚焦、没有 Enter 打开、没有 `Accessible` 角色，键盘用户
+无法完成一次文件夹走查。
+
+| 修复 | 证据 |
+|---|---|
+| 列表成为 Tab 停靠点（`keyNavigationEnabled: false` 防止视图改写 `currentIndex`，`Accessible.List`），自带键盘游标 `navigationRow`，与画布已提交的 `currentRow` 分离：上下/Home/End 移动、Return/键盘回车/Space 打开、Escape 清除；游标行画 2 px `Theme.focus` 环。 | 用例 `test_folder_pair_sidebar_is_keyboard_reachable_and_opens_rows`（真实 `ImageFolderPairModel` + 两个临时文件夹、4 行）；负向控制把 `activeFocusOnTab` 置 false 后该用例在“列表必须是 Tab 停靠点”断言转红。 |
+| 完整行走 `openPairAt` 的已提交协议（Return 后 `currentRow` 前进、`pairSelected` 一次）；单侧行走异步 `openSingleSideAt`（pending → 终态），Escape 不改变已提交选择。 | 同一用例：Return 打开第 0 行、`pendingPair` 3 后终态 `currentRow` 3；行委托带 `Accessible.ListItem`、名称与 `selected`。 |
+
+**验收（第四批）**：`ui.ImageWorkspaceManual` 通过（86 条函数）；受影响的
+`ui.MainQmlContractTests.*Image/Folder/Fade/Wipe` 子集通过（55 项）；QML format/lint 与
+C++ format-check 通过，`lint-changed` 覆盖新增的测试宿主代码。
+
+**图片工作区审计已清空**：淡化键盘路径与配对侧栏键盘路径都已修复，`file:line` 候选清单
+不再有未处理项；后续候选回到第一批的全局清单（Space 双重归属、阶段覆盖层圆角尺度、
+组合弹窗行动效等）。
 
 ## 后续能力与更新规则
 
