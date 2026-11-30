@@ -53,8 +53,11 @@
 - 已排除：**外壳注册**（`DVS_DISABLE_SHELL_REGISTRATION=1` 时 1744 / 2355 / 1723 ms，与默认
   1855 / 1744 / 1733 ms 无差别）与 **GPU 初始化**（`QSG_RHI_BACKEND=software` 1889 / 1768 / 1751 ms，
   d3d11 1731 / 1770 / 1759 ms，同样无差别）。
-- 剩余：QML 场景构建与首帧。下一步要么用 QML profiler 定位最大的构建块，要么把侧栏/检查器
-  改成 `Loader` 延迟加载；后者需要视觉回归验证，收益要先量化。
+- 剩余：QML 场景构建与首帧。已确认 `TabbedInspector`（1286 行 + 子组件）是**急切实例化**的
+  直接子项（`id: alignmentBar`），默认隐藏却仍参与构建；把它改成 `Loader` 是最大的候选收益。
+  阻碍：`alignmentBar` 的 id 被布局数学引用（改成 `alignmentBar.item` 会在加载前变 null），
+  且合同用例按 objectName 直接寻址检查器条目，需要先加载再断言。收益要先量化，改动需要完整
+  视觉回归，因此留给独立线程。
 - 风险：中；验证：同一测量脚本三次取中位数，且不回归 `ui`/`Playback` 组。
 
 ## 8. 其他已记录、暂不行动的事项
