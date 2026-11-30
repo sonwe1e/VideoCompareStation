@@ -47,15 +47,18 @@ Item {
     // so a contract case can assert them without reaching into attached-property internals.
     readonly property string slotName: viewport.slot === 3 ? qsTr("对比视图 B") : viewport.slot === 4 ? qsTr("差异视图") : qsTr("主视图 A")
     readonly property string accessibleName: viewport.title.length > 0 ? qsTr("%1 · %2").arg(viewport.slotName).arg(viewport.title) : viewport.slotName
-    readonly property string accessibleDescription: viewport.imageUrl.length > 0 ? qsTr("已载入图像，适配比例 %1%").arg(Math.round(viewport.fitScale * 100)) : qsTr("尚无图像")
+    readonly property string accessibleDescription: {
+        if (viewport.imageUrl.length === 0)
+            return qsTr("尚无图像");
+        if (!previewImage || previewImage.status !== Image.Ready)
+            return qsTr("图像尚未就绪");
+        return qsTr("已载入图像，缩放 %1").arg(viewport.workspace.imageScaleLabel(previewImage));
+    }
     Accessible.role: Accessible.Pane
     Accessible.name: viewport.accessibleName
     Accessible.description: viewport.accessibleDescription
 
     readonly property alias image: previewImage
-    // Fit scale of the displayed image (fit-window base), forwarded so the workspace
-    // status bar can report the physical display percentage.
-    readonly property real fitScale: previewImage ? previewImage.fitScale : 1
 
     function refreshHover() {
         if (viewport.visible && viewportMouseArea.containsMouse)
@@ -111,7 +114,7 @@ Item {
         fillMode: Image.Stretch
         asynchronous: false
         cache: false
-        smooth: viewport.workspace.zoom <= 2
+        smooth: viewport.workspace.imageUsesSmoothSampling(previewImage)
         // Coalesce geometry updates so a stationary pointer still describes the pixel
         // currently underneath it after zoom, pan, crop, rotate or undo.
         onXChanged: Qt.callLater(viewport.refreshHover)

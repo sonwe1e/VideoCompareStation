@@ -125,9 +125,14 @@ class ImageWorkspaceFixture final : public QObject {
     Q_OBJECT
     Q_PROPERTY(dvs::ui::ImageReviewController* controller READ controller CONSTANT)
     Q_PROPERTY(dvs::ui::ColorClipboardController* clipboard READ clipboard CONSTANT)
+    Q_PROPERTY(QString evidenceDirectory READ evidenceDirectory CONSTANT)
 
 public:
     explicit ImageWorkspaceFixture(QObject* parent = nullptr) : QObject(parent) {}
+
+    [[nodiscard]] QString evidenceDirectory() const {
+        return qEnvironmentVariable("DVS_REVIEW_EVIDENCE_DIR");
+    }
 
     [[nodiscard]] ImageReviewController* controller() noexcept {
         return &controller_;

@@ -839,14 +839,22 @@ TEST(MainQmlContractTests, ImageFadeSliderInterpolatesBothImagesOnTheSelectedBac
             }
         }
     }
-    // A changes between source columns 31/32 and B between rows 31/32. Sample inside
-    // both sides of each edge while they are magnified and safely inside the viewport.
+    // The small image is already magnified at fit. The physical pixel footprint drives
+    // both automatic sampling and the grid, even at the neutral relative zoom.
     ASSERT_TRUE(workspace->setProperty("backgroundMode", 2));
-    harness.imageReview.restoreObservationPosition(3.0, 0.58, 0.58);
     harness.imageReview.setFadePosition(0.5);
     harness.settle();
+    ASSERT_DOUBLE_EQ(harness.imageReview.zoom(), 1.0);
+    ASSERT_FALSE(workspace->property("trueSize").toBool());
+    ASSERT_FALSE(workspace->property("pixelGridEnabled").toBool());
     const QImage magnified = harness.window->grabWindow();
     ASSERT_FALSE(magnified.isNull());
+    ASSERT_GT(overlay->property("drawWidth").toReal() / 48.0 * magnified.width() /
+                  harness.window->width(),
+              8.0);
+    ASSERT_GT(overlay->property("drawHeight").toReal() / 48.0 * magnified.height() /
+                  harness.window->height(),
+              8.0);
     const auto checkEdge = [&](const double x, const double y, const int red, const int blue) {
         const auto pixel = atSource(magnified, x, y);
         ASSERT_TRUE(magnified.rect().contains(pixel));
@@ -860,6 +868,36 @@ TEST(MainQmlContractTests, ImageFadeSliderInterpolatesBothImagesOnTheSelectedBac
     checkEdge(32.2, 24.0, 128, 64);
     checkEdge(24.0, 31.8, 64, 64);
     checkEdge(24.0, 32.2, 64, 128);
+    auto* const gridButton =
+        workspace->findChild<QQuickItem*>(QStringLiteral("imagePixelGridButton"));
+    auto* const grid = overlay->findChild<QQuickItem*>(QStringLiteral("imagePixelGrid-fade"));
+    ASSERT_NE(gridButton, nullptr);
+    ASSERT_NE(grid, nullptr);
+    ASSERT_TRUE(gridButton->isVisible());
+    QTest::mouseClick(harness.window,
+                      Qt::LeftButton,
+                      Qt::NoModifier,
+                      gridButton->mapToScene(gridButton->boundingRect().center()).toPoint());
+    harness.settle();
+    ASSERT_TRUE(workspace->property("pixelGridEnabled").toBool());
+    EXPECT_TRUE(grid->isVisible());
+    const QImage gridded = harness.window->grabWindow();
+    ASSERT_FALSE(gridded.isNull());
+    // Both inputs are opaque and uniform here. Only the new vertical grid line darkens
+    // this physical-pixel strip; its exact raster position depends on the window DPR.
+    const QPoint line = atSource(gridded, 38.0, 38.5);
+    int darkest = 255;
+    for (int dx = -2; dx <= 2; ++dx) {
+        const QPoint pixel = line + QPoint{dx, 0};
+        ASSERT_TRUE(gridded.rect().contains(pixel));
+        EXPECT_NEAR(magnified.pixelColor(pixel).red(), 128, 2);
+        darkest = std::min(darkest, gridded.pixelColor(pixel).red());
+    }
+    EXPECT_LT(darkest, 100);
+    if (!evidence.isEmpty()) {
+        EXPECT_TRUE(magnified.save(QDir(evidence).filePath(QStringLiteral("fit-nearest.png"))));
+        EXPECT_TRUE(gridded.save(QDir(evidence).filePath(QStringLiteral("fit-grid.png"))));
+    }
 }
 
 TEST(MainQmlContractTests, SameNamedVideoSourcesExposeParentLabels) {

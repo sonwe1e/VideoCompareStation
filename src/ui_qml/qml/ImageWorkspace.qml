@@ -696,20 +696,36 @@ Rectangle {
         return imageFileExtensions.indexOf(ext) >= 0;
     }
 
-    // Physical-percent of the active display scale: true-size is 1 image px per physical
-    // px (100%), fit shows the actual physical percentage of the fitted image.
-    readonly property real displayPercent: {
-        if (!imageReview || !imageReview.hasPrimary)
-            return 0;
-        const dpr = Window.window ? Window.window.devicePixelRatio : 1;
-        const base = control.trueSize ? 1 / dpr : (primaryViewport ? primaryViewport.fitScale : 1);
-        return Math.round(base * dpr * imageReview.zoom * 100);
+    function imageScaleLabel(image: Image): string {
+        if (!image || image.status !== Image.Ready || image.width <= 0 || image.height <= 0)
+            return "—";
+        const horizontal = Math.round(100 * imagePhysicalScale(image.width, image.sourceSize.width));
+        const vertical = Math.round(100 * imagePhysicalScale(image.height, image.sourceSize.height));
+        const xText = horizontal > 0 ? qsTr("%1%").arg(horizontal) : qsTr("<1%");
+        const yText = vertical > 0 ? qsTr("%1%").arg(vertical) : qsTr("<1%");
+        return xText === yText ? xText : qsTr("横 %1 / 纵 %2").arg(xText).arg(yText);
     }
-    readonly property string displayPercentMode: {
-        if (control.trueSize) {
-            return (control.imageReview && Math.abs(control.imageReview.zoom - 1.0) < 0.001) ? qsTr("100% 真实尺寸") : qsTr("1:1 像素基准");
-        }
-        return qsTr("适应窗口");
+
+    function pairScaleLabel(a: Image, b: Image): string {
+        if (!a)
+            return qsTr("B %1").arg(imageScaleLabel(b));
+        if (!b)
+            return qsTr("A %1").arg(imageScaleLabel(a));
+        const first = imageScaleLabel(a);
+        const second = imageScaleLabel(b);
+        return first === second ? first : qsTr("A %1 · B %2").arg(first).arg(second);
+    }
+
+    readonly property string displayScaleLabel: {
+        if (!hasPrimary)
+            return "—";
+        if (hasPair && compareMode === 1)
+            return pairScaleLabel(primaryViewport.image, secondaryViewport.image);
+        if (hasPair && compareMode === 5)
+            return pairScaleLabel(primaryPane.width > 0 && primaryPane.height > 0 ? primaryPane.imageItem : null, secondaryPane.width > 0 && secondaryPane.height > 0 ? secondaryPane.imageItem : null);
+        if (hasPair && compareMode === 7)
+            return pairScaleLabel(fadeOverlay.fraction < 1 ? fadePrimaryImage : null, fadeOverlay.fraction > 0 ? fadeSecondaryImage : null);
+        return imageScaleLabel(diffModeActive ? diffViewport.image : primaryViewport.image);
     }
 
     function modeButton(mode) {
@@ -792,6 +808,15 @@ Rectangle {
     function imageTrueSizeScale() {
         const dpr = Window.window ? Window.window.devicePixelRatio : 1;
         return 1 / dpr;
+    }
+
+    function imagePhysicalScale(drawnExtent: real, sourceExtent: real): real {
+        return sourceExtent > 0 ? drawnExtent / sourceExtent / imageTrueSizeScale() : 0;
+    }
+
+    function imageUsesSmoothSampling(image: Image): bool {
+        // Wipe and fade stretch B into A's rectangle, so each axis needs its own scale.
+        return Math.min(imagePhysicalScale(image.width, image.sourceSize.width), imagePhysicalScale(image.height, image.sourceSize.height)) < 2;
     }
 
     // Position of one edge of the drawn image rect: centered, then shifted by the pan offset
@@ -4388,6 +4413,8 @@ Rectangle {
                     }
 
                     ImageViewport {
+                        id: secondaryViewport
+
                         objectName: "secondaryViewport"
                         workspace: control
                         commandHud: imageViewCommandHud
@@ -4403,6 +4430,8 @@ Rectangle {
                 }
 
                 ImageViewport {
+                    id: diffViewport
+
                     objectName: "diffViewport"
                     workspace: control
                     commandHud: imageViewCommandHud
@@ -4799,7 +4828,7 @@ Rectangle {
                         fillMode: Image.Stretch
                         asynchronous: false
                         cache: false
-                        smooth: control.zoom <= 2
+                        smooth: control.imageUsesSmoothSampling(fadePrimaryImage)
                     }
 
                     Image {
@@ -4818,7 +4847,7 @@ Rectangle {
                         fillMode: Image.Stretch
                         asynchronous: false
                         cache: false
-                        smooth: control.zoom <= 2
+                        smooth: control.imageUsesSmoothSampling(fadeSecondaryImage)
                     }
 
                     ShaderEffect {
@@ -5944,7 +5973,7 @@ Rectangle {
                 HudCommandButton {
                     objectName: "imageFitButton"
                     checkable: true
-                    checked: !control.trueSize
+                    checked: !control.trueSize && control.zoom === 1
                     mirrorsState: true
                     enabled: control.hasPrimary
                     text: qsTr("适应窗口")
@@ -5958,11 +5987,12 @@ Rectangle {
                 HudCommandButton {
                     objectName: "imageTrueSizeButton"
                     checkable: true
-                    checked: control.trueSize
+                    checked: control.trueSize && control.zoom === 1
                     mirrorsState: true
                     enabled: control.hasPrimary
-                    text: qsTr("原大 100%")
-                    helpText: qsTr("1 个图像像素 = 1 个物理像素；当前显示比例见状态栏。双击画面或按 Z 可切回适应窗口。")
+                    readonly property bool usesPrimaryBasis: control.sizesDiffer && (control.compareMode === 5 || control.compareMode === 7)
+                    text: usesPrimaryBasis ? qsTr("A 原大 100%") : qsTr("原大 100%")
+                    helpText: (usesPrimaryBasis ? qsTr("按 A 的原始尺寸显示，B 的实际倍率见状态栏。") : qsTr("按原始尺寸显示，每个图像像素占一个物理像素。")) + "\n" + qsTr("双击画面或按 Z 可在原大与适应窗口之间切换。")
                     onClicked: {
                         control.trueSize = true;
                         if (control.imageReview)
@@ -6228,7 +6258,7 @@ Rectangle {
                 fillMode: Image.Stretch
                 asynchronous: false
                 cache: false
-                smooth: control.zoom <= 2
+                smooth: control.imageUsesSmoothSampling(planeImage)
             }
         }
         ImagePixelGrid {
@@ -6628,8 +6658,32 @@ Rectangle {
             spacing: 12
 
             Text {
+                id: zoomReadout
+
                 objectName: "imageZoomReadout"
-                text: qsTr("缩放 %1%（%2）").arg(control.displayPercent).arg(control.displayPercentMode)
+                function caption(scale: string): string {
+                    const basis = control.trueSize ? qsTr("1:1 像素基准") : (control.zoom === 1 ? qsTr("适应窗口") : qsTr("适配基准"));
+                    return scale === "—" ? qsTr("缩放 —") : qsTr("缩放 %1（%2）").arg(scale).arg(basis);
+                }
+                function pairCaptionWidth(a: Image, b: Image): real {
+                    return zoomMetrics.advanceWidth(caption(control.pairScaleLabel(a, b)));
+                }
+                text: caption(control.displayScaleLabel)
+                textFormat: Text.PlainText
+                // Reserve the widest endpoint or mixed label. Wrapping the status row
+                // while dragging the slider would resize the picture under the pointer.
+                width: {
+                    if (!control.hasPair || (control.compareMode !== 5 && control.compareMode !== 7))
+                        return implicitWidth;
+                    const a = control.compareMode === 5 ? primaryPane.imageItem : fadePrimaryImage;
+                    const b = control.compareMode === 5 ? secondaryPane.imageItem : fadeSecondaryImage;
+                    return Math.ceil(Math.max(pairCaptionWidth(a, null), pairCaptionWidth(null, b), pairCaptionWidth(a, b)));
+                }
+                FontMetrics {
+                    id: zoomMetrics
+
+                    font: zoomReadout.font
+                }
                 color: Theme.primaryText
                 font.pixelSize: Theme.fontSecondary
                 // The one readout the theme's tnum token was written for: zooming re-renders

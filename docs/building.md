@@ -138,12 +138,12 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestGroup Sidebar -FullMatrix -Tes
 - 失败先重跑失败范围；相同输入上的成功结果不重复。一轮完整 CTest 已包含脚本检查时，
   不再逐条运行相同脚本。关键行为的相关断言可以共享变异证据。
 
-例如仅改 QML 时，在 PowerShell 7 内把相关目标合并到一次 wrapper 调用，避免重复环境初始化：
+例如修改图片工作区 QML 时，下面一条命令会构建对应的测试程序，在同一套构建环境内完成 QML 格式、静态检查、样式值检查和工作区交互测试。
 
 ```powershell
-# 正则须替换为当前改动实际影响的已注册套件；目标名来自 cmake/Quality.cmake。
-& ./tools/build/build.ps1 -Preset dev -Target @('dvs_format_check_qml', 'dvs_lint_qml')
-pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex '^ui[.]player_osc$'
+& ./tools/build/build.ps1 -Preset dev `
+    -Target dvs_image_workspace_qml_tests,dvs_format_check_qml,dvs_lint_qml `
+    -Test -TestRegex '^ui[.]ImageWorkspaceManual$|^quality[.]qml-token-literals$'
 ```
 
 ### 构建加速：sccache、双槽与定向 lint

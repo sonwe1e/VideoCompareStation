@@ -265,10 +265,36 @@ Item {
             verify(grid.columns + grid.rows < 600, "only visible grid lines are allocated");
             image.smooth = true;
             tryCompare(grid, "active", false);
-            image.smooth = Qt.binding(function () { return workspace.zoom <= 2; });
+            image.smooth = Qt.binding(function () { return workspace.imageUsesSmoothSampling(image); });
             tryCompare(grid, "active", true);
             imageReview.setZoom(1);
             tryCompare(grid, "active", false);
+        }
+
+        function test_image_sampling_tracks_physical_pixels_on_both_axes() {
+            verify(fixture.openPair(64, 64, [255, 0, 0, 255], 32, 160, [0, 0, 255, 255]));
+            const image = findChild(workspace, "imageViewport-2");
+            tryCompare(image, "status", Image.Ready);
+            workspace.trueSize = true;
+            imageReview.setZoom(1.99);
+            tryCompare(image, "smooth", true);
+            imageReview.setZoom(2);
+            tryCompare(image, "smooth", false);
+            compare(findChild(workspace, "primaryViewport").accessibleDescription, "已载入图像，缩放 200%");
+            for (const mode of ["wipe", "fade"]) {
+                imageReview.compareMode = mode === "wipe" ? 5 : 7;
+                const a = findChild(workspace, mode + "PrimaryImage");
+                const b = findChild(workspace, mode + "SecondaryImage");
+                tryCompare(a, "status", Image.Ready);
+                tryCompare(b, "status", Image.Ready);
+                // B is stretched into A's square. At 300%, its X and Y steps are
+                // six and 1.2 physical pixels respectively. Only A is magnified on both axes.
+                imageReview.setZoom(3);
+                tryCompare(a, "smooth", false);
+                tryCompare(b, "smooth", true);
+                imageReview.setZoom(5.1);
+                tryCompare(b, "smooth", false);
+            }
         }
 
         function hoverAt(ratioX, ratioY) {
@@ -992,6 +1018,96 @@ Item {
             compare(canvas.cursorShape, Qt.ArrowCursor);
             workspace.finishImageEdit();
             workspace.imageEdit = null;
+        }
+
+        function test_zoom_readout_measures_displayed_sources_data() {
+            return [{tag: "parallel", mode: 1}, {tag: "wipe", mode: 5}, {tag: "fade", mode: 7}];
+        }
+
+        function test_zoom_readout_measures_displayed_sources(data) {
+            verify(fixture.openPair(64, 64, [255, 0, 0, 255], 32, 48, [0, 0, 255, 255]));
+            imageReview.compareMode = data.mode;
+            const readout = findChild(workspace, "imageZoomReadout");
+            if (data.mode === 1) {
+                const a = findChild(workspace, "primaryViewport").image;
+                const b = findChild(workspace, "secondaryViewport").image;
+                tryCompare(a, "status", Image.Ready);
+                tryCompare(b, "status", Image.Ready);
+                const dpr = workspace.Window.window.devicePixelRatio;
+                const percentA = Math.round(a.width * dpr / 64 * 100);
+                const percentB = Math.round(b.width * dpr / 32 * 100);
+                verify(percentA !== percentB);
+                compare(readout.text, "缩放 A " + percentA + "% · B " + percentB + "%（适应窗口）");
+                workspace.trueSize = true;
+                compare(readout.text, "缩放 100%（1:1 像素基准）");
+                imageReview.zoomBy(2, 0.5, 0.5);
+                compare(readout.text, "缩放 200%（1:1 像素基准）");
+                return;
+            }
+
+            workspace.trueSize = true;
+            compare(readout.text, "缩放 A 100% · B 横 200% / 纵 133%（1:1 像素基准）");
+            imageReview.zoomBy(2, 0.5, 0.5);
+            compare(readout.text, "缩放 A 200% · B 横 400% / 纵 267%（1:1 像素基准）");
+            const mixedWidth = readout.width;
+            if (data.mode === 5)
+                imageReview.wipePosition = 0;
+            else
+                imageReview.fadePosition = 0;
+            compare(readout.text, "缩放 A 200%（1:1 像素基准）");
+            compare(readout.width, mixedWidth, "the split or fade knob must not reflow the status bar");
+            if (data.mode === 5)
+                imageReview.wipePosition = 1;
+            else
+                imageReview.fadePosition = 1;
+            compare(readout.text, "缩放 B 横 400% / 纵 267%（1:1 像素基准）");
+            compare(readout.width, mixedWidth);
+        }
+
+        function test_zoom_readout_follows_single_source_and_unavailable_difference() {
+            verify(fixture.openPair(64, 64, [255, 0, 0, 255], 32, 48, [0, 0, 255, 255]));
+            imageReview.compareMode = 0;
+            const readout = findChild(workspace, "imageZoomReadout");
+            const image = findChild(workspace, "primaryViewport").image;
+            const dpr = workspace.Window.window.devicePixelRatio;
+            tryCompare(image, "status", Image.Ready);
+            compare(readout.text, "缩放 " + Math.round(image.width * dpr / 64 * 100) + "%（适应窗口）");
+            workspace.singleViewShowSecondary = true;
+            tryCompare(image, "sourceSize", Qt.size(32, 48));
+            compare(readout.text, "缩放 " + Math.round(image.width * dpr / 32 * 100) + "%（适应窗口）");
+            imageReview.resampleAllowed = false;
+            imageReview.compareMode = 2;
+            compare(imageReview.hasDiffResult, false);
+            compare(readout.text, "缩放 —");
+        }
+
+        function test_anisotropic_zoom_leaves_status_actions_reachable() {
+            verify(fixture.openPair(64, 64, [255, 0, 0, 255], 32, 48, [0, 0, 255, 255]));
+            imageReview.compareMode = 5;
+            workspace.trueSize = true;
+            workspace.compactChrome = true;
+            imageReview.zoomBy(8, 0.5, 0.5);
+            verify(imageReview.captureProbeSample(2, 0, 0));
+            const hints = findChild(workspace, "imageStatusHints");
+            const readout = findChild(hints, "imageZoomReadout");
+            const numeric = findChild(hints, "imageNumericFormatButton");
+            const copy = findChild(hints, "imageCopyColorButton");
+            for (const width of [960, 800, 560]) {
+                root.width = width;
+                root.height = width === 960 ? 640 : 480;
+                waitForPolish(hints);
+                verify(readout.text.includes("横 1600% / 纵 1067%"));
+                verify(copy.enabled && numeric.enabled);
+                compare(numeric.y, readout.y);
+                compare(copy.y, readout.y);
+                verify(numeric.x >= readout.x + readout.width);
+                verify(copy.x >= numeric.x + numeric.width);
+                verify(copy.x + copy.width <= hints.width);
+                if (fixture.evidenceDirectory.length > 0) {
+                    waitForRendering(workspace);
+                    grabImage(workspace).save(fixture.evidenceDirectory + "/image-wipe-scale-" + width + ".png");
+                }
+            }
         }
 
         // IMG-P2-b: keyboard zoom parity with the wheel - Ctrl+= in, Ctrl+- out, Ctrl+0 fit -
@@ -1877,11 +1993,17 @@ Item {
             verify(fit.visible && trueSize.visible && reset.visible);
             workspace.trueSize = true;
             imageReview.setZoom(3);
+            compare(trueSize.checked, false, "a custom zoom is no longer the 100% preset");
             mouseClick(fit, fit.width / 2, fit.height / 2, Qt.LeftButton);
             tryCompare(workspace, "trueSize", false);
             compare(imageReview.zoom, 1);
+            compare(fit.checked, true);
+            imageReview.setZoom(2);
+            compare(fit.checked, false, "zooming from fit no longer shows the full fitted picture");
+            verify(findChild(workspace, "imageZoomReadout").text.includes("适配基准"));
             mouseClick(trueSize, trueSize.width / 2, trueSize.height / 2, Qt.LeftButton);
             tryCompare(workspace, "trueSize", true);
+            compare(trueSize.checked, true);
             mouseClick(reset, reset.width / 2, reset.height / 2, Qt.LeftButton);
             tryCompare(workspace, "trueSize", false);
             // A HUD click hands the keyboard back to the workspace root (Space keeps
@@ -2137,11 +2259,13 @@ Item {
                 imageReview.fadePosition = amount;
                 const side = amount === 1 ? "B" : "A";
                 const image = amount === 1 ? b : a;
-                const px = Math.floor((x - image.x) * image.sourceSize.width / image.width);
-                const py = Math.floor((y - image.y) * image.sourceSize.height / image.height);
-                tryVerify(() => workspace.probeSample.side === side && workspace.probeSample.x === px
-                                && workspace.probeSample.y === py, 1000, "stationary probe at fade " + amount);
-                verify(card.text.includes(side + " 原图") && card.text.includes("(" + px + ", " + py + ")"), card.text);
+                // A pending layout can move the image after the pointer event. Match
+                // its sample against the rectangle actually drawn when the result arrives.
+                const pixelX = () => Math.floor((x - image.x) * image.sourceSize.width / image.width);
+                const pixelY = () => Math.floor((y - image.y) * image.sourceSize.height / image.height);
+                tryVerify(() => workspace.probeSample.side === side && workspace.probeSample.x === pixelX()
+                                && workspace.probeSample.y === pixelY(), 1000, "stationary probe at fade " + amount);
+                verify(card.text.includes(side + " 原图") && card.text.includes("(" + pixelX() + ", " + pixelY() + ")"), card.text);
                 verify(ratio.text.endsWith(caption), ratio.text);
                 compare(Qt.colorEqual(snapA.color, Theme.controlChecked), amount === 0);
                 compare(Qt.colorEqual(snapB.color, Theme.controlChecked), amount === 1);
