@@ -19,6 +19,7 @@
 | 标题是否随内容滚走 | 标题、关闭提示等固定信息放在滚动区外，滚动区只包内容。 |
 | 焦点是否只在首次创建时设置 | `Component.onCompleted` 只执行一次；弹层关闭再打开时，首次设置的焦点不会重来。把焦点交给滚动容器的逻辑同时挂到 `onOpened` 上，并在用例里验证“关闭→重开→方向键仍然滚动”。 |
 | 菜单高度封顶写在哪里 | `QQuickMenu` 打开时用 `implicitHeight` 赋值 `height`（命令式赋值会替换普通 `height` 绑定），所以封顶必须落在 `implicitHeight` 上。 |
+| 封顶用谁的高度 | 用 `parent.Window.window.height`，不要用 `parent.height`：菜单的 parent 是菜单栏条目或 `createObject` 的锚点（约 30 px），读它会把每个菜单压到 160 px 下限（第二十五批修复的回归）。嵌套子菜单的窗口是父菜单窗口，只有子菜单高于父菜单时才会被封顶，且仍可滚动。 |
 | 封顶是否有下限 | 布局早期 `parent.height == 0` 时，`parent.height - N` 会算出负尺寸并卡死弹窗尺寸协商；加 `Math.max(下限, ...)`。 |
 | 样式的内容列表是否可滚 | Qt Quick Controls 的 Menu 内容项是 `ListView`，只有内容高度大于弹层高度时 `interactive` 才为真；封顶后才生效。 |
 
