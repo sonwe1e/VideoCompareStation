@@ -1714,4 +1714,116 @@ TEST(MainQmlContractTests, ZoomedCanvasShowsTheGrabCursorBeforeAndDuringPan) {
         << "releasing the drag returns to the open hand";
 }
 
+// The play chip's tooltip advertises Space, and the global transport shortcut also owns Space.
+// With the chip focused both paths are live, so the question the audit left open is whether one
+// press submits one command or two. The chip's own keyboard contract activates it and the
+// application shortcut matches the same key: measure it instead of guessing. One press must
+// submit exactly one PlayCommand; two would mean Play followed by Pause (a silent no-op).
+TEST(MainQmlContractTests, FocusedPlaybackChipTogglesPlaybackExactlyOnce) {
+    QTemporaryDir temporaryDirectory;
+    ASSERT_TRUE(temporaryDirectory.isValid());
+    const QString pathA = temporaryDirectory.filePath(QStringLiteral("space-a.mp4"));
+    const QString pathB = temporaryDirectory.filePath(QStringLiteral("space-b.mp4"));
+    for (const QString& path : {pathA, pathB}) {
+        QFile file{path};
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_GT(file.write("key-source", 10), 0);
+    }
+
+    WorkspaceHarness harness;
+    const auto rate = domain::RationalRate::create(30, 1);
+    ASSERT_TRUE(rate);
+    ASSERT_TRUE(installValidatedVideoSet(
+        harness.snapshot,
+        {std::filesystem::path{pathA.toStdWString()}, std::filesystem::path{pathB.toStdWString()}},
+        rate.value(),
+        120,
+        400'000));
+    harness.snapshot->displayedFrame = domain::FrameId{41};
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    harness.settle();
+
+    auto* const playback = harness.root->findChild<QQuickItem*>(QStringLiteral("playbackButton"));
+    ASSERT_NE(playback, nullptr);
+    playback->forceActiveFocus(Qt::TabFocusReason);
+    harness.settle();
+    ASSERT_TRUE(playback->hasActiveFocus());
+
+    const std::size_t before = harness.submitted.size();
+    sendKey(*harness.window, Qt::Key_Space);
+    harness.settle();
+    ASSERT_GT(harness.submitted.size(), before) << "Space must reach one of the two owners";
+    EXPECT_EQ(harness.submitted.size(), before + 1)
+        << "the focused chip and the global Space shortcut must not both act";
+    EXPECT_NE(std::get_if<application::PlayCommand>(&harness.submitted.back()), nullptr);
+}
+
+// The decisive probe for the same ownership question: a chip whose verb is NOT playback (更多).
+// Here the two owners diverge, so the outcome names the winner. Benchmark behaviour (VLC,
+// YouTube, Netflix) is that Space stays the global play/pause verb while tabbing and
+// Enter/Return activates the focused chip; if the chip's own Space branch won, the bar would
+// expand and nothing would play.
+TEST(MainQmlContractTests, SpaceStaysTheGlobalVerbWhileATransportChipHasFocus) {
+    QTemporaryDir temporaryDirectory;
+    ASSERT_TRUE(temporaryDirectory.isValid());
+    const QString pathA = temporaryDirectory.filePath(QStringLiteral("space-global-a.mp4"));
+    const QString pathB = temporaryDirectory.filePath(QStringLiteral("space-global-b.mp4"));
+    for (const QString& path : {pathA, pathB}) {
+        QFile file{path};
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_GT(file.write("key-source", 10), 0);
+    }
+
+    WorkspaceHarness harness;
+    const auto rate = domain::RationalRate::create(30, 1);
+    ASSERT_TRUE(rate);
+    ASSERT_TRUE(installValidatedVideoSet(
+        harness.snapshot,
+        {std::filesystem::path{pathA.toStdWString()}, std::filesystem::path{pathB.toStdWString()}},
+        rate.value(),
+        120,
+        400'000));
+    harness.snapshot->displayedFrame = domain::FrameId{41};
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    harness.settle();
+
+    auto* const expand =
+        harness.root->findChild<QQuickItem*>(QStringLiteral("transportExpandToggle"));
+    auto* const transportBar = harness.root->findChild<QQuickItem*>(QStringLiteral("transportBar"));
+    ASSERT_NE(expand, nullptr);
+    ASSERT_NE(transportBar, nullptr);
+    expand->forceActiveFocus(Qt::TabFocusReason);
+    harness.settle();
+    ASSERT_TRUE(expand->hasActiveFocus());
+
+    const bool expandedBefore = transportBar->property("transportExpanded").toBool();
+    const std::size_t before = harness.submitted.size();
+    sendKey(*harness.window, Qt::Key_Space);
+    harness.settle();
+    EXPECT_EQ(transportBar->property("transportExpanded").toBool(), expandedBefore)
+        << "Space must not activate the focused chip";
+    ASSERT_GT(harness.submitted.size(), before) << "Space must still toggle playback";
+    EXPECT_EQ(harness.submitted.size(), before + 1);
+    EXPECT_NE(std::get_if<application::PlayCommand>(&harness.submitted.back()), nullptr);
+
+    // Enter keeps the local verb: the focused chip stays keyboard-operable.
+    sendKey(*harness.window, Qt::Key_Return);
+    harness.settle();
+    EXPECT_NE(transportBar->property("transportExpanded").toBool(), expandedBefore)
+        << "Return activates the focused chip";
+
+    // The icon buttons are the other half of the same rule: they press on Space by default, so
+    // they stay out of the Tab chain (their verbs all have global chords) and cannot shadow the
+    // global verb. Chips keep the focus because they have no chord of their own.
+    auto* const play = harness.root->findChild<QQuickItem*>(QStringLiteral("playbackButton"));
+    auto* const next = harness.root->findChild<QQuickItem*>(QStringLiteral("nextButton"));
+    ASSERT_NE(play, nullptr);
+    ASSERT_NE(next, nullptr);
+    EXPECT_FALSE(play->property("activeFocusOnTab").toBool())
+        << "a transport button must not take Space away from play/pause";
+    EXPECT_FALSE(next->property("activeFocusOnTab").toBool());
+}
+
 } // namespace dvs::ui

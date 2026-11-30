@@ -131,6 +131,13 @@ Item {
     component TransportButton: VcsToolButton {
         id: button
 
+        // Buttons press on Space by default. A focused transport button would then accept the
+        // key before the global Space shortcut could fire, so Space would mean "press this
+        // button" on this row but "play/pause" everywhere else. The icon buttons stay out of
+        // the Tab chain instead: every verb here has a global chord (Left/Right/Home/End, or
+        // Space itself), Enter/Return still reach the chips, and the pointer never left.
+        activeFocusOnTab: false
+
         implicitWidth: control.compact ? 36 : 44
         implicitHeight: control.compact ? Theme.hitAreaMinimum : 38
         iconExtent: control.compact ? 18 : 22
@@ -176,10 +183,17 @@ Item {
         Accessible.onPressAction: chip.clicked()
 
         Keys.onPressed: event => {
-            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                 event.accepted = true;
                 if (chip.chipInteractive)
                     chip.clicked();
+            } else if (event.key === Qt.Key_Space) {
+                // Space is the global play/pause verb. A focused chip that accepted it would
+                // suppress the shortcut and do its own verb instead, so tabbing through the
+                // transport would silently change what Space means; Enter/Return activate the
+                // chip and Space always plays or pauses.
+                event.accepted = true;
+                control.playbackRequested();
             }
         }
 

@@ -255,6 +255,21 @@ C++ format-check 通过，`lint-changed` 覆盖新增的测试宿主代码。
 不再有未处理项；后续候选回到第一批的全局清单（Space 双重归属、阶段覆盖层圆角尺度、
 组合弹窗行动效等）。
 
+### 空格归属：全局播放/暂停（2026-12-01 第五批，已修）
+
+第一批留下的“空格键双重归属”是唯一未实测的交互问题。两条合同用例实测出结果：聚焦走带 chip
+时，Space 被 chip 自身消费，全局播放/暂停不触发；换成“更多”chip 后结果相反（走带展开、没有
+任何播放命令）。Space 的含义随焦点漂移，与帮助表“空格 = 播放/暂停”不一致。
+
+| 修复 | 证据 |
+|---|---|
+| 走带 chip（`RangeChip`）：Space 不再激活 chip，而是转发全局播放/暂停；Enter/Return 激活 chip。图标按钮（`TransportButton`）移出 Tab 链：按钮默认用 Space 按下，聚焦时会吞掉全局键；它们的动作都有全局和弦（←/→/Home/End）与指针路径。 | `SpaceStaysTheGlobalVerbWhileATransportChipHasFocus`：聚焦“更多”chip，Space 后 `transportExpanded` 不变且恰好一条 `PlayCommand`；Return 才展开。`FocusedPlaybackChipTogglesPlaybackExactlyOnce`：聚焦播放按钮，Space 只提交一条命令（不会 Play→Pause 互相抵消）。 |
+| 负向控制：还原 chip 的 Space 激活后，第二条用例在“Space 不得激活聚焦 chip”断言转红（展开发生、无播放命令）。 | `out/verification/20261201-input-ownership/round5-space2.log`（还原态）；修复后两条用例通过。 |
+
+**验收（第五批）**：`ui.MainQmlContractTests` 全量串行 **199/199**；QML format/lint 与
+C++ format-check 通过；`lint-changed` 覆盖测试宿主改动。控制台连续性单选等表单控件仍保留
+Space 的表单语义（焦点在表单控件内时由控件消费），这是有意的例外。
+
 ## 后续能力与更新规则
 
 未启动的运动/纹理/时间指标、配方批处理、标签变换接线、数据谱系等继续保留在
