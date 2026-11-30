@@ -88,12 +88,33 @@ Item {
             const selectedText = findChild(combo.popup.contentItem, "toolbarComboDelegateText-0");
             const normalBackground = findChild(combo.popup.contentItem, "toolbarComboDelegateBackground-1");
             const normalText = findChild(combo.popup.contentItem, "toolbarComboDelegateText-1");
-            compare(selectedBackground.color.toString(), combo.highlightColor.toString());
-            compare(selectedText.color.toString(), combo.highlightedTextColor.toString());
-            compare(normalBackground.color.toString(), combo.panelColor.toString());
-            compare(normalText.color.toString(), combo.textColor.toString());
+            // The row highlight animates (the menu rows already do), so the settled colour is
+            // the contract, not the first frame after the popup opens.
+            tryCompare(selectedBackground, "color", combo.highlightColor);
+            tryCompare(selectedText, "color", combo.highlightedTextColor);
+            tryCompare(normalBackground, "color", combo.panelColor);
+            tryCompare(normalText, "color", combo.textColor);
             verify(contrastRatio(selectedText.color, selectedBackground.color) >= 4.5);
             verify(contrastRatio(normalText.color, normalBackground.color) >= 4.5);
+        }
+
+        // The menu rows fade their highlight; a combo row that snapped the colour in one frame
+        // read as a different, cheaper control. The Behavior is observable: the moment the
+        // highlight moves, the target row still shows the old colour, and only the animation
+        // carries it to the highlight colour.
+        function test_row_highlight_fades_instead_of_jumping() {
+            openPopup();
+            const row1 = findChild(combo.popup.contentItem, "toolbarComboDelegateBackground-1");
+            verify(row1 !== null);
+            tryCompare(row1, "color", combo.panelColor);
+            // The keyboard moves the highlight; highlightedIndex is read-only, and the first
+            // frame after the move must still show the old colour - a hard jump would already
+            // equal the target.
+            keyClick(Qt.Key_Down);
+            verify(!Qt.colorEqual(row1.color, combo.highlightColor),
+                "the row must animate, not jump to the highlight colour");
+            tryCompare(row1, "color", combo.highlightColor);
+            combo.popup.close();
         }
 
         function test_keyboardSelectionAndEscape() {

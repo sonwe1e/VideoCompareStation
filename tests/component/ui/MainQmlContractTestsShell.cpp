@@ -1826,4 +1826,54 @@ TEST(MainQmlContractTests, SpaceStaysTheGlobalVerbWhileATransportChipHasFocus) {
     EXPECT_FALSE(next->property("activeFocusOnTab").toBool());
 }
 
+// The stage plates and badges all carried a literal 5 px corner, which is not on the theme's
+// radius scale (VcsTheme.js: micro 4 / subtle 6 / small 8 / medium 10 / large 12 / card 18).
+// One tier per class of surface keeps a status plate, a badge and a banner reading as the same
+// family; the 26 px colour swatch takes the tightest tier.
+TEST(MainQmlContractTests, StageOverlayCornersStayOnTheThemeScale) {
+    QTemporaryDir temporaryDirectory;
+    ASSERT_TRUE(temporaryDirectory.isValid());
+    const QString pathA = temporaryDirectory.filePath(QStringLiteral("radius-a.mp4"));
+    const QString pathB = temporaryDirectory.filePath(QStringLiteral("radius-b.mp4"));
+    for (const QString& path : {pathA, pathB}) {
+        QFile file{path};
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_GT(file.write("key-source", 10), 0);
+    }
+
+    WorkspaceHarness harness;
+    const auto rate = domain::RationalRate::create(30, 1);
+    ASSERT_TRUE(rate);
+    ASSERT_TRUE(installValidatedVideoSet(
+        harness.snapshot,
+        {std::filesystem::path{pathA.toStdWString()}, std::filesystem::path{pathB.toStdWString()}},
+        rate.value(),
+        120,
+        400'000));
+    harness.snapshot->displayedFrame = domain::FrameId{41};
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    harness.settle();
+
+    const int scale[] = {4, 6, 8, 10, 12, 18};
+    const auto expectOnScale = [&](const QString& name) {
+        auto* const item = harness.root->findChild<QObject*>(name);
+        ASSERT_TRUE(item != nullptr) << "missing overlay: " << name.toStdString();
+        const int radius = item->property("radius").toInt();
+        EXPECT_NE(std::find(std::begin(scale), std::end(scale), radius), std::end(scale))
+            << name.toStdString() << " radius=" << radius;
+    };
+    // The surface-label swatch is a delegate of a Repeater over sourcePanelRects; this harness
+    // never lays out stage panels, so that one is a token substitution covered by the QML
+    // checks rather than a runtime instance here.
+    for (const QString& name : {QStringLiteral("analysisControlsChrome"),
+                                QStringLiteral("pixelScaleBadgeBackground"),
+                                QStringLiteral("viewportPixelReadoutPlate"),
+                                QStringLiteral("differencePeekIndicator"),
+                                QStringLiteral("inexactDifferenceBanner"),
+                                QStringLiteral("candidateDifferenceBanner")}) {
+        expectOnScale(name);
+    }
+}
+
 } // namespace dvs::ui

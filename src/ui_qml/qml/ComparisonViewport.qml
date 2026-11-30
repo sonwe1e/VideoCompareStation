@@ -1050,7 +1050,9 @@ Rectangle {
         readonly property bool fitsBesideCommands: x >= commandsRight + 8
         readonly property bool fitsBesideSampling: control.wrapSamplingTools && x >= pixelGridButton.x + pixelGridButton.width + 8
         height: hasDetails ? Theme.hitAreaMinimum : 28
-        radius: 5
+        // On the theme scale (micro 4 / subtle 6 / small 8 / medium 10 / large 12 / card 18):
+        // the floating stage plates are one tier, so a status plate and a badge share a corner.
+        radius: Theme.radiusSubtle
         color: Theme.oscGlass
         border.color: Theme.oscBorder
         anchors {
@@ -1282,7 +1284,8 @@ Rectangle {
             }
         }
         background: Rectangle {
-            radius: 5
+            objectName: "pixelScaleBadgeBackground"
+            radius: Theme.radiusSubtle
             color: pixelScaleBadge.hovered ? Theme.oscGlassHover : Theme.oscGlass
             // DS-01: the U12 keyboard-only ring through the shared predicate - a mouse
             // click on the badge must leave no ring behind, Tab must show one.
@@ -1404,7 +1407,7 @@ Rectangle {
                 duration: motion.duration(Theme.animationBase)
             }
         }
-        radius: 5
+        radius: Theme.radiusSubtle
         color: Theme.oscGlass
         border.width: 1
         border.color: Theme.oscBorder
@@ -1612,7 +1615,7 @@ Rectangle {
         objectName: "differencePeekIndicator"
         visible: control.differencePeekActive && control.differenceMode
         opacity: visible ? 1 : 0
-        radius: 5
+        radius: Theme.radiusSubtle
         color: Theme.oscGlass
         border.width: 1
         border.color: Theme.oscBorder
@@ -1796,7 +1799,7 @@ Rectangle {
         readonly property string effectiveInexactReason: control.dualDifferenceMode && control.dualDifferenceInexactDetail.length > 0 ? control.dualDifferenceInexactDetail : control.inexactReason
 
         visible: control.chromeVisible && control.differenceMode && effectiveInexactReason.length > 0
-        radius: 5
+        radius: Theme.radiusSubtle
         // A pairing that is not exact changes how the picture may be read, so the banner has to be audible.
         Accessible.role: Accessible.StaticText
         Accessible.name: qsTr("对比非精确对应：%1").arg(inexactDifferenceBanner.effectiveInexactReason)
@@ -1842,7 +1845,7 @@ Rectangle {
         Accessible.role: Accessible.StaticText
         Accessible.name: candidateBannerText.text
         visible: control.chromeVisible && control.differenceMode && !control.dualDifferenceMode && control.selectedDifferenceEdge && Boolean(control.selectedDifferenceEdge.isCandidateOnlyDifference)
-        radius: 5
+        radius: Theme.radiusSubtle
         color: Theme.panel
         border.color: Theme.borderHover
         border.width: 1
@@ -1908,9 +1911,10 @@ Rectangle {
                 border.color: Theme.sourceBorder(surfaceLabel.sourceSlot)
 
                 Rectangle {
+                    objectName: "surfaceLabelSwatch"
                     width: 26
                     height: 26
-                    radius: 5
+                    radius: Theme.radiusMicro
                     color: Theme.sourceColor(surfaceLabel.sourceSlot)
                     anchors {
                         left: parent.left

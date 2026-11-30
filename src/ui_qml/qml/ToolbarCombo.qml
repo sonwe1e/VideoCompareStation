@@ -58,6 +58,20 @@ T.ComboBox {
             objectName: "toolbarComboDelegateBackground-" + delegateControl.index
             radius: Theme.radiusSmall
             color: delegateControl.highlighted || delegateControl.hovered || control.currentIndex === delegateControl.index ? control.highlightColor : control.panelColor
+
+            // The menu rows (VcsMenuItem) fade their highlight; a combo row that snapped the
+            // colour in one frame read as a different, cheaper control. Same settle curve and
+            // duration as the menu so the two popup families feel like one system.
+            Motion {
+                id: motion
+            }
+
+            Behavior on color {
+                ColorAnimation {
+                    easing.type: motion.settle
+                    duration: motion.duration(Theme.animationFast)
+                }
+            }
         }
     }
 

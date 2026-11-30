@@ -187,13 +187,10 @@ worker 降 BELOW_NORMAL；软解 sws 色彩配置按需重设；悬停缩略图�
 
 **仍未处理（下轮候选，均有 `file:line`）**：
 
-- 空格键双重归属：应用级 Space 与聚焦的走带 chip 自身的 Space 激活冲突；实际派发顺序未实测
-  （`ReviewShortcuts.qml` 的 Space Shortcut、`TransportBar.qml` 的 chip Keys）。
-- 阶段覆盖层圆角 5 不在 4/6/8/10/12/18 尺度上（7 处，`ComparisonViewport.qml` 多个面板）；
-  组合弹窗行颜色瞬变而菜单行渐变（`ToolbarCombo.qml` 对比 `VcsMenuItem.qml`）。
-- 画布右键菜单与平移光标已在同日的第二批修复，见下节。
 - `TabbedInspector.qml` 的 32 px 与 `EmptyReviewView.qml` 的 32 px 经复核不是命中区下限
   （前者是标签行高、后者是应用标记图形），刻意不改成 `hitAreaMinimum`。
+- 空格归属、画布右键菜单与平移光标、阶段覆盖层圆角与组合弹窗行动效已分别在同日的
+  第二批、第五批、第六批修复，见下节。
 
 **验收（`1e3ba7c`）**：`ui.MainQmlContractTests` + `ui.WipeHandle.*` 串行 199/199；
 `ui.ImageWorkspaceManual`、`ui.timeline_tracks`、`ui.player_osc` 通过；C++ `format-check`
@@ -269,6 +266,16 @@ C++ format-check 通过，`lint-changed` 覆盖新增的测试宿主代码。
 **验收（第五批）**：`ui.MainQmlContractTests` 全量串行 **199/199**；QML format/lint 与
 C++ format-check 通过；`lint-changed` 覆盖测试宿主改动。控制台连续性单选等表单控件仍保留
 Space 的表单语义（焦点在表单控件内时由控件消费），这是有意的例外。
+
+### 视觉尺度与弹窗动效（2026-12-01 第六批，已修）
+
+| 修复 | 证据 |
+|---|---|
+| 阶段覆盖层 7 处字面量 `radius: 5` 落到主题尺度：6 个悬浮玻璃板/横幅改用 `Theme.radiusSubtle`（6），26 px 来源色块改用 `Theme.radiusMicro`（4）。 | 合同用例 `StageOverlayCornersStayOnTheThemeScale` 逐个读取 `analysisControlsChrome`、`pixelScaleBadgeBackground`、`viewportPixelReadoutPlate`、`differencePeekIndicator`、`inexactDifferenceBanner`、`candidateDifferenceBanner` 的 radius 并断言属于 {4,6,8,10,12,18}；负向控制把一处改回 5 后报 `analysisControlsChrome radius=5`。来源色块是 Repeater 委托（harness 不铺舞台面板），由令牌替换与 QML 门禁覆盖。 |
+| 组合弹窗行高亮瞬变：`ToolbarCombo` 委托背景加 `Motion` + `Behavior on color`（与 `VcsMenuItem` 同曲线同时长）；原对比度用例改为 `tryCompare` 等待稳定色。 | `tst_toolbar_combo.qml` 新增 `test_row_highlight_fades_instead_of_jumping`：键盘移动高亮后第一帧仍为旧色、随后收敛到高亮色；Basic/Windows 两种样式都跑。负向控制移除 Behavior 后该用例转红。 |
+
+**验收（第六批）**：`ui.MainQmlContractTests` 全量串行 **200/200**；`ui.ToolbarCombo.Basic/Windows`
+通过；QML format/lint 与 C++ format-check 通过。
 
 ## 后续能力与更新规则
 
