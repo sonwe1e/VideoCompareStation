@@ -45,14 +45,26 @@ target_include_directories(
 dvs_apply_project_warnings(dvs_media_component_tests)
 set_target_properties(dvs_media_component_tests PROPERTIES FOLDER "Tests/Component/Media")
 
+# The optional Game DVR capture walks every ordinal backwards with a cold seek.
+set(gameDvrCase "SoftwareDecoderTests.ExactDecodeWalksEveryOrdinalOfProvidedGameDvrCapture")
 dvs_add_gtest(
     TARGET dvs_media_component_tests
     TEST_PREFIX "media."
     LAYER component
     MODULE media_ffmpeg
     EXTRA_LABELS media_software
-    TEST_FILTER "-SoftwareDecoderHardwareTests.*"
+    TEST_FILTER "-SoftwareDecoderHardwareTests.*:${gameDvrCase}"
     TIMEOUT 10
+)
+
+dvs_add_gtest(
+    TARGET dvs_media_component_tests
+    TEST_PREFIX "media."
+    LAYER component
+    MODULE media_ffmpeg
+    EXTRA_LABELS media_software
+    TEST_FILTER "${gameDvrCase}"
+    TIMEOUT 300
 )
 
 dvs_add_gtest(
