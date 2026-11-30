@@ -84,7 +84,7 @@ pwsh tools/testing/run-performance-gate.ps1 `
 
 | 门槛 | 判定在哪 | 依据键 |
 |---|---|---|
-| 组级丢帧 ≤0.5% | 可执行内硬门：`drop_ratio > 0.005` 即失败（Main.cpp ui-performance 通过条件，2028 行）；FrameSet 不拆源：`source_split_observations != 0` 即失败 | `presented_frames`、`dropped_frames`、`drop_ratio`、`source_split_observations` |
+| 组级丢帧 ≤0.5% | `PerformanceHarness.cpp` 在预热后的窗口内按完整帧组计算丢帧率。超过 0.005 或出现跨源错配即失败 | `presented_frames`、`dropped_frames`、`drop_ratio`、`source_split_observations` |
 | seek P95 ≤500 ms | 可执行内硬门：`seek_p95_ms > 500` 失败；JOG 释放停稳 `jog_stop_p95_ms > 500` 亦为脚本硬门（EX-02）；`held_step_p95_ms` 仅记录待首基线 | `seek_p95_ms`、`jog_stop_p95_ms`、`held_step_p95_ms` |
 | UI 响应 ≤100 ms | 从调用 `play()` 到轮询读到播放态，`playback_response_ms > 100` 失败 | 同一起点计时。`play_call_ms` 记录同步调用返回，`playing_state_notification_ms` 记录 GUI 首次在状态通知中读到播放态。UI 心跳从此后进入持续播放时开始采样 |
 | 解码帧缓存 ≤256 MiB | **无脚本硬门，人工判读**：`CACHE` 行 `bytes=`（FrameSet 邮箱缓存）与各源解码后端 `cache_bytes/entries/evictions` 都不得越过现行池。现行池 224 MiB（`ReviewRuntime.cpp:52`；capability-ledger F03 注明旧称 256 MiB 是历史红线不是现行值） | `frameset_cache_bytes`、`frameset_cache_evictions`、`decoder_cache_hit_ratio`、各源 `cache_bytes`；`gpu_peak_mb` 实测或保持 unknown（批次A，路线 §2A） |
@@ -95,6 +95,12 @@ pwsh tools/testing/run-performance-gate.ps1 `
 `jog_reverse_fps / jog_forward_fps ≥ 0.2`）。任何一项失败整跑即 FAIL。
 
 ### 2.3 建议执行集与附加判据
+
+排查提前结束的门禁时，先从 `RESULT FAIL` 读应用报告的原因。`duration_seconds` 是请求时长，
+`playback_elapsed_ms` 是实际观察到的播放时长，含预热。预热后中断仍会保留截至中断的呈现、
+传输和逐源解码计数。采样窗口没有可计数帧组时，`drop_ratio` 为 JSON `null`。
+遇到呈现超时可用 `DVS_PLAYBACK_TRACE` 核对最后一组的发布、开始绘制、确认入队和提交。
+GUI 可将多次更新请求合并，单凭 `render_item_updates` 少于发布次数无法判定丢帧。
 
 发布验收按runner协议完成全部适用profile；日常修复只执行受影响的profile。
 缓存工作另需以下两项对照证据，不以无关profile全绿为前置
