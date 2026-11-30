@@ -348,6 +348,11 @@ try {
     if ($surfaceFailures -gt 0) {
         throw "D3D11VA exhausted its fixed surface pool $surfaceFailures time(s)."
     }
+    $reportedFailure = $json.PSObject.Properties['failure']
+    if (($processExitCode -ne 0 -or -not $json.passed) -and $reportedFailure -and
+        -not [string]::IsNullOrWhiteSpace($reportedFailure.Value)) {
+        throw "The $runName gate failed with exit code $processExitCode ($($reportedFailure.Value)). See $stderrPath"
+    }
     $expectedSourceCount = switch -Wildcard ($Profile) {
         '*-1source*' { 1 }
         '*-2source*' { 2 }

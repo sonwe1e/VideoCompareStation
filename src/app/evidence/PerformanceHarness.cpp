@@ -378,6 +378,7 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
     std::shared_ptr<const dvs::application::SessionSnapshot> playbackAccounting;
     std::optional<dvs::ui::RenderAckRelayStatistics> playbackRelayBaseline;
     std::optional<dvs::ui::RenderAckRelayStatistics> playbackRelayEnd;
+    qint64 playbackElapsedMilliseconds = 0;
     std::size_t seekIndex = 0U;
     qint64 reverseSeekTarget = -1;
     std::size_t warmStepIndex = 0U;
@@ -834,7 +835,7 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
             if (playbackTimer.elapsed() < duration.count() * 1000) {
                 return;
             }
-            metrics.baselineThreads = warmThreadCount.load();
+            playbackElapsedMilliseconds = playbackTimer.elapsed();
             uiLoopHeartbeatTimer.stop();
             playbackRelayEnd = runtime->renderRelayStatistics();
             if (!controller.pause()) {
@@ -1199,6 +1200,16 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
     poll.stop();
     timeout.stop();
     uiLoopHeartbeatTimer.stop();
+    // An early EOF or presentation error skips the normal pause/seek transition.
+    // Close the partial observation window while the same runtime and relay still own it.
+    if (stage == Stage::Running && !playbackRelayEnd) {
+        playbackElapsedMilliseconds = playbackTimer.elapsed();
+        playbackRelayEnd = runtime->renderRelayStatistics();
+    }
+    if (stage == Stage::Running || stage == Stage::WaitingForPause) {
+        playbackBackends = runtime->decoderBackendStatuses();
+        playbackTransfer = runtime->transferStatistics();
+    }
     // E03: the pause command publishes kPaused before the run's deferred teardown folds the last
     // steady segment (an in-flight frame still has to commit). Re-read the accounting now that
     // every benchmark stage has finished, so speed_ratio/steady_* describe the closed run instead
@@ -1211,6 +1222,7 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
     // Compare with the same sampler thread alive, before shutdown changes the process.
     metrics.finalThreads = dvs::platform::sampleCurrentProcessTelemetry().threadCount;
     const dvs::platform::ProcessTelemetry telemetryPeaks = telemetrySampler.stopAndTakePeaks();
+    metrics.baselineThreads = warmThreadCount.load();
     metrics.peakWorkingSetBytes =
         std::max(metrics.peakWorkingSetBytes, telemetryPeaks.workingSetBytes);
     metrics.peakThreads =
@@ -1227,8 +1239,8 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
                                   playbackRelayBaseline->acknowledgementsPopped;
         metrics.droppedFrames =
             playbackRelayEnd->canonicalFrameGaps - playbackRelayBaseline->canonicalFrameGaps;
-        if (playbackRelayEnd->canonicalFrameRegressions !=
-            playbackRelayBaseline->canonicalFrameRegressions) {
+        if (!failed && playbackRelayEnd->canonicalFrameRegressions !=
+                           playbackRelayBaseline->canonicalFrameRegressions) {
             failed = true;
             failureReason = "canonical-frame-regressed";
             result = EXIT_FAILURE;
@@ -1358,10 +1370,12 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
     metrics.uiLoopGapP99Milliseconds = uiLoopGaps.p99 < 0 ? -1 : uiLoopGaps.p99 / 1000;
     metrics.uiLoopGapMaximumMilliseconds = uiLoopGaps.maximum < 0 ? -1 : uiLoopGaps.maximum / 1000;
     addNumber(QStringLiteral("duration_seconds"), duration.count());
+    addNumber(QStringLiteral("playback_elapsed_ms"), playbackElapsedMilliseconds);
     addNumber(QStringLiteral("screen_refresh_hz"), desktop.activeScreenRefreshRate());
     addNumber(QStringLiteral("presented_frames"), metrics.presentedFrames);
     addNumber(QStringLiteral("dropped_frames"), metrics.droppedFrames);
-    addNumber(QStringLiteral("drop_ratio"), dropRatio);
+    report.insert(QStringLiteral("drop_ratio"),
+                  totalCounted == 0U ? QJsonValue{QJsonValue::Null} : QJsonValue{dropRatio});
     addNumber(QStringLiteral("source_split_observations"), metrics.sourceSplitObservations);
     report.insert(QStringLiteral("display_interval_scope"),
                   QStringLiteral("gui_frame_notification"));
@@ -1477,7 +1491,10 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
     addNumber(QStringLiteral("render_canonical_gaps"), relay.canonicalFrameGaps);
     addNumber(QStringLiteral("render_canonical_regressions"), relay.canonicalFrameRegressions);
     addNumber(QStringLiteral("render_update_requests"), relay.updateRequests);
+    addNumber(QStringLiteral("render_queued_updates"), relay.queuedUpdates);
     addNumber(QStringLiteral("render_item_updates"), relay.itemUpdates);
+    addNumber(QStringLiteral("render_frame_to_start_samples"), relay.frameToRenderSamples);
+    addNumber(QStringLiteral("render_critical_posts_accepted"), relay.criticalPostsAccepted);
     addNumber(QStringLiteral("render_frame_to_start_average_us"),
               relay.frameToRenderSamples == 0U
                   ? 0U
