@@ -1,5 +1,8 @@
 #include "MainQmlContractHarness.h"
 
+#include <QPainter>
+#include <QtTest/qtestmouse.h>
+
 namespace dvs::ui {
 
 TEST(MainQmlContractTests, ImageWorkspaceManualFlickerContract) {
@@ -457,6 +460,7 @@ TEST(MainQmlContractTests, ImageCopyColorButtonCopiesTheVerifiedFrozenSample) {
 
     QImage primary(64, 64, QImage::Format_ARGB32);
     primary.fill(QColor(12, 34, 56, 200));
+    primary.setPixelColor(16, 16, QColor(123, 45, 67));
     QImage secondary(64, 64, QImage::Format_ARGB32);
     secondary.fill(QColor(200, 100, 50, 255));
     ASSERT_TRUE(harness.imageReview.openPairImages(std::move(primary),
@@ -521,6 +525,48 @@ TEST(MainQmlContractTests, ImageCopyColorButtonCopiesTheVerifiedFrozenSample) {
     }
     EXPECT_TRUE(notice.contains(QStringLiteral("已复制"))) << notice.toStdString();
     EXPECT_EQ(clipboard->text(), payload);
+
+    // The canvas menu is a separate native popup window. Deliver its mouse events to
+    // that window and capture the two rendered surfaces using their real positions.
+    auto* const image = harness.root->findChild<QQuickItem*>(QStringLiteral("imageViewport-2"));
+    auto* const menu = harness.root->findChild<QObject*>(QStringLiteral("imageProbeCopyMenu"));
+    auto* const hex = harness.root->findChild<QQuickItem*>(QStringLiteral("imageCopyHexAction"));
+    ASSERT_NE(image, nullptr);
+    ASSERT_NE(menu, nullptr);
+    ASSERT_NE(hex, nullptr);
+    ASSERT_TRUE(harness.waitUntil([&] {
+        return image->isVisible() && image->property("sourceSize").toSize() == QSize(64, 64);
+    }));
+    static_cast<void>(harness.window->grabWindow());
+    const QPointF imagePoint{image->width() * 16.5 / 64, image->height() * 16.5 / 64};
+    const QPoint pixel = image->mapToScene(imagePoint).toPoint();
+    const QPoint globalPixel = harness.window->mapToGlobal(pixel);
+    QTest::mouseClick(harness.window, Qt::RightButton, Qt::NoModifier, pixel);
+    ASSERT_TRUE(harness.waitUntil([&] { return menu->property("opened").toBool(); }));
+    EXPECT_EQ(harness.imageReview.frozenProbeSample().value(QStringLiteral("x")).toInt(), 16);
+    EXPECT_EQ(harness.imageReview.frozenProbeSample().value(QStringLiteral("y")).toInt(), 16);
+    auto* const popup = menuPopupWindow(menu);
+    ASSERT_NE(popup, nullptr);
+    ASSERT_NE(popup, harness.window);
+    EXPECT_LE((popup->mapToGlobal(QPoint{}) - globalPixel).manhattanLength(), 4);
+    const auto evidence = qEnvironmentVariable("DVS_REVIEW_EVIDENCE_DIR");
+    if (!evidence.isEmpty()) {
+        ASSERT_TRUE(QDir().mkpath(evidence));
+        harness.settleAnimations();
+        QImage scene = harness.window->grabWindow();
+        const QPoint menuPosition = harness.window->mapFromGlobal(popup->mapToGlobal(QPoint{}));
+        QPainter painter(&scene);
+        painter.drawImage(menuPosition, popup->grabWindow());
+        painter.end();
+        ASSERT_TRUE(
+            scene.save(QDir(evidence).filePath(QStringLiteral("image-pixel-copy-960.png"))));
+    }
+    ASSERT_EQ(hex->window(), popup);
+    const QPoint menuPoint = hex->mapToScene(hex->boundingRect().center()).toPoint();
+    QTest::mouseMove(popup, menuPoint);
+    QTest::mouseClick(popup, Qt::LeftButton, Qt::NoModifier, menuPoint);
+    ASSERT_TRUE(harness.waitUntil([&] { return !menu->property("visible").toBool(); }));
+    EXPECT_EQ(clipboard->text(), QStringLiteral("#7B2D43FF"));
 }
 
 TEST(MainQmlContractTests, VideoPixelGridButtonUsesSurfaceGeometryAndActualSampling) {

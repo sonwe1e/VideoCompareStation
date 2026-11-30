@@ -1965,6 +1965,92 @@ Item {
         // that gets copied is the last valid one of the current material generation. It is not
         // re-sampled at click time and it is not the screen colour under the button.
 
+        function test_canvas_probe_copies_the_clicked_gradient_pixel() {
+            verify(imageReview.openPrimary(Qt.resolvedUrl("../../../fixtures/images/formats/png_rgb8_16x16.png")));
+            const image = findChild(workspace, "imageViewport-2");
+            const canvas = findChild(workspace, "imageCanvasMouseArea-2");
+            const menu = findChild(workspace, "imageProbeCopyMenu");
+            const hex = findChild(workspace, "imageCopyHexAction");
+            const label = findChild(workspace, "imageCopyColorSample");
+            verify(menu && hex && canvas && image && label);
+            tryCompare(image, "status", Image.Ready);
+            const x = image.x + image.width * 4.5 / 16;
+            const y = image.y + image.height * 5.5 / 16;
+            const otherY = image.y + image.height * 11.5 / 16;
+            mouseMove(canvas, x, otherY);
+            tryVerify(() => workspace.probeSample.y === 11);
+            compare(imageReview.probeColorText(2), "#61CFFFFF");
+            // Establish that the successful path really writes to the system clipboard.
+            let writable = false;
+            for (let attempt = 0; attempt < 5 && !writable; ++attempt) {
+                writable = fixture.setClipboardText("before-pixel-context-copy");
+                if (!writable)
+                    wait(20);
+            }
+            verify(writable, "the real system clipboard must accept the sentinel");
+            mouseClick(canvas, x, y, Qt.RightButton);
+            tryCompare(menu, "opened", true);
+            verify(label.text.indexOf("像素 (4, 5)") >= 0, label.text);
+            mouseMove(canvas, x, otherY);
+            verify(label.text.indexOf("像素 (4, 5)") >= 0, label.text);
+            compare(menu.opened, true, "moving across the canvas must keep the menu open");
+            verify(hex.enabled && hex.visible && hex.width > 0 && hex.height > 0);
+            for (let i = 0; i < menu.count && menu.currentIndex !== menu.count - 1; ++i)
+                keyClick(Qt.Key_Down);
+            compare(menu.itemAt(menu.currentIndex), hex);
+            keyClick(Qt.Key_Return);
+            tryCompare(menu, "opened", false);
+            verify(workspace.marqueeNoticeText.indexOf("已复制") >= 0, workspace.marqueeNoticeText);
+            compare(fixture.clipboardText(), "#4F6911FF");
+
+            // The empty margin cannot reopen the previous sample.
+            mouseClick(canvas, 2, canvas.height / 2, Qt.RightButton);
+            compare(menu.visible, false);
+            mouseClick(canvas, x, y, Qt.RightButton);
+            tryCompare(menu, "opened", true);
+            verify(fixture.openStandardPair());
+            tryCompare(menu, "visible", false);
+        }
+
+        function test_canvas_right_drag_pans_without_opening_the_probe_menu() {
+            imageReview.restoreObservationPosition(3, 0.5, 0.5);
+            const canvas = findChild(workspace, "imageCanvasMouseArea-2");
+            const menu = findChild(workspace, "imageProbeCopyMenu");
+            const x = canvas.width / 2;
+            const y = canvas.height / 2;
+            const panBefore = imageReview.panX;
+            mousePress(canvas, x, y, Qt.RightButton);
+            mouseMove(canvas, x + 30, y, 20, Qt.RightButton);
+            verify(imageReview.panX !== panBefore);
+            // Returning to the starting point cannot turn a completed drag into a tap.
+            mouseMove(canvas, x, y, 20, Qt.RightButton);
+            mouseRelease(canvas, x, y, Qt.RightButton);
+            compare(menu.visible, false);
+        }
+
+        function test_overlay_probe_uses_the_visible_original() {
+            const menu = findChild(workspace, "imageProbeCopyMenu");
+            for (const mode of [5, 7]) {
+                imageReview.compareMode = mode;
+                const stage = findChild(workspace, mode === 5 ? "wipeOverlay" : "fadeOverlay");
+                const image = findChild(stage, mode === 5 ? "wipePrimaryImage" : "fadePrimaryImage");
+                tryCompare(image, "status", Image.Ready);
+                for (const orientation of mode === 5 ? [0, 1] : [0]) {
+                    imageReview.wipeOrientation = orientation;
+                    for (const fraction of [0.25, 0.75]) {
+                        const x = image.x + image.width * fraction;
+                        const y = image.y + image.height * (1 - fraction);
+                        mouseClick(stage, x, y, Qt.RightButton);
+                        tryCompare(menu, "opened", true);
+                        const isB = mode === 5 && (orientation === 0 ? fraction < 0.5 : fraction > 0.5);
+                        compare(workspace.probeSample.side, isB ? "B" : "A");
+                        menu.close();
+                        tryCompare(menu, "visible", false);
+                    }
+                }
+            }
+        }
+
         function test_copy_colour_button_names_the_frozen_sample_and_its_side() {
             // Establish a hover so a real sample is frozen, then move the pointer away.
             const canvas = hoverImageAt(0.5);

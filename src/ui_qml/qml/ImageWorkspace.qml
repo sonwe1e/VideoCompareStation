@@ -633,6 +633,18 @@ Rectangle {
         imageReview.captureProbeSample(slot, x, y);
     }
 
+    function openProbeMenuAt(area, image, slot, x, y) {
+        if (control.editModeActive || !image || image.status !== Image.Ready || !area.contains(Qt.point(x, y)))
+            return;
+        const pixel = mapToImage({
+            "image": image
+        }, x, y);
+        // An invalid position leaves the old sample intact. Only a successful capture
+        // at this click can open the menu, including on the letterbox or a derived view.
+        if (pixel && imageReview.captureProbeSample(slot, pixel.x, pixel.y))
+            probeCopyMenu.popup(copyColorButton, copyColorButton.mapFromItem(area, x, y));
+    }
+
     function copyProbeColor(format) {
         // Business conditions only: the typed dependencies are non-null in every real
         // session (the composition root owns them); "no sample yet" is a user state.
@@ -852,7 +864,7 @@ Rectangle {
     }
 
     function applyHover(view, mouseX, mouseY, slot) {
-        if (!imageReview)
+        if (!imageReview || probeCopyMenu.visible)
             return;
         const img = view.image;
         if (slot < 0 || !img || img.status !== Image.Ready) {
@@ -4567,6 +4579,9 @@ Rectangle {
                     readonly property int wipeOrientation: control.imageReview ? control.imageReview.wipeOrientation : 0
                     readonly property bool wipeHorizontal: wipeOrientation === 1
                     readonly property real splitY: height * control.wipePosition
+                    function showsSecondaryAt(x, y) {
+                        return wipeHorizontal ? y < splitY : x < splitX;
+                    }
                     property bool marqueeActive: false
                     property point marqueeStart: Qt.point(0, 0)
                     property point marqueeCurrent: Qt.point(0, 0)
@@ -4689,23 +4704,20 @@ Rectangle {
                         }
                     }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                        property point dragStart: Qt.point(0, 0)
+                    OverlayPanArea {
+                        id: wipeArea
+
+                        onProbeTapped: position => {
+                            const firstSide = wipeOverlay.showsSecondaryAt(position.x, position.y);
+                            control.openProbeMenuAt(wipeArea, firstSide ? wipeSecondaryImage : wipePrimaryImage, firstSide ? 3 : 2, position.x, position.y);
+                        }
                         onPositionChanged: mouse => {
                             if (wipeOverlay.marqueeActive) {
                                 wipeOverlay.marqueeCurrent = Qt.point(mouse.x, mouse.y);
                             } else if (pressed && control.imageReview) {
-                                const baseW = Math.max(1, wipeOverlay.drawWidth / Math.max(0.001, control.zoom));
-                                const baseH = Math.max(1, wipeOverlay.drawHeight / Math.max(0.001, control.zoom));
-                                const dx = (mouse.x - dragStart.x) / baseW;
-                                const dy = (mouse.y - dragStart.y) / baseH;
-                                control.imageReview.panBy(dx, dy);
-                                dragStart = Qt.point(mouse.x, mouse.y);
+                                panFrom(mouse, wipeOverlay.drawWidth, wipeOverlay.drawHeight);
                             }
-                            const firstSide = wipeOverlay.wipeHorizontal ? mouse.y < wipeOverlay.splitY : mouse.x < wipeOverlay.splitX;
+                            const firstSide = wipeOverlay.showsSecondaryAt(mouse.x, mouse.y);
                             control.applyHover({
                                 "image": firstSide ? wipeSecondaryImage : wipePrimaryImage
                             }, mouse.x, mouse.y, firstSide ? 3 : 2);
@@ -4719,6 +4731,7 @@ Rectangle {
                             control.clearImageHover();
                         }
                         onPressed: mouse => {
+                            rightDragged = false;
                             if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.ShiftModifier)) {
                                 wipeOverlay.marqueeActive = true;
                                 wipeOverlay.marqueeStart = Qt.point(mouse.x, mouse.y);
@@ -4761,7 +4774,8 @@ Rectangle {
                             }
                         }
                         onDoubleClicked: mouse => {
-                            control.toggleTrueSize();
+                            if (mouse.button !== Qt.RightButton)
+                                control.toggleTrueSize();
                         }
                         onWheel: wheel => {
                             if (!control.imageReview)
@@ -4770,7 +4784,7 @@ Rectangle {
                             // horizontal line travels on Y, a vertical one on X. Using the
                             // wrong axis anchors the zoom to the other half's pixel when the
                             // two sides differ in size.
-                            const firstSide = wipeOverlay.wipeHorizontal ? wheel.y < wipeOverlay.splitY : wheel.x < wipeOverlay.splitX;
+                            const firstSide = wipeOverlay.showsSecondaryAt(wheel.x, wheel.y);
                             const img = firstSide ? wipeSecondaryImage : wipePrimaryImage;
                             const mapped = control.mapToImage({
                                 "image": img
@@ -4919,21 +4933,17 @@ Rectangle {
                         }
                     }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                        property point dragStart: Qt.point(0, 0)
+                    OverlayPanArea {
+                        id: fadeArea
+
+                        onProbeTapped: position => {
+                            control.openProbeMenuAt(fadeArea, fadePrimaryImage, 2, position.x, position.y);
+                        }
                         onPositionChanged: mouse => {
                             if (fadeOverlay.marqueeActive) {
                                 fadeOverlay.marqueeCurrent = Qt.point(mouse.x, mouse.y);
                             } else if (pressed && control.imageReview) {
-                                const baseW = Math.max(1, fadeOverlay.drawWidth / Math.max(0.001, control.zoom));
-                                const baseH = Math.max(1, fadeOverlay.drawHeight / Math.max(0.001, control.zoom));
-                                const dx = (mouse.x - dragStart.x) / baseW;
-                                const dy = (mouse.y - dragStart.y) / baseH;
-                                control.imageReview.panBy(dx, dy);
-                                dragStart = Qt.point(mouse.x, mouse.y);
+                                panFrom(mouse, fadeOverlay.drawWidth, fadeOverlay.drawHeight);
                             }
                             // Hover readout samples the primary; the blended pixel value has
                             // no single-source meaning at intermediate positions.
@@ -4948,6 +4958,7 @@ Rectangle {
                             control.clearImageHover();
                         }
                         onPressed: mouse => {
+                            rightDragged = false;
                             if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.ShiftModifier)) {
                                 fadeOverlay.marqueeActive = true;
                                 fadeOverlay.marqueeStart = Qt.point(mouse.x, mouse.y);
@@ -4990,7 +5001,8 @@ Rectangle {
                             }
                         }
                         onDoubleClicked: mouse => {
-                            control.toggleTrueSize();
+                            if (mouse.button !== Qt.RightButton)
+                                control.toggleTrueSize();
                         }
                         onWheel: wheel => {
                             if (!control.imageReview)
@@ -6723,6 +6735,8 @@ Rectangle {
             // before the click. Its menu names the material, the coordinate and the value,
             // and offers RGB / RGBA / Hex instead of three permanent buttons.
             ImageCommandButton {
+                id: copyColorButton
+
                 objectName: "imageCopyColorButton"
                 implicitHeight: Theme.hitAreaMinimum
                 // Compact tier caps the entry; the sample label rides its menu.
@@ -6731,13 +6745,31 @@ Rectangle {
                 rightPadding: control.compactChrome ? 4 : 8
                 text: qsTr("复制颜色 ▾")
                 enabled: control.probeSampleReady
-                helpText: control.probeSampleLabel + "\n" + qsTr("复制的是该样本的原始解码像素，不是按钮下的屏幕颜色。\n源被关闭、替换或图像代次改变后样本失效。")
-                onClicked: probeCopyMenu.open()
+                helpText: control.probeSampleLabel + "\n" + qsTr("在图片像素上单击右键可原位复制颜色。复制值来自原始解码像素，源被关闭、替换或图像代次改变后样本失效。")
+                onClicked: probeCopyMenu.popup(copyColorButton, Qt.point(0, copyColorButton.height))
 
                 VcsMenu {
                     id: probeCopyMenu
 
+                    objectName: "imageProbeCopyMenu"
                     menuWidth: 300
+
+                    Connections {
+                        target: control
+                        enabled: probeCopyMenu.visible
+                        function onControllerChanged() {
+                            probeCopyMenu.close();
+                        }
+                        function onContentGenerationChanged() {
+                            probeCopyMenu.close();
+                        }
+                        function onEditModeActiveChanged() {
+                            probeCopyMenu.close();
+                        }
+                        function onVisibleChanged() {
+                            probeCopyMenu.close();
+                        }
+                    }
 
                     VcsMenuItem {
                         objectName: "imageCopyColorSample"
@@ -7017,6 +7049,33 @@ Rectangle {
                 color: Theme.mutedText
                 font.pixelSize: Theme.fontCaption
             }
+        }
+    }
+
+    component OverlayPanArea: MouseArea {
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+        property point dragStart: Qt.point(0, 0)
+        property bool rightDragged: false
+        signal probeTapped(point position)
+
+        function panFrom(mouse, drawWidth, drawHeight) {
+            const dx = mouse.x - dragStart.x;
+            const dy = mouse.y - dragStart.y;
+            if ((mouse.buttons & Qt.RightButton) && !rightDragged) {
+                if (Math.hypot(dx, dy) < 3)
+                    return;
+                rightDragged = true;
+            }
+            const zoom = Math.max(0.001, control.zoom);
+            control.imageReview.panBy(dx / Math.max(1, drawWidth / zoom), dy / Math.max(1, drawHeight / zoom));
+            dragStart = Qt.point(mouse.x, mouse.y);
+        }
+
+        onClicked: mouse => {
+            if (mouse.button === Qt.RightButton && !rightDragged && Math.hypot(mouse.x - dragStart.x, mouse.y - dragStart.y) < 3)
+                probeTapped(Qt.point(mouse.x, mouse.y));
         }
     }
 

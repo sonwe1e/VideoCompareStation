@@ -1431,8 +1431,11 @@ Item {
             // crop and marquee gestures already use.
             if (mouse.button === Qt.LeftButton && viewport.dragActive)
                 viewport.suppressClickAfterMarquee = true;
+            const probeTap = mouse.button === Qt.RightButton && !viewport.dragActive && Math.hypot(mouse.x - viewport.pressStart.x, mouse.y - viewport.pressStart.y) < 3;
             viewport.dragActive = false;
             if (mouse.button === Qt.RightButton || mouse.button === Qt.MiddleButton) {
+                if (probeTap)
+                    viewport.workspace.openProbeMenuAt(viewportMouseArea, previewImage, viewport.slot, mouse.x, mouse.y);
                 return;
             }
             viewport.workspace.endBrushStroke();
@@ -1493,6 +1496,8 @@ Item {
         onDoubleClicked: mouse => {
             // Qt sends a click before the double-click event. Keep the selected A/B
             // source unchanged when the user invokes the zoom gesture.
+            if (mouse.button === Qt.RightButton)
+                return;
             if (mouse.button === Qt.LeftButton && viewport.workspace.compareMode === 0 && viewport.workspace.hasPair)
                 viewport.workspace.toggleSinglePairSource();
             viewport.workspace.toggleTrueSize();

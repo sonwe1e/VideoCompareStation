@@ -303,6 +303,7 @@ target_link_libraries(
     PRIVATE
         dvs_ui_qml
         dvs::qt_dependencies
+        Qt6::Test
         GTest::gtest
 )
 
