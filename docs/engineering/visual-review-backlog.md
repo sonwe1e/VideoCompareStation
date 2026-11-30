@@ -18,7 +18,8 @@
   键盘/焦点契约与矮窗口审计清单已成文。
 - 代码缺陷 backlog：**空**。
 - 需要外部条件才能推进：DS-03 真机高对比走查、A11Y-01 读屏器走查、BP-01 套件时长（结构性）。
-- 下一步：等业主对 DS-03 的 A/B 决策，或明确开一个新改进线程；不要为了“有事做”加功能。
+- 下一步：等业主对 DS-03 的 A/B 决策，或从[改进候选清单](improvement-candidates.md)里选一条线程；
+  不要为了“有事做”加功能。
 - 文件规模（第六十七批盘点，总行数）：`Main.qml` 7215、`ImageWorkspace.qml` 6623、
   `ComparisonViewport.qml` 2170、`ImageViewport.qml` 1522、`TabbedInspector.qml` 1286、
   `TransportBar.qml` 1181、`PlayerOsc.qml` 1086、`CompareModeBar.qml` 1040。
