@@ -16,7 +16,8 @@
   `ImageWorkspace.qml` 7173 → 6623 行；`Main.qml` 7215 → 7052 行），并新增
   `ui.CompactMoreMenu` / `ui.ExtractedComponents` 两个组件级 QML 用例。
 - 验证：7 个测试组全绿（约 2066 项，在 `bd7f677` 上跑）；`CompareStationCli --startup-check` 退出 0；
-  键盘/焦点契约与矮窗口审计清单已成文。
+  启动到首帧 warm ≈ 1.74 s（三次 4123/1745/1732 ms，见改进候选第 7 条）；键盘/焦点契约与矮窗口
+  审计清单已成文。
 - 代码缺陷 backlog：**空**。
 - 需要外部条件才能推进：DS-03 真机高对比走查、A11Y-01 读屏器走查、BP-01 套件时长（结构性）。
 - 下一步：等业主对 DS-03 的 A/B 决策，或从[改进候选清单](improvement-candidates.md)里选一条线程；
