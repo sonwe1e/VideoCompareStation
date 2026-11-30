@@ -22,6 +22,12 @@ Two comparison modes make sure automatic alignment can never mask inference erro
   manual anchors. Every automatic mapping states its status, e.g.
   `Prediction 2: Auto-aligned, offset +1, one missing frame at 824`.
 
+During video comparison, the viewport shows the selected alignment mode. A
+fully confident, same-index match needs no per-source annotation. When a frame
+is missing or its mapping needs explanation, the alignment details control
+shows the available source frame number, signed offset and confidence, or the
+missing-frame reason. Displayed frame numbers start at one.
+
 ## Level 1 — Metadata and strict index check (implemented)
 
 Opening a video produces the display-order frame count, a per-frame PTS index,
@@ -92,3 +98,7 @@ changing the active map.
 Timeline projection is capped at 256 markers. Missing, duplicate, extra, and anchor
 markers are preserved first; contiguous low-confidence entries are coalesced to their
 region start so long clips do not create an unbounded QML model.
+The text summary gives the first three anomalies per source and the total when
+there are more. Further anomalies can still appear on the timeline. The overflow
+notice includes anomalies outside the bounded snapshot and markers omitted when
+the timeline is full.

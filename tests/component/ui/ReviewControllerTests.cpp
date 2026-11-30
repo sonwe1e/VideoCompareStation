@@ -629,6 +629,49 @@ TEST_F(ReviewControllerTests, AlignmentMarkerProjectionRebuildsWhenAlignmentInpu
     controller.stop();
 }
 
+TEST_F(ReviewControllerTests, TimelineShowsAnomaliesBeyondTheThreeExamplesAndCountsOverflow) {
+    auto backend = std::make_shared<FakeBackend>();
+    auto& snapshot = backend->currentSnapshot;
+    snapshot = readySnapshot(0, 300U);
+    auto& summary = snapshot.sequenceAlignments.emplace_back();
+    summary.sourceId = 1U;
+    for (int frame = 0; frame < 256; ++frame) {
+        summary.anomalies.push_back(
+            {.kind = application::SequenceAlignmentAnomalyKind::TargetFrameMissing,
+             .canonicalFrameId = domain::FrameId{frame}});
+    }
+    // The analysis found four more anomalies than fit in the application snapshot.
+    summary.anomalyCount = 260U;
+    snapshot.manualAlignmentAnchors.push_back(
+        {.sourceId = 1U,
+         .anchors = {
+             {.canonicalFrameId = domain::FrameId{280}, .sourceFrameId = domain::FrameId{279}}}});
+    ReviewController controller{dependenciesFor(backend)};
+    const auto markers = controller.alignmentTimelineMarkers();
+    ASSERT_EQ(markers.size(), 256);
+    EXPECT_EQ(controller.alignmentTimelineMarkerOverflowCount(), 5U);
+    EXPECT_TRUE(controller.sequenceAlignmentStatus().contains(
+        QStringLiteral("第 3 帧缺失，共 260 处异常")));
+    EXPECT_FALSE(controller.sequenceAlignmentStatus().contains(QStringLiteral("第 4 帧缺失")));
+    QList<qulonglong> missingFrames;
+    QList<qulonglong> anchorFrames;
+    for (const auto& marker : markers) {
+        const auto fields = marker.toMap();
+        const auto kind = fields.value(QStringLiteral("kind")).toString();
+        const auto frame = fields.value(QStringLiteral("frame")).toULongLong();
+        if (kind == QStringLiteral("missing")) {
+            missingFrames.push_back(frame);
+        } else if (kind == QStringLiteral("anchor")) {
+            anchorFrames.push_back(frame);
+        }
+    }
+    ASSERT_EQ(missingFrames.size(), 255);
+    for (int frame = 0; frame < missingFrames.size(); ++frame) {
+        EXPECT_EQ(missingFrames[frame], static_cast<qulonglong>(frame));
+    }
+    EXPECT_EQ(anchorFrames, QList<qulonglong>{280U});
+}
+
 TEST_F(ReviewControllerTests, SourceMediaInfoRebuildsWhenDecoderBackendChanges) {
     auto backend = std::make_shared<FakeBackend>();
     backend->currentSnapshot = readySnapshotWithSources({"C:/media/a.mp4", "C:/media/b.mp4"});
@@ -1726,6 +1769,57 @@ TEST_F(ReviewControllerTests, NavigationStaysAvailableAndLatestContextClearsFram
     controller.stop();
 }
 
+TEST_F(ReviewControllerTests, ProjectsOnlyFrameMappingsThatNeedExplanation) {
+    auto backend = std::make_shared<FakeBackend>();
+    auto& snapshot = backend->currentSnapshot;
+    snapshot = readySnapshot(3, 8U);
+    snapshot.presentedSources = {
+        {.sourceId = 0U, .sourceFrameId = domain::FrameId{3}},
+        {.sourceId = 1U, .sourceFrameId = domain::FrameId{3}},
+    };
+    ReviewController controller{dependenciesFor(backend)};
+    EXPECT_TRUE(controller.frameMappingStatus().isEmpty());
+
+    auto& mapping = snapshot.presentedSources.back();
+    mapping.matchKind = application::FrameMatchKind::TimeAligned;
+    controller.refreshProjection();
+    EXPECT_EQ(controller.frameMappingStatus(), QStringLiteral("B：第 4 帧（按时间 +0 帧，100%）"));
+
+    mapping.matchKind = application::FrameMatchKind::ManualAnchor;
+    controller.refreshProjection();
+    EXPECT_EQ(controller.frameMappingStatus(), QStringLiteral("B：第 4 帧（锚点 +0 帧，100%）"));
+
+    mapping.matchKind = application::FrameMatchKind::GlobalOffset;
+    mapping.sourceFrameId = domain::FrameId{1};
+    controller.refreshProjection();
+    EXPECT_EQ(controller.frameMappingStatus(),
+              QStringLiteral("B：第 2 帧（手动偏移 -2 帧，100%）"));
+
+    mapping.matchKind = application::FrameMatchKind::ExactIndex;
+    mapping.sourceFrameId = domain::FrameId{3};
+    mapping.alignmentConfidence = 0.75F;
+    controller.refreshProjection();
+    EXPECT_EQ(controller.frameMappingStatus(), QStringLiteral("B：第 4 帧（按帧号 +0 帧，75%）"));
+
+    mapping.alignmentConfidence = 1.0F;
+    controller.refreshProjection();
+    EXPECT_TRUE(controller.frameMappingStatus().isEmpty());
+
+    mapping.sourceFrameId = domain::FrameId{4};
+    controller.refreshProjection();
+    EXPECT_EQ(controller.frameMappingStatus(), QStringLiteral("B：第 5 帧（按帧号 +1 帧，100%）"));
+
+    mapping.sourceFrameId.reset();
+    mapping.matchKind = application::FrameMatchKind::Missing;
+    mapping.missingReason = application::MissingReason::AlignmentGap;
+    controller.refreshProjection();
+    EXPECT_TRUE(controller.sourceBMissing());
+    EXPECT_EQ(controller.frameMappingStatus(), QStringLiteral("B：缺帧（对齐缺口）"));
+    mapping.missingReason = application::MissingReason::BeforeSourceStart;
+    controller.refreshProjection();
+    EXPECT_EQ(controller.frameMappingStatus(), QStringLiteral("B：缺帧（早于片头）"));
+}
+
 TEST_F(ReviewControllerTests, ProjectsDisplayFramesGraphicsAndRoleSpecificErrorKeys) {
     auto backend = std::make_shared<FakeBackend>();
     ReviewController controller{dependenciesFor(backend)};
@@ -1856,22 +1950,21 @@ TEST_F(ReviewControllerTests, ProjectsDisplayFramesGraphicsAndRoleSpecificErrorK
                controller.currentFrame() == 2;
     }));
     EXPECT_EQ(controller.totalFrames(), 5U);
-    EXPECT_TRUE(controller.frameMappingStatus().contains(QStringLiteral("B: source frame 4")));
-    EXPECT_TRUE(controller.frameMappingStatus().contains(QStringLiteral("C: Missing frame")));
+    EXPECT_EQ(controller.frameMappingStatus(),
+              QStringLiteral("B：第 4 帧（自动 +1 帧，64%）\n"
+                             "C：缺帧（已过片尾）"));
     EXPECT_FALSE(controller.sourceAMissing());
     EXPECT_FALSE(controller.sourceBMissing());
     EXPECT_TRUE(controller.sourceCMissing());
-    EXPECT_TRUE(controller.frameMappingStatus().contains(QStringLiteral("auto offset +1, 64%")));
-    EXPECT_TRUE(controller.alignmentEstimateStatus().contains(QStringLiteral("B: auto +1 (64%)")));
     EXPECT_TRUE(controller.alignmentEstimateStatus().contains(
-        QStringLiteral("C: suggested -2 (4%, review manually)")));
+        QStringLiteral("B：自动偏移 +1 帧（置信度 64%）")));
+    EXPECT_TRUE(controller.alignmentEstimateStatus().contains(
+        QStringLiteral("C：建议偏移 -2 帧（置信度 4%，需人工复核）")));
     EXPECT_TRUE(controller.autoAlignmentActive());
     EXPECT_TRUE(controller.sequenceAlignmentStatus().contains(
-        QStringLiteral("B: sequence mapped, 82% confidence")));
-    EXPECT_TRUE(controller.sequenceAlignmentStatus().contains(QStringLiteral("missing @ 4")));
-    EXPECT_TRUE(controller.sequenceAlignmentStatus().contains(QStringLiteral("duplicate @ 5")));
+        QStringLiteral("B：已按序列映射，置信度 82%，第 4 帧缺失、第 5 帧重复")));
     EXPECT_TRUE(controller.manualAnchorActive());
-    EXPECT_EQ(controller.manualAnchorStatus(), QStringLiteral("B: anchors 4↔5, 9↔11"));
+    EXPECT_EQ(controller.manualAnchorStatus(), QStringLiteral("B：手动锚点 4↔5、9↔11"));
     const QVariantList timelineMarkers = controller.alignmentTimelineMarkers();
     ASSERT_EQ(timelineMarkers.size(), 6);
     EXPECT_EQ(timelineMarkers[0].toMap().value(QStringLiteral("kind")).toString(),
@@ -2229,7 +2322,7 @@ TEST_F(ReviewControllerTests, ProjectsAnalysisProgressAndDispatchesCancellation)
 
     EXPECT_TRUE(controller.alignmentAnalysisRunning());
     EXPECT_DOUBLE_EQ(controller.alignmentAnalysisProgress(), 0.25);
-    EXPECT_FALSE(controller.alignmentAnalysisStatus().isEmpty());
+    EXPECT_EQ(controller.alignmentAnalysisStatus(), QStringLiteral("正在计算对齐 25%"));
     ASSERT_TRUE(controller.cancelAlignmentAnalysis());
     ASSERT_EQ(backend->submitted.size(), 1U);
     EXPECT_NE(std::get_if<application::CancelAlignmentAnalysisCommand>(&backend->submitted.back()),

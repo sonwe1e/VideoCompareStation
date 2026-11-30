@@ -42,6 +42,7 @@ constexpr int kFallbackProjectionIntervalMilliseconds = 10;
 constexpr int kSourceDiskStatusPollMilliseconds = 50;
 constexpr qint64 kSourceDiskStatusRefreshMilliseconds = 250;
 constexpr qsizetype kMaximumAlignmentTimelineMarkers = 256;
+constexpr qsizetype kAnomalySummaryLimit = 3;
 
 struct SourceDiskStatusRequest final {
     QString key;
@@ -496,6 +497,51 @@ inline constexpr qint64 kPlaybackTelemetryLagThresholdMicroseconds = 200'000;
 [[nodiscard]] QString sourceName(const domain::SourceId sourceId) {
     return sourceId < 3U ? QString{QChar{static_cast<char16_t>(u'A' + sourceId)}}
                          : QString::number(sourceId);
+}
+
+[[nodiscard]] QString frameMappingDetail(const application::PresentedSourceState& source,
+                                         const qint64 currentFrame) {
+    using application::FrameMatchKind;
+    // A consistent snapshot has a missing reason or a valid source frame, according to matchKind.
+    QString origin;
+    switch (source.matchKind) {
+    case FrameMatchKind::ExactIndex:
+        if (source.sourceFrameId->value() == currentFrame && source.alignmentConfidence == 1.0F) {
+            return {};
+        }
+        origin = QStringLiteral("按帧号");
+        break;
+    case FrameMatchKind::GlobalOffset:
+        origin = QStringLiteral("手动偏移");
+        break;
+    case FrameMatchKind::AutoAligned:
+        origin = QStringLiteral("自动");
+        break;
+    case FrameMatchKind::ManualAnchor:
+        origin = QStringLiteral("锚点");
+        break;
+    case FrameMatchKind::TimeAligned:
+        origin = QStringLiteral("按时间");
+        break;
+    case FrameMatchKind::Missing:
+        switch (*source.missingReason) {
+        case application::MissingReason::BeforeSourceStart:
+            return QStringLiteral("%1：缺帧（早于片头）").arg(sourceName(source.sourceId));
+        case application::MissingReason::AfterSourceEnd:
+            return QStringLiteral("%1：缺帧（已过片尾）").arg(sourceName(source.sourceId));
+        case application::MissingReason::AlignmentGap:
+            return QStringLiteral("%1：缺帧（对齐缺口）").arg(sourceName(source.sourceId));
+        }
+        return QStringLiteral("%1：缺帧").arg(sourceName(source.sourceId));
+    }
+    const qint64 sourceFrame = source.sourceFrameId->value();
+    const qint64 offset = sourceFrame - currentFrame;
+    origin += (offset >= 0 ? QStringLiteral(" +%1 帧") : QStringLiteral(" %1 帧")).arg(offset);
+    return QStringLiteral("%1：第 %2 帧（%3，%4%）")
+        .arg(sourceName(source.sourceId),
+             QString::number(sourceFrame + 1),
+             origin,
+             QString::number(qRound(source.alignmentConfidence * 100.0F)));
 }
 
 void appendTimelineMarker(QVariantList& markers,
@@ -1685,56 +1731,68 @@ private:
                     .arg(estimate.bestOffset);
             const int confidence = qRound(estimate.confidence * 100.0F);
             if (estimate.autoApplicable) {
-                const QString mode = snapshot.automaticAlignmentPending ? QStringLiteral("proposal")
-                                                                        : QStringLiteral("auto");
-                estimateParts.push_back(QStringLiteral("%1: %2 %3 (%4%)")
+                const QString mode = snapshot.automaticAlignmentPending
+                                         ? QStringLiteral("待确认偏移")
+                                         : QStringLiteral("自动偏移");
+                estimateParts.push_back(QStringLiteral("%1：%2 %3 帧（置信度 %4%）")
                                             .arg(currentSourceName, mode, signedOffset)
                                             .arg(confidence));
             } else {
-                estimateParts.push_back(QStringLiteral("%1: suggested %2 (%3%, review manually)")
-                                            .arg(currentSourceName, signedOffset)
-                                            .arg(confidence));
+                estimateParts.push_back(
+                    QStringLiteral("%1：建议偏移 %2 帧（置信度 %3%，需人工复核）")
+                        .arg(currentSourceName, signedOffset)
+                        .arg(confidence));
             }
         }
-        cache.estimateStatus = estimateParts.join(QStringLiteral("  |  "));
+        cache.estimateStatus = estimateParts.join(u'\n');
         QStringList sequenceParts;
+        QVariantList additionalAnomalyMarkers;
         QVariantList lowConfidenceTimelineMarkers;
-        qulonglong lowConfidenceMarkerOverflowCount = 0U;
         for (const application::SequenceAlignmentSummary& result : snapshot.sequenceAlignments) {
             const QString currentSourceName = sourceName(result.sourceId);
             QStringList anomalyParts;
+            const auto anomalyCount = std::max(result.anomalyCount, result.anomalies.size());
+            cache.markerOverflowCount += anomalyCount - result.anomalies.size();
             for (const application::SequenceAlignmentAnomaly& anomaly : result.anomalies) {
                 QString kind;
+                QString label;
                 switch (anomaly.kind) {
                 case application::SequenceAlignmentAnomalyKind::TargetFrameMissing:
                     kind = QStringLiteral("missing");
+                    label = QStringLiteral("缺失");
                     break;
                 case application::SequenceAlignmentAnomalyKind::TargetFrameExtra:
                     kind = QStringLiteral("extra");
+                    label = QStringLiteral("多余");
                     break;
                 case application::SequenceAlignmentAnomalyKind::TargetFrameDuplicate:
                     kind = QStringLiteral("duplicate");
+                    label = QStringLiteral("重复");
                     break;
                 }
                 const std::optional<domain::FrameId> position = anomaly.canonicalFrameId.has_value()
                                                                     ? anomaly.canonicalFrameId
                                                                     : anomaly.sourceFrameId;
+                const bool inSummary = anomalyParts.size() < kAnomalySummaryLimit;
                 if (position.has_value()) {
-                    appendTimelineMarker(
-                        markers, cache.markerOverflowCount, *position, kind, currentSourceName);
+                    // Keep room for the other sources' summaries, review segments and user anchors.
+                    appendTimelineMarker(inSummary ? markers : additionalAnomalyMarkers,
+                                         cache.markerOverflowCount,
+                                         *position,
+                                         kind,
+                                         currentSourceName);
                 }
-                anomalyParts.push_back(
-                    position.has_value()
-                        ? QStringLiteral("%1 @ %2").arg(kind).arg(position->value() + 1)
-                        : kind);
-                if (anomalyParts.size() >= 3) {
-                    break;
+                if (inSummary) {
+                    anomalyParts.push_back(
+                        position.has_value()
+                            ? QStringLiteral("第 %1 帧%2").arg(position->value() + 1).arg(label)
+                            : label);
                 }
             }
             const QString mode = snapshot.automaticAlignmentPending
-                                     ? QStringLiteral("proposal")
-                                     : (result.autoApplicable ? QStringLiteral("mapped")
-                                                              : QStringLiteral("suggested"));
+                                     ? QStringLiteral("序列映射待确认")
+                                     : (result.autoApplicable ? QStringLiteral("已按序列映射")
+                                                              : QStringLiteral("建议按序列映射"));
             qsizetype reviewSegments = 0;
             qsizetype rejectedSegments = 0;
             for (const application::SequenceAlignmentSegment& segment : result.segments) {
@@ -1757,31 +1815,33 @@ private:
             }
             QString segmentStatus;
             if (reviewSegments > 0 || rejectedSegments > 0) {
-                segmentStatus = QStringLiteral(", %1 review / %2 rejected segments")
+                segmentStatus = QStringLiteral("，%1 个区间待复核，%2 个区间已拒绝")
                                     .arg(reviewSegments)
                                     .arg(rejectedSegments);
             }
-            sequenceParts.push_back(
-                QStringLiteral("%1: sequence %2, %3% confidence%4%5")
-                    .arg(currentSourceName)
-                    .arg(mode)
-                    .arg(qRound(result.confidence * 100.0F))
-                    .arg(anomalyParts.isEmpty()
-                             ? QStringLiteral(", no local anomalies")
-                             : QStringLiteral(", %1").arg(anomalyParts.join(QStringLiteral(", "))))
-                    .arg(segmentStatus));
+            QString anomalyStatus = anomalyCount == 0U ? QStringLiteral("无局部异常")
+                                                       : anomalyParts.join(QStringLiteral("、"));
+            if (anomalyCount > static_cast<std::size_t>(anomalyParts.size())) {
+                if (!anomalyStatus.isEmpty()) {
+                    anomalyStatus += QStringLiteral("，");
+                }
+                anomalyStatus += QStringLiteral("共 %1 处异常").arg(anomalyCount);
+            }
+            sequenceParts.push_back(QStringLiteral("%1：%2，置信度 %3%，%4%5")
+                                        .arg(currentSourceName, mode)
+                                        .arg(qRound(result.confidence * 100.0F))
+                                        .arg(anomalyStatus, segmentStatus));
             for (const application::SequenceAlignmentLowConfidenceRun& run :
                  result.lowConfidenceRuns) {
                 appendTimelineMarker(lowConfidenceTimelineMarkers,
-                                     lowConfidenceMarkerOverflowCount,
+                                     cache.markerOverflowCount,
                                      run.firstCanonicalFrame,
                                      QStringLiteral("low-confidence"),
                                      currentSourceName,
                                      qRound(run.minimumConfidence * 100.0F));
             }
         }
-        cache.sequenceStatus = sequenceParts.join(QStringLiteral("  |  "));
-        cache.markerOverflowCount += lowConfidenceMarkerOverflowCount;
+        cache.sequenceStatus = sequenceParts.join(u'\n');
         QStringList anchorParts;
         for (const application::SourceAlignmentAnchors& sourceAnchors :
              snapshot.manualAlignmentAnchors) {
@@ -1797,17 +1857,16 @@ private:
                                      QStringLiteral("anchor"),
                                      currentSourceName);
             }
-            anchorParts.push_back(
-                QStringLiteral("%1: anchors %2").arg(currentSourceName, pairs.join(", ")));
+            anchorParts.push_back(QStringLiteral("%1：手动锚点 %2")
+                                      .arg(currentSourceName, pairs.join(QStringLiteral("、"))));
         }
-        cache.anchorStatus = anchorParts.join(QStringLiteral("  |  "));
+        cache.anchorStatus = anchorParts.join(u'\n');
         cache.manualAnchorActive = !snapshot.manualAlignmentAnchors.empty();
-        for (const QVariant& marker : lowConfidenceTimelineMarkers) {
-            if (markers.size() >= kMaximumAlignmentTimelineMarkers) {
-                ++cache.markerOverflowCount;
-                continue;
-            }
-            markers.push_back(marker);
+        for (const auto* deferred : {&additionalAnomalyMarkers, &lowConfidenceTimelineMarkers}) {
+            const auto room = kMaximumAlignmentTimelineMarkers - markers.size();
+            const auto count = std::min(room, deferred->size());
+            cache.markerOverflowCount += static_cast<qulonglong>(deferred->size() - count);
+            markers.append(deferred->first(count));
         }
         for (const application::CompatibilityFindingView& finding :
              snapshot.compatibilityFindings) {
@@ -1897,21 +1956,20 @@ private:
                 next.alignmentAnalysisProgress =
                     total == 0U ? 0.0 : static_cast<qreal>(completed) / static_cast<qreal>(total);
                 if (total == 0U || !snapshot_->alignmentAnalysisPhase.has_value()) {
-                    next.alignmentAnalysisStatus = QStringLiteral("Preparing alignment analysis…");
+                    next.alignmentAnalysisStatus = QStringLiteral("正在准备对齐分析…");
                 } else {
                     const QString phase =
                         *snapshot_->alignmentAnalysisPhase ==
                                 application::AlignmentAnalysisPhase::CollectingSignatures
-                            ? QStringLiteral("Collecting signatures")
-                            : QStringLiteral("Computing alignment");
-                    next.alignmentAnalysisStatus = QStringLiteral("%1… %2%").arg(phase).arg(
+                            ? QStringLiteral("正在采集帧特征")
+                            : QStringLiteral("正在计算对齐");
+                    next.alignmentAnalysisStatus = QStringLiteral("%1 %2%").arg(phase).arg(
                         qRound(next.alignmentAnalysisProgress * 100.0));
                 }
             }
 
             QStringList mappingParts;
             for (const application::PresentedSourceState& source : snapshot_->presentedSources) {
-                const QString currentSourceName = sourceName(source.sourceId);
                 const bool missing = source.matchKind == application::FrameMatchKind::Missing;
                 if (source.sourceId == 0U) {
                     next.sourceAMissing = missing;
@@ -1920,48 +1978,15 @@ private:
                 } else if (source.sourceId == 2U) {
                     next.sourceCMissing = missing;
                 }
-                if (missing) {
-                    QString reason = QStringLiteral("alignment gap");
-                    if (source.missingReason == application::MissingReason::BeforeSourceStart) {
-                        reason = QStringLiteral("before source start");
-                    } else if (source.missingReason == application::MissingReason::AfterSourceEnd) {
-                        reason = QStringLiteral("after source end");
-                    }
-                    mappingParts.push_back(
-                        QStringLiteral("%1: Missing frame (%2)").arg(currentSourceName, reason));
-                } else if ((source.matchKind == application::FrameMatchKind::GlobalOffset ||
-                            source.matchKind == application::FrameMatchKind::AutoAligned ||
-                            source.matchKind == application::FrameMatchKind::ManualAnchor ||
-                            source.matchKind == application::FrameMatchKind::TimeAligned ||
-                            source.matchKind == application::FrameMatchKind::ExactIndex) &&
-                           source.sourceFrameId.has_value()) {
-                    const qint64 offset = next.currentFrame >= 0
-                                              ? source.sourceFrameId->value() - next.currentFrame
-                                              : 0;
-                    QString origin = QStringLiteral("manual");
-                    if (source.matchKind == application::FrameMatchKind::AutoAligned) {
-                        origin = QStringLiteral("auto");
-                    } else if (source.matchKind == application::FrameMatchKind::ManualAnchor) {
-                        origin = QStringLiteral("anchor");
-                    } else if (source.matchKind == application::FrameMatchKind::TimeAligned) {
-                        origin = QStringLiteral("time");
-                    } else if (source.matchKind == application::FrameMatchKind::ExactIndex) {
-                        origin = QStringLiteral("index");
-                    }
-                    mappingParts.push_back(
-                        QStringLiteral("%1: source frame %2 (%3 offset %4%5, %6%)")
-                            .arg(currentSourceName)
-                            .arg(source.sourceFrameId->value() + 1)
-                            .arg(origin)
-                            .arg(offset >= 0 ? QStringLiteral("+") : QString{})
-                            .arg(offset)
-                            .arg(qRound(source.alignmentConfidence * 100.0F)));
-                    if (source.matchKind == application::FrameMatchKind::AutoAligned) {
-                        next.autoAlignmentActive = true;
-                    }
+                const QString detail = frameMappingDetail(source, next.currentFrame);
+                if (!detail.isEmpty()) {
+                    mappingParts.push_back(detail);
+                }
+                if (source.matchKind == application::FrameMatchKind::AutoAligned) {
+                    next.autoAlignmentActive = true;
                 }
             }
-            next.frameMappingStatus = mappingParts.join(QStringLiteral("  |  "));
+            next.frameMappingStatus = mappingParts.join(u'\n');
             if (!alignmentViewCache_.valid ||
                 alignmentViewCache_.estimates != snapshot_->alignmentEstimates ||
                 alignmentViewCache_.summaries != snapshot_->sequenceAlignments ||

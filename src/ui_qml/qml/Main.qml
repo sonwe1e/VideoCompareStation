@@ -529,7 +529,7 @@ ApplicationWindow {
         if (manualAnchorStatus.length > 0)
             parts.push(manualAnchorStatus);
 
-        return parts.join("  |  ");
+        return parts.join("\n");
     }
     readonly property bool autoAlignmentActive: Boolean(controller && controller.autoAlignmentActive)
     readonly property bool hasErrors: sourceAErrorKey.length > 0 || sourceBErrorKey.length > 0 || sourceCErrorKey.length > 0 || pairErrorKey.length > 0
