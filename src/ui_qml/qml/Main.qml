@@ -6446,179 +6446,18 @@ ApplicationWindow {
                 root.sampleExportDialog.open();
         }
     }
-    Rectangle {
+    IssueLogPanel {
         id: issueLogPanel
 
-        objectName: "issueLogPanel"
-        visible: root.issueLogPanelVisible && root.issueLogModel
-        z: 60
-        width: 320
-        color: Theme.panel
-        border.color: Theme.menuBorder
-        border.width: 1
-        radius: Theme.radiusSubtle
-        anchors {
-            top: parent.top
-            topMargin: 48
-            right: parent.right
-            rightMargin: 16
-            bottom: parent.bottom
-            bottomMargin: 80
-        }
+        open: root.issueLogPanelVisible
+        model: root.issueLogModel
+        primaryTextColor: root.primaryTextColor
+        mutedTextColor: root.mutedTextColor
 
-        Column {
-            anchors.fill: parent
-            anchors.margins: 10
-            spacing: Theme.spaceMain
-
-            Row {
-                width: parent.width
-                spacing: Theme.spaceMain
-
-                Text {
-                    text: qsTr("问题记录")
-                    color: root.primaryTextColor
-                    font.pixelSize: Theme.fontBody
-                    font.weight: Font.DemiBold
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                Item {
-                    width: parent.width - 160
-                    height: 1
-                }
-                ReviewActionButton {
-                    objectName: "issueLogCloseButton"
-                    text: qsTr("关闭")
-                    onClicked: root.issueLogPanelVisible = false
-                }
-            }
-
-            Text {
-                width: parent.width
-                wrapMode: Text.Wrap
-                text: root.issueLogModel ? root.issueLogModel.statusText : ""
-                color: root.mutedTextColor
-                font.pixelSize: Theme.fontSecondary
-                objectName: "issueLogStatusText"
-            }
-            Text {
-                width: parent.width
-                wrapMode: Text.Wrap
-                visible: root.issueLogModel && root.issueLogModel.lastError.length > 0
-                text: root.issueLogModel ? root.issueLogModel.lastError : ""
-                color: Theme.errorText
-                font.pixelSize: Theme.fontSecondary
-                objectName: "issueLogErrorText"
-            }
-
-            ListView {
-                id: issueLogList
-
-                objectName: "issueLogList"
-                width: parent.width
-                height: parent.height - 120
-                clip: true
-                model: root.issueLogModel ? root.issueLogModel.count : 0
-                delegate: Rectangle {
-                    id: issueLogRow
-
-                    required property int index
-
-                    readonly property var issueInfo: root.issueLogModel ? root.issueLogModel.issueAt(issueLogRow.index) : null
-                    readonly property bool rowHasInterval: Boolean(issueInfo && issueInfo.hasInterval)
-
-                    width: issueLogList.width
-                    height: 48
-                    color: Theme.raisedPanel
-                    border.color: Theme.border
-                    radius: Theme.radiusMicro
-
-                    Column {
-                        anchors {
-                            left: parent.left
-                            leftMargin: 6
-                            right: diagButton.visible ? diagButton.left : parent.right
-                            rightMargin: 6
-                            verticalCenter: parent.verticalCenter
-                        }
-
-                        Text {
-                            text: issueLogRow.issueInfo ? String(issueLogRow.issueInfo.summary || "") : ""
-                            color: root.primaryTextColor
-                            font.pixelSize: Theme.fontBody
-                            elide: Text.ElideRight
-                            width: parent.width
-                        }
-
-                        Text {
-                            text: issueLogRow.issueInfo ? String(issueLogRow.issueInfo.note || "") : ""
-                            color: root.mutedTextColor
-                            font.pixelSize: Theme.fontSecondary
-                            elide: Text.ElideRight
-                            width: parent.width
-                        }
-                    }
-
-                    ReviewActionButton {
-                        id: diagButton
-
-                        objectName: "issueLogDiagnosticButton"
-                        visible: issueLogRow.rowHasInterval
-                        text: qsTr("诊断卡")
-                        implicitHeight: 24
-                        implicitWidth: 54
-                        anchors {
-                            right: parent.right
-                            rightMargin: 6
-                            verticalCenter: parent.verticalCenter
-                        }
-                        onClicked: root.openNearbyFramesCard(issueLogRow.index)
-                    }
-
-                    MouseArea {
-                        anchors {
-                            left: parent.left
-                            top: parent.top
-                            bottom: parent.bottom
-                            right: diagButton.visible ? diagButton.left : parent.right
-                        }
-                        onClicked: {
-                            if (!root.issueLogModel)
-                                return;
-
-                            // IssueLogController::restoreIssue already emits restoreRequested,
-                            // and the Connections block below is the single entry that runs the
-                            // restore. Applying the returned payload here as well would open
-                            // the recorded sources twice from one click.
-                            root.issueLogModel.restoreIssue(issueLogRow.index);
-                        }
-                    }
-                }
-            }
-
-            Row {
-                width: parent.width
-                spacing: Theme.spaceMain
-
-                ReviewActionButton {
-                    objectName: "issueLogCaptureButton"
-                    text: qsTr("记录当前")
-                    onClicked: root.captureIssueLog()
-                }
-                ReviewActionButton {
-                    objectName: "issueLogClearButton"
-                    text: qsTr("清空")
-                    onClicked: root.issueLogModel && root.issueLogModel.clearIssues()
-                }
-            }
-        }
-
-        Connections {
-            target: root.issueLogModel
-            function onRestoreRequested(payload) {
-                root.applyIssueRestore(payload);
-            }
-        }
+        onCloseRequested: root.issueLogPanelVisible = false
+        onCaptureRequested: root.captureIssueLog()
+        onNearbyFramesRequested: index => root.openNearbyFramesCard(index)
+        onRestoreRequested: payload => root.applyIssueRestore(payload)
     }
     EmptyReviewView {
         visible: !root.imageWorkspaceActive && root.sourceCount === 0 && !root.busy && root.graphicsReady && !root.hasErrors
