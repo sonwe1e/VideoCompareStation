@@ -1895,7 +1895,12 @@ TEST(MainQmlContractTests, ShortcutHelpFitsAndScrollsOnAShortWindow) {
     sendKey(*harness.window, Qt::Key_Down);
     harness.settle();
     EXPECT_NEAR(scroll->property("contentY").toDouble(), 32.0, 1.0);
-    shortcutHelp->setProperty("visible", false);
+    // The scroll container must not swallow Escape: the popup still closes itself, so a
+    // keyboard user can always dismiss the help after scrolling.
+    sendKey(*harness.window, Qt::Key_Escape);
+    harness.settle();
+    EXPECT_FALSE(shortcutHelp->property("visible").toBool())
+        << "Escape must still dismiss the help after the table took focus";
 }
 
 // The stage plates and badges all carried a literal 5 px corner, which is not on the theme's
