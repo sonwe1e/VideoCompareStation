@@ -368,7 +368,13 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 
 结论：三次抽离没有改变合同可观察的行为（对象名、几何、键盘、拖放、关闭菜单均仍由原用例覆盖）。
 
-**CQ-01b 下一步（CompactMoreMenu，待执行）**：菜单是 ~30 个 `VcsMenuItem` 的平铺列表，
+### CQ-01b 切片 8：紧凑溢出菜单抽离（2026-12-01 第三十八批）
+
+| 修复 | 证据 |
+|---|---|
+| `CompactMoreMenu`（约 300 行、37 个成员）移入独立文件，工作区用一个 `QtObject`（`compactMenuContext`）集中暴露 17 个只读状态、3 个对象引用（`imageReview/imageEdit/reviewShell`）和 20 个函数包装；菜单只接收 `required property var context`。保留懒创建路径（`compactMoreMenuComponent.createObject(anchorItem)` + `popup(anchorItem)`），对象名与子菜单不变。`ImageWorkspace.qml` 总行数 6930 → 6623。 | 受影响的紧凑菜单/图像编辑/菜单合同 19/19；`ui.ImageWorkspaceManual` 通过；QML format/lint 通过。 |
+
+**旧计划（已完成）**：菜单是 ~30 个 `VcsMenuItem` 的平铺列表，
 每行读 `control.*` 并调用 `control.*Requested()`，共 37 个成员。做法：
 1. 在 `ImageWorkspace` 里建一个 `QtObject` 上下文，集中 37 个绑定与函数；
 2. 菜单只接收一个 `required property QtObject context`，改用 `context.xxx`；

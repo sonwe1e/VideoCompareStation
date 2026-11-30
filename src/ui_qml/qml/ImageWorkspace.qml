@@ -1357,330 +1357,98 @@ Rectangle {
         imageEditDialogs.openFill();
     }
 
-    component CompactMoreMenu: VcsMenu {
-        menuWidth: 250
+    // Everything the compact menu reads, in one place: the menu itself only sees this object,
+    // so it no longer reaches back into the workspace.
+    readonly property QtObject compactMenuContext: QtObject {
+        readonly property bool hasPair: control.hasPair
+        readonly property bool hasPrimary: control.hasPrimary
+        readonly property bool hasSecondary: control.hasSecondary
+        readonly property bool hasFolders: control.hasFolders
+        readonly property bool editModeActive: control.editModeActive
+        readonly property bool hasEditSession: control.hasEditSession
+        readonly property bool editComparisonTask: control.editComparisonTask
+        readonly property bool diffModeActive: control.diffModeActive
+        readonly property bool alphaFilterEnabled: control.alphaFilterEnabled
+        readonly property bool sidebarVisible: control.sidebarVisible
+        readonly property bool imageInspectorOpen: control.imageInspectorOpen
+        readonly property int backgroundMode: control.backgroundMode
+        readonly property int compareMode: control.compareMode
+        readonly property string closeSideBlockedReason: control.closeSideBlockedReason
+        readonly property var imageReview: control.imageReview
+        readonly property var imageEdit: control.imageEdit
+        readonly property var reviewShell: control.reviewShell
 
-        VcsMenuItem {
-            objectName: "imageCompactEditToggleItem"
-            text: control.editModeActive ? qsTr("返回查看") : (control.hasEditSession || control.editComparisonTask ? qsTr("继续编辑") : qsTr("编辑画面"))
-            visible: control.hasPrimary && control.imageEdit !== null
-            enabled: visible
-            onTriggered: {
-                if (control.editModeActive)
-                    control.finishImageEdit();
-                else
-                    control.beginImageEdit();
-            }
+        function setBackgroundMode(mode) {
+            control.backgroundMode = mode;
         }
-        VcsMenuSeparator {
-            visible: control.hasPrimary && control.imageEdit !== null
+        function setAlphaFilterEnabled(enabled) {
+            control.setAlphaFilterEnabled(enabled);
         }
-        VcsMenuItem {
-            objectName: "imageCompactCompareEditItem"
-            text: qsTr("与原图比较")
-            visible: control.hasEditSession
-            onTriggered: control.compareEditRequested()
+        function beginImageEdit() {
+            control.beginImageEdit();
         }
-        VcsMenuItem {
-            text: qsTr("放弃修改…")
-            visible: control.hasEditSession
-            onTriggered: control.requestDiscardEdit()
+        function finishImageEdit() {
+            control.finishImageEdit();
         }
-        VcsMenuItem {
-            objectName: "imageCompactOpenSingleItem"
-            text: qsTr("打开图片…")
-            onTriggered: control.openImageRequested()
+        function compareEditRequested() {
+            control.compareEditRequested();
         }
-        VcsMenuItem {
-            text: qsTr("打开图片对…")
-            onTriggered: control.openPairRequested()
+        function requestDiscardEdit() {
+            control.requestDiscardEdit();
         }
-        VcsMenuItem {
-            text: qsTr("对比文件夹…")
-            onTriggered: control.compareFoldersRequested()
+        function openImageRequested() {
+            control.openImageRequested();
         }
-        VcsMenuItem {
-            text: qsTr("添加图片…")
-            enabled: control.hasPrimary && !control.hasSecondary
-            onTriggered: control.addImageRequested()
+        function openPairRequested() {
+            control.openPairRequested();
         }
-        VcsMenuSeparator {}
-        VcsMenuItem {
-            objectName: "imageCompactSwapItem"
-            text: qsTr("对调 A/B")
-            visible: control.hasPair
-            enabled: visible
-            onTriggered: control.swapSidesRequested()
+        function compareFoldersRequested() {
+            control.compareFoldersRequested();
         }
-        VcsMenuItem {
-            text: qsTr("替换 A…")
-            visible: control.hasPrimary
-            enabled: control.hasPrimary
-            onTriggered: control.replacePrimaryRequested()
+        function addImageRequested() {
+            control.addImageRequested();
         }
-        VcsMenuItem {
-            text: control.hasSecondary ? qsTr("替换 B…") : qsTr("添加 B…")
-            visible: control.hasPrimary
-            enabled: control.hasPrimary
-            onTriggered: control.replaceSecondaryRequested()
+        function swapSidesRequested() {
+            control.swapSidesRequested();
         }
-        VcsMenuItem {
-            text: qsTr("关闭图片")
-            enabled: control.hasPrimary && control.closeSideBlockedReason.length === 0
-            onTriggered: {
-                if (control.closeSideBlockedReason.length > 0) {
-                    control.showMarqueeNotice(control.closeSideBlockedReason);
-                    return;
-                }
-                control.closeSide(3);
-                control.closeSide(2);
-            }
+        function replacePrimaryRequested() {
+            control.replacePrimaryRequested();
         }
-        VcsMenuItem {
-            text: control.sidebarVisible ? qsTr("隐藏列表") : qsTr("显示列表")
-            visible: control.hasFolders
-            onTriggered: control.toggleSidebarRequested()
+        function replaceSecondaryRequested() {
+            control.replaceSecondaryRequested();
         }
-        VcsMenuItem {
-            objectName: "imageCompactInspectorItem"
-            text: control.imageInspectorOpen ? qsTr("隐藏检查器") : qsTr("显示检查器")
-            // The edit session's parameter panel is not toggleable; this entry is the
-            // viewing inspector only.
-            visible: control.hasPrimary && !control.editModeActive
-            enabled: visible
-            onTriggered: {
-                if (control.reviewShell)
-                    control.reviewShell.inspectorVisible = !control.imageInspectorOpen;
-            }
+        function closeSide(slot) {
+            control.closeSide(slot);
         }
-        VcsMenuSeparator {}
-        VcsMenuItem {
-            text: qsTr("查看方式")
-            VcsMenu {
-                menuWidth: 200
-                VcsRadioMenuItem {
-                    text: qsTr("RGBA")
-                    checked: control.imageReview && control.imageReview.viewMode === 0
-                    enabled: control.hasPrimary
-                    onTriggered: {
-                        if (control.imageReview)
-                            control.imageReview.viewMode = 0;
-                    }
-                }
-                VcsRadioMenuItem {
-                    text: qsTr("Alpha (A)")
-                    checked: control.imageReview && control.imageReview.viewMode === 1
-                    enabled: control.hasPrimary
-                    onTriggered: {
-                        if (control.imageReview && control.imageReview.viewMode === 1)
-                            control.imageReview.viewMode = 0;
-                        else if (control.imageReview)
-                            control.imageReview.viewMode = 1;
-                    }
-                }
-                VcsRadioMenuItem {
-                    text: qsTr("忽略透明 (O)")
-                    checked: control.imageReview && control.imageReview.viewMode === 2
-                    enabled: control.hasPrimary
-                    onTriggered: {
-                        if (control.imageReview && control.imageReview.viewMode === 2)
-                            control.imageReview.viewMode = 0;
-                        else if (control.imageReview)
-                            control.imageReview.viewMode = 2;
-                    }
-                }
-            }
+        function showMarqueeNotice(text) {
+            control.showMarqueeNotice(text);
         }
-        VcsMenuItem {
-            text: qsTr("背景")
-            VcsMenu {
-                menuWidth: 200
-                VcsRadioMenuItem {
-                    text: qsTr("深色")
-                    checked: control.backgroundMode === 0
-                    enabled: control.hasPrimary
-                    onTriggered: control.backgroundMode = 0
-                }
-                VcsRadioMenuItem {
-                    text: qsTr("棋盘")
-                    checked: control.backgroundMode === 1
-                    enabled: control.hasPrimary
-                    onTriggered: control.backgroundMode = 1
-                }
-                VcsRadioMenuItem {
-                    text: qsTr("黑色")
-                    checked: control.backgroundMode === 2
-                    enabled: control.hasPrimary
-                    onTriggered: control.backgroundMode = 2
-                }
-                VcsRadioMenuItem {
-                    text: qsTr("白色")
-                    checked: control.backgroundMode === 3
-                    enabled: control.hasPrimary
-                    onTriggered: control.backgroundMode = 3
-                }
-            }
+        function toggleSidebarRequested() {
+            control.toggleSidebarRequested();
         }
-        // UX-13 S2: the diff modes fold here at the compact tier - the current mode stays
-        // visible on each item's checked state.
-        VcsRadioMenuItem {
-            text: qsTr("绝对差异")
-            visible: control.hasPair
-            checked: control.compareMode === 2
-            onTriggered: control.modeButton(2)
+        function modeButton(mode) {
+            control.modeButton(mode);
         }
-        VcsRadioMenuItem {
-            text: qsTr("带符号差异")
-            visible: control.hasPair
-            checked: control.compareMode === 3
-            onTriggered: control.modeButton(3)
+        function compactOpenScaleDialog() {
+            control.compactOpenScaleDialog();
         }
-        VcsRadioMenuItem {
-            text: qsTr("高亮")
-            visible: control.hasPair
-            checked: control.compareMode === 4
-            onTriggered: control.modeButton(4)
+        function compactOpenFillDialog() {
+            control.compactOpenFillDialog();
         }
-        VcsRadioMenuItem {
-            text: qsTr("Alpha 差异")
-            visible: control.hasPair
-            enabled: Boolean(control.imageReview && (control.imageReview.primaryHasAlpha || control.imageReview.secondaryHasAlpha))
-            checked: control.compareMode === 6
-            onTriggered: control.modeButton(6)
+        function applyImageMirror(horizontal) {
+            control.applyImageMirror(horizontal);
         }
-        VcsMenuItem {
-            text: qsTr("差异增益")
-            visible: control.diffModeActive
-            VcsMenu {
-                menuWidth: 200
-                VcsRadioMenuItem {
-                    text: qsTr("×1")
-                    checked: control.imageReview && control.imageReview.diffGain === 1
-                    enabled: Boolean(control.imageReview)
-                    onTriggered: {
-                        if (control.imageReview)
-                            control.imageReview.diffGain = 1;
-                    }
-                }
-                VcsRadioMenuItem {
-                    text: qsTr("×2")
-                    checked: control.imageReview && control.imageReview.diffGain === 2
-                    enabled: Boolean(control.imageReview)
-                    onTriggered: {
-                        if (control.imageReview)
-                            control.imageReview.diffGain = 2;
-                    }
-                }
-                VcsRadioMenuItem {
-                    text: qsTr("×4")
-                    checked: control.imageReview && control.imageReview.diffGain === 4
-                    enabled: Boolean(control.imageReview)
-                    onTriggered: {
-                        if (control.imageReview)
-                            control.imageReview.diffGain = 4;
-                    }
-                }
-                VcsRadioMenuItem {
-                    text: qsTr("×8")
-                    checked: control.imageReview && control.imageReview.diffGain === 8
-                    enabled: Boolean(control.imageReview)
-                    onTriggered: {
-                        if (control.imageReview)
-                            control.imageReview.diffGain = 8;
-                    }
-                }
-                VcsRadioMenuItem {
-                    text: qsTr("×16")
-                    checked: control.imageReview && control.imageReview.diffGain === 16
-                    enabled: Boolean(control.imageReview)
-                    onTriggered: {
-                        if (control.imageReview)
-                            control.imageReview.diffGain = 16;
-                    }
-                }
-            }
-        }
-        VcsMenuSeparator {
-            visible: control.hasPrimary
-        }
-        VcsMenuItem {
-            text: control.alphaFilterEnabled ? qsTr("Alpha 过滤：开") : qsTr("Alpha 过滤：关")
-            visible: control.hasPrimary
-            checkable: true
-            checked: control.alphaFilterEnabled
-            // VcsMenuItem has no helpText surface; the codebase's menu-row description channel
-            // is the Accessible attachment (same mapping VcsToolButton applies to its buttons).
-            Accessible.description: qsTr("仅显示 A > T（严格大于）。阈值的滑杆与精确输入在大窗口的命令条上。")
-            onTriggered: control.setAlphaFilterEnabled(!control.alphaFilterEnabled)
-        }
-        VcsMenuSeparator {
-            visible: control.editModeActive
-        }
-        VcsMenuItem {
-            text: qsTr("撤销")
-            visible: control.editModeActive
-            enabled: control.imageEdit && control.imageEdit.canUndo
-            shortcutText: "Ctrl+Z"
-            onTriggered: {
-                if (control.imageEdit)
-                    control.imageEdit.undo();
-            }
-        }
-        VcsMenuItem {
-            text: qsTr("重做")
-            visible: control.editModeActive
-            enabled: control.imageEdit && control.imageEdit.canRedo
-            shortcutText: "Ctrl+Shift+Z / Ctrl+Y"
-            onTriggered: {
-                if (control.imageEdit)
-                    control.imageEdit.redo();
-            }
-        }
-        VcsMenuItem {
-            text: qsTr("缩放…")
-            visible: control.editModeActive
-            onTriggered: control.compactOpenScaleDialog()
-        }
-        VcsMenuItem {
-            text: qsTr("填充画布…")
-            visible: control.editModeActive
-            onTriggered: control.compactOpenFillDialog()
-        }
-        VcsMenuItem {
-            text: qsTr("旋转 / 翻转")
-            visible: control.editModeActive
-            enabled: control.imageEdit && !control.imageEdit.strokeActive
-            VcsMenu {
-                menuWidth: 240
-                VcsMenuItem {
-                    text: qsTr("水平镜像（左右）")
-                    onTriggered: control.applyImageMirror(false)
-                }
-                VcsMenuItem {
-                    text: qsTr("垂直翻转（上下）")
-                    onTriggered: control.applyImageMirror(true)
-                }
-                VcsMenuSeparator {}
-                VcsMenuItem {
-                    text: qsTr("顺时针旋转 90°")
-                    onTriggered: control.applyImageRotation(1)
-                }
-                VcsMenuItem {
-                    text: qsTr("逆时针旋转 90°")
-                    onTriggered: control.applyImageRotation(-1)
-                }
-                VcsMenuItem {
-                    text: qsTr("旋转 180°")
-                    onTriggered: control.applyImageRotation(2)
-                }
-            }
+        function applyImageRotation(quarterTurns) {
+            control.applyImageRotation(quarterTurns);
         }
     }
 
     Component {
         id: compactMoreMenuComponent
 
-        CompactMoreMenu {}
+        CompactMoreMenu {
+            context: control.compactMenuContext
+        }
     }
 
     component ModeChip: ReviewActionButton {
