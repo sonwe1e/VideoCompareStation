@@ -1,6 +1,7 @@
 #include "dvs/media/MediaProbe.h"
 #include "dvs/platform/FrameBudget.h"
 
+#include "SoftwareDecoderHardwareTests.h"
 #include "SourceDecodeActor.h"
 
 #include <array>
@@ -320,6 +321,136 @@ TEST(SourceDecodeActorTests, SequentialReadAheadFillsOnlyTheSourceFrameCache) {
     ASSERT_TRUE(cached.completion.get());
     EXPECT_EQ(actor.completedDecodeCount(), 4U);
     EXPECT_EQ(actor.backendStatus().cacheHitCount, 1U);
+}
+
+TEST(SourceDecodeActorTests, AColdForwardTargetCanBeRevisitedWithoutCachingTheWholeWalk) {
+    platform::FrameBudget budget{4U * 1024U * 1024U};
+    std::atomic<bool> interrupted = false;
+    auto canceled = std::make_shared<std::atomic<bool>>(false);
+    SourceDecodeActor actor{0U,
+                            descriptor("h264_a_320x180_30fps_12.mp4"),
+                            budget,
+                            &interrupted,
+                            false,
+                            2U * 1024U * 1024U};
+    ASSERT_TRUE(actor.open(*canceled));
+    const auto forward = [&](const std::int64_t frame, const bool continued) {
+        return actor.submit(SourceDecodeRequest{.frameId = domain::FrameId{frame},
+                                                .priority = SourceDecodePriority::Sequential,
+                                                .continueSequentially = continued,
+                                                .cancellationRequested = canceled});
+    };
+    const auto first = forward(6, false).completion.get();
+    ASSERT_TRUE(first);
+    ASSERT_TRUE(forward(7, true).completion.get());
+    const auto replay = forward(6, false).completion.get();
+    ASSERT_TRUE(replay);
+    EXPECT_EQ(replay.value().presentationTime, domain::MediaTime{200000});
+    EXPECT_EQ(replay.value().handle.resource(), first.value().handle.resource());
+    const auto status = actor.backendStatus();
+    EXPECT_EQ(status.completedDecodeCount, 2U);
+    EXPECT_EQ(status.exactSeekCount, 1U);
+    EXPECT_EQ(status.cacheEntryCount, 1U);
+}
+
+TEST(SourceDecodeActorTests, NarrowReadAheadKeepsTheRestartFrameAndFillsAContinuingWindow) {
+    constexpr std::size_t kFrameBytes = 320U * 180U * 3U / 2U;
+    for (const std::size_t capacity : {2U, 3U}) {
+        SCOPED_TRACE(capacity);
+        platform::FrameBudget budget{4U * 1024U * 1024U};
+        std::atomic<bool> interrupted = false;
+        auto canceled = std::make_shared<std::atomic<bool>>(false);
+        SourceDecodeActor actor{0U,
+                                descriptor("h264_a_320x180_30fps_12.mp4"),
+                                budget,
+                                &interrupted,
+                                false,
+                                capacity * kFrameBytes};
+        ASSERT_TRUE(actor.open(*canceled));
+        const auto forward = [&](const std::int64_t frame, const bool continued) {
+            return actor.submit(SourceDecodeRequest{.frameId = domain::FrameId{frame},
+                                                    .priority = SourceDecodePriority::Sequential,
+                                                    .continueSequentially = continued,
+                                                    .readAheadCount = 3U,
+                                                    .cancellationRequested = canceled});
+        };
+        // Prefetch uses the same actor after read-ahead without interrupting the fill.
+        const auto probeCache = [&](const std::int64_t frame) {
+            return actor.submit(SourceDecodeRequest{.frameId = domain::FrameId{frame},
+                                                    .priority = SourceDecodePriority::Prefetch,
+                                                    .cancellationRequested = canceled});
+        };
+        const auto first = forward(6, false).completion.get();
+        ASSERT_TRUE(first);
+        for (int revisit = 0; revisit < 2; ++revisit) {
+            ASSERT_TRUE(probeCache(7).completion.get());
+            EXPECT_EQ(actor.completedDecodeCount(), capacity);
+            const auto replay = forward(6, false).completion.get();
+            ASSERT_TRUE(replay);
+            EXPECT_EQ(replay.value().handle.resource(), first.value().handle.resource());
+        }
+        ASSERT_TRUE(probeCache(7).completion.get());
+        const auto before = actor.backendStatus();
+        ASSERT_TRUE(forward(0, true).completion.get());
+        ASSERT_TRUE(probeCache(static_cast<std::int64_t>(capacity)).completion.get());
+        EXPECT_EQ(actor.completedDecodeCount(), before.completedDecodeCount + 1U + capacity);
+        // The farthest successor was already retained, rather than decoded by the probe.
+        EXPECT_EQ(actor.backendStatus().cacheHitCount, before.cacheHitCount + 1U);
+    }
+}
+
+TEST_F(SoftwareDecoderHardwareTests, RestartedForwardReadAheadRespectsTheDecoderSurfaceDepth) {
+    for (const std::size_t surfaceLimit : {0U, 4U}) {
+        SCOPED_TRACE(surfaceLimit);
+        platform::FrameBudget budget{4U * 1024U * 1024U};
+        std::atomic<bool> interrupted = false;
+        auto canceled = std::make_shared<std::atomic<bool>>(false);
+        SourceDecodeActor actor{0U,
+                                descriptor("h264_160x96_60fps_12.mp4"),
+                                budget,
+                                &interrupted,
+                                false,
+                                2U * 1024U * 1024U,
+                                broker,
+                                surfaceLimit};
+        ASSERT_TRUE(actor.open(*canceled));
+        const SourceDecodeRequest restart{.frameId = domain::FrameId{6},
+                                          .priority = SourceDecodePriority::Sequential,
+                                          .readAheadCount = 4U,
+                                          .cancellationRequested = canceled};
+        const auto first = actor.submit(restart).completion.get();
+        ASSERT_TRUE(first);
+        ASSERT_EQ(actor.backendStatus().backend, DecoderBackend::D3d11Va);
+        // A canceled low-priority job completes after the speculative fill, without touching
+        // the cache or interrupting that fill.
+        const SourceDecodeRequest barrier{.frameId = domain::FrameId{7},
+                                          .priority = SourceDecodePriority::Prefetch,
+                                          .cancellationRequested =
+                                              std::make_shared<std::atomic<bool>>(true)};
+        ASSERT_FALSE(actor.submit(barrier).completion.get());
+        EXPECT_EQ(actor.completedDecodeCount(), surfaceLimit == 0U ? 1U : surfaceLimit);
+        const auto replay = actor.submit(restart).completion.get();
+        ASSERT_TRUE(replay);
+        EXPECT_EQ(replay.value().presentationTime, first.value().presentationTime);
+        if (surfaceLimit != 0U) {
+            EXPECT_EQ(replay.value().handle.resource(), first.value().handle.resource());
+        } else {
+            EXPECT_EQ(actor.backendStatus().cacheEntryCount, 0U);
+            const auto reverse =
+                actor
+                    .submit(SourceDecodeRequest{.frameId = domain::FrameId{5},
+                                                .priority = SourceDecodePriority::Reverse,
+                                                .retainSeekPredecessor = true,
+                                                .reverseWindowFrames = 4U,
+                                                .cancellationRequested = canceled})
+                    .completion.get();
+            ASSERT_TRUE(reverse);
+            EXPECT_EQ(reverse.value().presentationTime, domain::MediaTime{83333});
+            ASSERT_FALSE(actor.submit(barrier).completion.get());
+            EXPECT_EQ(actor.backendStatus().cacheEntryCount, 0U);
+            EXPECT_EQ(actor.backendStatus().reverseExactFallbackCount, 1U);
+        }
+    }
 }
 
 TEST(SourceDecodeActorTests, SequentialReadAheadSkipsAndClearsAOneFrameCache) {

@@ -103,9 +103,12 @@ void SourceFrameCache::insert(SourceFrameCacheKey key, CachedSourceFrame frame) 
     if (capacityBytes_ == 0U || bytes == 0U || bytes > capacityBytes_) {
         return;
     }
-    erase(key);
     const auto* const surface =
         dynamic_cast<const platform::D3d11DecodedFrameResource*>(frame.handle.resource().get());
+    if (surface != nullptr && decoderSurfaceLimit_ == 0U) {
+        return;
+    }
+    erase(key);
     const auto generation =
         surface != nullptr ? surface->deviceGeneration() : domain::DeviceGeneration{0U};
     evictToFit(bytes, surface != nullptr);

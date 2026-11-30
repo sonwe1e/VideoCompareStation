@@ -1016,6 +1016,22 @@ TEST_F(SoftwareDecoderHardwareTests, EvictsOnlyTheLeastRecentlyUsedBorrowedSurfa
     for (std::int64_t frame = 0; frame < 6; ++frame) {
         EXPECT_TRUE(cache.find(key(frame))) << frame;
     }
+
+    SourceFrameCache cpuOnly{budget.capacityBytes(), 0U};
+    const auto cachedCpu = cache.find(key(0));
+    ASSERT_TRUE(cachedCpu);
+    cpuOnly.insert(key(0), *cachedCpu);
+    const auto hardwareFrame = gpu.decodeExact(domain::FrameId{0}, canceled);
+    ASSERT_TRUE(hardwareFrame);
+    cpuOnly.insert(key(0), {hardwareFrame.value().handle, hardwareFrame.value().presentationTime});
+    const auto stillCached = cpuOnly.find(key(0));
+    ASSERT_TRUE(stillCached);
+    EXPECT_EQ(stillCached->handle.resource(), cachedCpu->handle.resource());
+    const auto cachedGpu = cache.find(key(6));
+    ASSERT_TRUE(cachedGpu);
+    cpuOnly.insert(key(6), *cachedGpu);
+    EXPECT_FALSE(cpuOnly.find(key(6)));
+    EXPECT_EQ(cpuOnly.retainedBytes(), cachedCpu->handle.accountedBytes());
 }
 
 } // namespace

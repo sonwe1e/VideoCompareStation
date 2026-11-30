@@ -730,6 +730,54 @@ TEST(MultiSourceFrameProviderTests, ColdReverseReusesEachMappedSourceInAComplete
     }
 }
 
+TEST(MultiSourceFrameProviderTests, ReversingAndReturningToTheSameForwardFrameStaysWarm) {
+    platform::FrameBudget budget{16U * 1024U * 1024U};
+    MultiSourceFrameProvider provider{budget};
+    const auto events = std::make_shared<RecordingEventSink>();
+    const auto open = makeOpenRequest(800U);
+    ASSERT_EQ(provider.submit(open, events), application::PortSubmitResult::Accepted);
+    ASSERT_TRUE(events->waitForEventCount(1U));
+    ASSERT_TRUE(findPlaybackSucceeded(events, open.context));
+
+    std::vector<DecoderBackendStatus> warm;
+    for (std::uint64_t step = 0; step < 8U; ++step) {
+        const bool forward = step % 2U == 0U;
+        const std::int64_t frame = forward ? 6 : 5;
+        const application::FrameRequest request{
+            .context = makeFrameContext(801U + step, 9U + step),
+            .frameId = domain::FrameId{frame},
+            .priority = forward ? application::FrameRequestPriority::Sequential
+                                : application::FrameRequestPriority::Reverse,
+            .sourceOffsets = {{.sourceId = 1U, .frames = 1}},
+        };
+        events->clear();
+        ASSERT_EQ(provider.submit(request, events), application::PortSubmitResult::Accepted);
+        ASSERT_TRUE(events->waitForEventCount(2U));
+        const auto ready = findFrameSetReady(events, request.context);
+        ASSERT_TRUE(ready);
+        ASSERT_EQ(ready->set.canonicalFrameId(), request.frameId);
+        ASSERT_EQ(ready->set.sources().size(), 2U);
+        for (domain::SourceId id = 0; id < 2U; ++id) {
+            const auto* source = ready->set.find(id);
+            ASSERT_NE(source, nullptr);
+            ASSERT_TRUE(source->hasFrame());
+            const auto mapped = frame + id;
+            EXPECT_EQ(source->sourceFrameId, domain::FrameId{mapped});
+            EXPECT_EQ(source->presentationTime, domain::MediaTime{(mapped * 1000000 + 15) / 30});
+        }
+        const auto statuses = provider.decoderBackendStatuses();
+        ASSERT_EQ(statuses.size(), 2U);
+        if (step == 1U) {
+            warm = statuses;
+        } else if (step > 1U) {
+            for (std::size_t id = 0; id < statuses.size(); ++id) {
+                SCOPED_TRACE(step);
+                EXPECT_EQ(statuses[id].exactSeekCount, warm[id].exactSeekCount);
+            }
+        }
+    }
+}
+
 TEST(AlignmentAnalysisServiceTests, CompletesSequenceJobOnIndependentDecodeProvider) {
     AlignmentAnalysisService service;
     const auto events = std::make_shared<AnalysisEventSink>();

@@ -33,6 +33,14 @@ constexpr std::uint64_t kReverseWindowBuildBudgetMicroseconds = 80'000U;
 constexpr std::uint32_t kExactSoftwareThreadCount = 4U;
 constexpr std::uint64_t kMaximumSoftwareExactFrameBytes = std::uint64_t{8U} * 1024U * 1024U;
 
+[[nodiscard]] std::size_t cacheFrameSlots(const SourceFrameCache& cache,
+                                          const std::size_t frameBytes,
+                                          const DecoderBackend backend) noexcept {
+    const std::size_t slots = frameBytes == 0U ? 0U : cache.capacityBytes() / frameBytes;
+    return backend == DecoderBackend::D3d11Va ? (std::min)(slots, cache.decoderSurfaceLimit())
+                                              : slots;
+}
+
 [[nodiscard]] bool
 supportsDedicatedExactDecode(const domain::MediaDescriptor& descriptor) noexcept {
     if (descriptor.extent.width == 0U ||
@@ -493,9 +501,6 @@ void SourceDecodeActor::run() noexcept { // NOLINT(bugprone-exception-escape): a
             continue;
         }
 
-        const bool retainInCache = decode->request.priority == SourceDecodePriority::Exact ||
-                                   decode->request.priority == SourceDecodePriority::Reverse ||
-                                   decode->request.priority == SourceDecodePriority::Prefetch;
         const auto recordDecode = [this](const std::uint64_t decodeMicroseconds) {
             std::scoped_lock lock{mutex_};
             lastDecodeThreadId_ = std::this_thread::get_id();
@@ -580,8 +585,18 @@ void SourceDecodeActor::run() noexcept { // NOLINT(bugprone-exception-escape): a
                 cache_.clear();
                 return;
             }
-            const std::uint8_t effectiveReadAhead = static_cast<std::uint8_t>(
-                std::min<std::size_t>(request.readAheadCount, cacheFrameCapacity));
+            // A restarted forward step keeps its current frame for direction reversals.
+            // The same limit applies when that step is revisited from cache.
+            auto successorSlots = cacheFrameCapacity;
+            if (!request.continueSequentially) {
+                const auto restartSlots = cacheFrameSlots(cache_, frameBytes, decoder_->backend());
+                if (restartSlots < 2U) {
+                    return;
+                }
+                successorSlots = restartSlots - 1U;
+            }
+            const auto effectiveReadAhead = static_cast<std::uint8_t>(
+                std::min<std::size_t>(request.readAheadCount, successorSlots));
             for (std::uint8_t offset = 1U; offset <= effectiveReadAhead; ++offset) {
                 bool urgentWorkQueued = false;
                 {
@@ -733,7 +748,14 @@ void SourceDecodeActor::run() noexcept { // NOLINT(bugprone-exception-escape): a
             result = domain::Result<DecodedFrame>::failure(
                 actorError(sourceId_, "The graphics device changed before frame delivery."));
         }
-        if (retainInCache && result) {
+        const bool decoded = static_cast<bool>(result);
+        const std::size_t frameBytes = decoded ? result.value().handle.accountedBytes() : 0U;
+        // A forward step after a direction change may have needed a fresh GOP seek. Keep that
+        // target for a return step when the cache can also hold a successor.
+        const bool retainInCache = decode->request.priority != SourceDecodePriority::Sequential ||
+                                   (!decode->request.continueSequentially &&
+                                    cacheFrameSlots(cache_, frameBytes, decoder_->backend()) >= 2U);
+        if (decoded && retainInCache) {
             cache_.insert(cacheKey_,
                           CachedSourceFrame{
                               .handle = result.value().handle,
@@ -742,8 +764,6 @@ void SourceDecodeActor::run() noexcept { // NOLINT(bugprone-exception-escape): a
         }
         recordDecode(decodeMicroseconds);
         const SourceDecodeRequest readAheadRequest = decode->request;
-        const bool decoded = static_cast<bool>(result);
-        const std::size_t frameBytes = decoded ? result.value().handle.accountedBytes() : 0U;
         complete(std::move(*decode), std::move(result));
         if (decoded) {
             fillReadAhead(readAheadRequest, frameBytes);
@@ -765,16 +785,12 @@ domain::Result<DecodedFrame> SourceDecodeActor::decodeExact(SoftwareDecoder& dec
                                                             const SourceDecodeRequest& request) {
     const auto& profile = cacheKey_.profile;
     const auto bytes = estimatedFrameBytes(profile.width, profile.height, profile.format);
-    if (!request.retainSeekPredecessor || request.frameId.value() <= 0 || bytes == 0U ||
-        bytes > cache_.capacityBytes() / 2U) {
+    const auto slots = cacheFrameSlots(cache_, bytes, decoder.backend());
+    if (!request.retainSeekPredecessor || request.frameId.value() <= 0 || slots < 2U) {
         return decoder.decodeExact(request.frameId, *request.cancellationRequested);
     }
     if (request.priority == SourceDecodePriority::Reverse && request.reverseWindowFrames > 0U) {
-        const auto capacity = cache_.capacityBytes() / bytes;
-        const auto surfaces = decoder.backend() == DecoderBackend::D3d11Va
-                                  ? (std::min)(capacity, cache_.decoderSurfaceLimit())
-                                  : capacity;
-        const auto depth = (std::min)({surfaces - 1U,
+        const auto depth = (std::min)({slots - 1U,
                                        static_cast<std::size_t>(request.reverseWindowFrames),
                                        kMaximumSourceCacheFrames,
                                        static_cast<std::size_t>(request.frameId.value())});
@@ -870,10 +886,7 @@ void SourceDecodeActor::fillReverseGopWindow(
         return;
     }
 
-    const std::size_t cacheFrameCapacity =
-        selectedDecoder.backend() == DecoderBackend::D3d11Va
-            ? (std::min)(cache_.capacityBytes() / frameBytes, cache_.decoderSurfaceLimit())
-            : cache_.capacityBytes() / frameBytes;
+    const auto cacheFrameCapacity = cacheFrameSlots(cache_, frameBytes, selectedDecoder.backend());
     // Held-backward hardware/size gate: a cache that cannot retain a useful multi-frame window
     // must not block reverse steps on speculative builds. Per-step Exact remains correct.
     if (cacheFrameCapacity < 2U) {
