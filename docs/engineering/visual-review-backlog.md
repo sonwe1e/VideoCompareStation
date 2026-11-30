@@ -309,6 +309,15 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 **更正**：上一批把“`EditRailButton` 79 次引用”当成组件体耦合，实际统计区间包含实例区；组件体是 0 次。
 教训：按行号区间统计耦合前，先确认组件体的结束位置，否则会把实例的属性绑定误判成组件的依赖。
 
+### 快捷键帮助在小窗口不可达（2026-12-01 第十批，已修）
+
+| 修复 | 证据 |
+|---|---|
+| `ShortcutHelpOverlay` 原本是一个裸 `Column`：窗口比表格矮时，弹窗把最后几行（静态鼠标动词）推出屏幕，既无滚动也无键盘路径。改为 `Flickable` + `VcsScrollBar`，弹窗高度封顶到 overlay 高度 − 24；滚轮、拖动、方向键（32 px）、PageUp/PageDown、Home/End 都可滚动，表格创建后自动取得焦点。 | 合同用例 `ShortcutHelpFitsAndScrollsOnAShortWindow`：900×520 窗口（测试内解除最小高度）下断言弹窗高度 ≤ 窗口 − 20、`contentHeight > height`、End 到底、Home 回顶、Down 恰好 32 px；负向控制去掉高度封顶后报 `actual: 640 vs 620`。`ShortcutHelpMatchesBoundShortcuts` 与 `ImageShortcutHelpDescribesTheRealEntries` 仍通过。 |
+
+**方法**：这类“弹窗内容比屏幕高”的缺陷在鼠标大窗口下不可见；审计时先问“最矮窗口 + 最长列表”的组合，
+再决定是否需要滚动容器。QML 的 `Popup` 不会自动裁剪内容，`Column` 也不会。
+
 ## 后续能力与更新规则
 
 未启动的运动/纹理/时间指标、配方批处理、标签变换接线、数据谱系等继续保留在

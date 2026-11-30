@@ -1826,6 +1826,49 @@ TEST(MainQmlContractTests, SpaceStaysTheGlobalVerbWhileATransportChipHasFocus) {
     EXPECT_FALSE(next->property("activeFocusOnTab").toBool());
 }
 
+// The help table is taller than a short window. It used to be a bare Column, so the last rows
+// (the static mouse verbs) were pushed past the screen edge with no way to reach them. The table
+// must fit inside the overlay and scroll - with the wheel and with the keyboard.
+TEST(MainQmlContractTests, ShortcutHelpFitsAndScrollsOnAShortWindow) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    // This changes only the test window, not Main.qml's production minimum height: the point
+    // is a window genuinely shorter than the help table.
+    harness.window->setMinimumHeight(0);
+    harness.window->resize(900, 520);
+    harness.settle();
+
+    auto* const shortcutHelp =
+        harness.root->findChild<QObject*>(QStringLiteral("shortcutHelpOverlay"));
+    ASSERT_NE(shortcutHelp, nullptr);
+    shortcutHelp->setProperty("visible", true);
+    harness.settle();
+    ASSERT_TRUE(shortcutHelp->property("opened").toBool());
+
+    auto* const scroll = harness.root->findChild<QObject*>(QStringLiteral("shortcutHelpScroll"));
+    ASSERT_NE(scroll, nullptr);
+    const double viewHeight = scroll->property("height").toDouble();
+    const double contentHeight = scroll->property("contentHeight").toDouble();
+    EXPECT_GT(viewHeight, 0.0);
+    EXPECT_GT(contentHeight, viewHeight) << "the table is longer than the short window";
+    EXPECT_LE(shortcutHelp->property("height").toDouble(), harness.window->height() - 20.0)
+        << "the help popup must fit inside the window";
+
+    // End reaches the last row; Home returns to the title; Down is one step, not a page.
+    sendKey(*harness.window, Qt::Key_End);
+    harness.settle();
+    EXPECT_NEAR(scroll->property("contentY").toDouble(), contentHeight - viewHeight, 2.0)
+        << "End must reach the bottom of the table";
+    sendKey(*harness.window, Qt::Key_Home);
+    harness.settle();
+    EXPECT_NEAR(scroll->property("contentY").toDouble(), 0.0, 1.0);
+    sendKey(*harness.window, Qt::Key_Down);
+    harness.settle();
+    EXPECT_NEAR(scroll->property("contentY").toDouble(), 32.0, 1.0);
+    shortcutHelp->setProperty("visible", false);
+}
+
 // The stage plates and badges all carried a literal 5 px corner, which is not on the theme's
 // radius scale (VcsTheme.js: micro 4 / subtle 6 / small 8 / medium 10 / large 12 / card 18).
 // One tier per class of surface keeps a status plate, a badge and a banner reading as the same
