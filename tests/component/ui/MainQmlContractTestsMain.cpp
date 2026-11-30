@@ -1,5 +1,7 @@
 #include "MainQmlContractHarness.h"
 
+#include <cstdio>
+
 void initializeMainQmlContractResources() {
     Q_INIT_RESOURCE(dvs_ui_qml_resources);
 }
@@ -14,6 +16,7 @@ void countBindingLoops(const QtMsgType type,
                        const QString& message) {
     if (type == QtWarningMsg && message.contains(QStringLiteral("Binding loop detected"))) {
         ++g_bindingLoopWarnings;
+        std::fprintf(stderr, "%s\n", qPrintable(message));
     }
     // Never forward to ourselves: the environment below installs this handler for the whole binary
     // and the per-case counter installs it again, so the saved previous handler can end up being

@@ -118,8 +118,11 @@ ApplicationWindow {
     readonly property real videoFolderInset: fileSidebarDocked ? LayoutMetrics.fileSidebarStageWidth(clampedSidebarWidth) : 0
     onFileSidebarCanDockChanged: if (fileSidebarCanDock)
         fileSidebarDrawerOpen = false
-    onChromeVisibleChanged: if (!chromeVisible)
-        fileSidebarDrawerOpen = false
+    onChromeVisibleChanged: {
+        immersiveOscRevealed = false;
+        if (!chromeVisible)
+            fileSidebarDrawerOpen = false;
+    }
     onInspectorOpenChanged: if (inspectorOpen)
         fileSidebarDrawerOpen = false
     // Canvas width before the inspector's own claim; the guard decision below consumes it.
@@ -139,6 +142,7 @@ ApplicationWindow {
     // qmllint disable unqualified
     readonly property var issueLogModel: typeof issueLog !== "undefined" ? issueLog : null
     readonly property var comparisonExportService: typeof comparisonExport !== "undefined" ? comparisonExport : null
+    readonly property var timingDiagnosticsService: typeof timingDiagnostics !== "undefined" ? timingDiagnostics : null
     // P03 interpolation-protocol controller from the composition root. The typeof guard keeps
     // lightweight QML-only harnesses valid: without the controller the transport renders no
     // protocol row and every protocol action below is skipped.
@@ -265,7 +269,8 @@ ApplicationWindow {
 
     // qmllint enable unqualified
 
-    property string immersiveHudText: ""
+    property string immersiveActionText: ""
+    readonly property string immersiveHudText: immersiveHudVisible && !chromeVisible ? (immersiveActionText || immersivePlaybackHudText()) : ""
     property bool immersiveHudVisible: false
     property bool manualHudPending: false
     property bool showFramePending: false
@@ -906,7 +911,7 @@ ApplicationWindow {
         revealOsc();
 
         if (!chromeVisible && currentFrame >= 0)
-            showImmersiveHud(immersivePlaybackHudText(playing, frameText));
+            showImmersiveHud();
     }
 
     // Only an unsaved image working copy needs a close guard. Review state and background
@@ -4377,17 +4382,21 @@ ApplicationWindow {
         return Boolean(shell.openStagedSources(true));
     }
 
-    // VP-G (decision 2026-11-26): the immersive view had no playback-rate or dropped-frame
-    // readout, so a stutter had to be diagnosed by eye. The transient HUD now carries the same
-    // words the transport uses for the same numbers, one source at a time.
-    function immersivePlaybackHudText(playingNow, frameLabel) {
-        const rate = qsTr("目标 %1× · 实际 %2×").arg(root.playbackTargetRate.toFixed(2)).arg(root.playbackPresentationRate.toFixed(2));
-        const state = playingNow ? qsTr("播放中 · %1").arg(frameLabel) : qsTr("已暂停 · %1").arg(frameLabel);
-        return qsTr("%1 · %2 · 丢帧 %3").arg(state).arg(rate).arg(root.droppedFrames);
+    function immersivePlaybackHudText() {
+        const parts = [playing ? qsTr("播放中 · %1").arg(frameText) : qsTr("已暂停 · %1").arg(frameText)];
+        if (playing)
+            parts.push(qsTr("目标 %1×").arg(playbackTargetRate.toFixed(2)));
+        if (playing && playbackRunPresentedFrames > 0 && playbackPresentationRate > 0)
+            parts.push(qsTr("实际 %1×").arg(playbackPresentationRate.toFixed(2)));
+        if (playbackRunPresentedFrames > 0 || playbackRunSkippedFrameSets > 0)
+            parts.push(qsTr("播放器跳过 %1 组").arg(playbackRunSkippedFrameSets));
+        if (playbackRunPresentedFrames === 0)
+            parts.push(qsTr("本次播放尚未测量"));
+        return parts.join(" · ");
     }
 
-    function showImmersiveHud(message) {
-        immersiveHudText = message;
+    function showImmersiveHud(message = "") {
+        immersiveActionText = message;
 
         immersiveHudVisible = true;
 
@@ -4450,7 +4459,7 @@ ApplicationWindow {
 
             Qt.callLater(() => viewportFrame.forceActiveFocus());
 
-            showImmersiveHud(frameText);
+            showImmersiveHud(currentFrame >= 0 ? "" : frameText);
         }
     }
 
@@ -5814,7 +5823,7 @@ ApplicationWindow {
         preferences: root.preferences
         metrics: root.pairMetricsModel
         messageCatalog: root.messageCatalog
-        timingDiagnostics: typeof timingDiagnostics !== "undefined" ? timingDiagnostics : null
+        timingDiagnostics: root.timingDiagnosticsService
         session: root.shell
         // U01: the clamped, user-draggable panel width. The component's own default clamps
         // the same tokens, so a standalone instantiation cannot drift out of the band either.

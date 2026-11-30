@@ -336,11 +336,6 @@ Item {
         revealActive = controllerState === 0;
     }
 
-    onRevealActiveChanged: {
-        if (!revealActive)
-            overlayHidden();
-    }
-
     function reveal() {
         if (controllerState !== 1)
             return;
@@ -1043,8 +1038,10 @@ Item {
             // The countdown may only fire once the cursor is off the controls. A countdown that
             // ignores the cursor hides the bar while the user is looking straight at it. Paused
             // frames keep the transport visible on purpose (VP-B).
-            if (control.countdownAllowed)
+            if (control.countdownAllowed) {
                 control.revealActive = false;
+                control.overlayHidden();
+            }
         }
     }
 }

@@ -1080,6 +1080,64 @@ TEST_F(ViewportPixelScaleTests, PeekIndicatorNamesTheReferenceSourceWhileThePeek
     EXPECT_FALSE(indicator->property("visible").toBool());
 }
 
+TEST_F(ViewportPixelScaleTests, ImmersivePlaybackMessageFitsTheCanvasAtBothWidths) {
+    const QString message = QStringLiteral("播放中 · 第 12345 / 36000 帧 · 目标 1.00× · "
+                                           "实际 0.97× · 播放器跳过 12 组");
+    root_->setProperty("chromeVisible", false);
+    root_->setProperty("immersiveHudText", message);
+    auto* const hud = root_->findChild<QQuickItem*>(QStringLiteral("immersiveReviewHud"));
+    ASSERT_NE(hud, nullptr);
+    auto* const viewport = qobject_cast<QQuickItem*>(root_.get());
+    ASSERT_NE(viewport, nullptr);
+    window_ = std::make_unique<QQuickWindow>();
+    viewport->setParentItem(window_->contentItem());
+    window_->resize(900, 240);
+    viewport->setSize(window_->size());
+    window_->show();
+    static_cast<void>(window_->grabWindow());
+    root_->setProperty("immersiveHudVisible", true);
+    qreal wideHeight = 0;
+    for (const int width : {900, 300}) {
+        window_->resize(width, 240);
+        viewport->setSize(window_->size());
+        ASSERT_TRUE(QTest::qWaitFor([&] { return hud->opacity() >= 0.99; }))
+            << "visible=" << hud->isVisible() << " exposed=" << window_->isExposed()
+            << " opacity=" << hud->opacity();
+        const QImage shot = window_->grabWindow();
+        ASSERT_FALSE(shot.isNull());
+        ASSERT_TRUE(hud->isVisible());
+        const qreal scale = static_cast<qreal>(shot.width()) / width;
+        const QPointF origin = hud->mapToScene(QPointF());
+        const QRect hudPixels(qRound(origin.x() * scale),
+                              qRound(origin.y() * scale),
+                              qRound(hud->width() * scale),
+                              qRound(hud->height() * scale));
+        const QRect interior = hudPixels.adjusted(3, 3, -3, -3).intersected(shot.rect());
+        int brightPixels = 0;
+        for (int y = interior.top(); y <= interior.bottom(); ++y) {
+            for (int x = interior.left(); x <= interior.right(); ++x) {
+                if (qGray(shot.pixel(x, y)) > 160) {
+                    ++brightPixels;
+                }
+            }
+        }
+        EXPECT_GT(brightPixels, 30);
+        EXPECT_GE(hud->x(), 12.0);
+        EXPECT_LE(hud->x() + hud->width(), width - 12.0);
+        if (width == 900) {
+            wideHeight = hud->height();
+        } else {
+            EXPECT_GT(hud->height(), wideHeight);
+            const QString evidence = qEnvironmentVariable("DVS_REVIEW_EVIDENCE_DIR");
+            if (!evidence.isEmpty()) {
+                ASSERT_TRUE(QDir().mkpath(evidence));
+                EXPECT_TRUE(
+                    shot.save(QDir(evidence).filePath(QStringLiteral("immersive-narrow.png"))));
+            }
+        }
+    }
+}
+
 TEST_F(ViewportPixelScaleTests, NarrowCanvasKeepsFullAlignmentDetailsOffThePictureUntilOpened) {
     setSources({source(1920, 1080), source(1920, 1080)});
     window_ = std::make_unique<QQuickWindow>();

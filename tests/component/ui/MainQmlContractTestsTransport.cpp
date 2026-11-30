@@ -1,6 +1,82 @@
+#include "dvs/ui/TimingDiagnosticsController.h"
+
 #include "MainQmlContractHarness.h"
 
 namespace dvs::ui {
+
+TEST(MainQmlContractTests, TimesPlaybackOnlyWhileTheReviewTabIsOpen) {
+    TimingDiagnosticsController diagnostics;
+    WorkspaceHarness harness;
+    harness.engine.rootContext()->setContextProperty(QStringLiteral("timingDiagnostics"),
+                                                     &diagnostics);
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    auto* const inspector = harness.root->findChild<QQuickItem*>(QStringLiteral("tabbedInspector"));
+    ASSERT_NE(inspector, nullptr);
+    ASSERT_EQ(inspector->property("timingDiagnostics").value<QObject*>(), &diagnostics);
+    EXPECT_FALSE(diagnostics.isMonitoring());
+    harness.shell->setInspectorVisible(true);
+    harness.settle();
+    auto* const tabs = inspector->findChild<QQuickItem*>(QStringLiteral("inspectorTabBar"));
+    ASSERT_NE(tabs, nullptr);
+    for (const int tab : {0, 1, 2, 1}) {
+        ASSERT_TRUE(tabs->setProperty("currentIndex", tab));
+        harness.settle();
+        EXPECT_EQ(diagnostics.isMonitoring(), tab == 1);
+    }
+    harness.shell->setInspectorVisible(false);
+    harness.settle();
+    EXPECT_FALSE(diagnostics.isMonitoring());
+}
+
+TEST(MainQmlContractTests, ImmersivePlaybackReportsOnlyMeasuredRunTelemetryWhileVisible) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.shell->setChromeVisible(false);
+    harness.settle();
+    const auto hudText = [&] { return harness.root->property("immersiveHudText").toString(); };
+    harness.snapshot->playbackState = domain::PlaybackState::kPlaying;
+    harness.controller->refreshProjection();
+    harness.settle();
+    EXPECT_TRUE(hudText().contains(QStringLiteral("播放中")));
+    EXPECT_TRUE(hudText().contains(QStringLiteral("本次播放尚未测量")));
+    EXPECT_FALSE(hudText().contains(QStringLiteral("实际")));
+
+    harness.snapshot->displayedFrame = domain::FrameId{45};
+    harness.snapshot->playbackRunPresentedFrames = 1U;
+    harness.snapshot->playbackRunSkippedFrameSets = 3U;
+    harness.snapshot->playbackPresentationRate = 0.8;
+    harness.controller->refreshProjection();
+    harness.settle();
+    EXPECT_TRUE(hudText().contains(QStringLiteral("第 46 /")));
+    EXPECT_TRUE(hudText().contains(QStringLiteral("实际 0.80×")));
+    EXPECT_TRUE(hudText().contains(QStringLiteral("播放器跳过 3 组")));
+
+    harness.snapshot->playbackState = domain::PlaybackState::kPaused;
+    harness.snapshot->playbackPresentationRate = 0.0;
+    harness.controller->refreshProjection();
+    harness.settle();
+    EXPECT_TRUE(hudText().contains(QStringLiteral("已暂停")));
+    EXPECT_TRUE(hudText().contains(QStringLiteral("播放器跳过 3 组")));
+    EXPECT_FALSE(hudText().contains(QStringLiteral("实际")));
+    EXPECT_FALSE(hudText().contains(QStringLiteral("目标")));
+    EXPECT_TRUE(harness.waitUntil(
+        [&] { return !harness.root->property("immersiveHudVisible").toBool(); }, 2000));
+    harness.snapshot->displayedFrame = domain::FrameId{40};
+    harness.controller->refreshProjection();
+    EXPECT_FALSE(harness.root->property("immersiveHudVisible").toBool());
+
+    harness.shell->setChromeVisible(true);
+    harness.snapshot->playbackState = domain::PlaybackState::kPlaying;
+    harness.snapshot->playbackRunPresentedFrames = 6U;
+    harness.snapshot->playbackRunSkippedFrameSets = 0U;
+    harness.snapshot->playbackPresentationRate = 1.0;
+    harness.controller->refreshProjection();
+    harness.settle();
+    ASSERT_TRUE(QMetaObject::invokeMethod(harness.root.get(), "toggleChrome"));
+    EXPECT_TRUE(hudText().contains(QStringLiteral("实际 1.00×")));
+    EXPECT_TRUE(hudText().contains(QStringLiteral("播放器跳过 0 组")));
+}
 
 TEST(MainQmlContractTests, VideoRangeFeedbackExpiresOnWorkspaceSwitchButSharedMessagesSurvive) {
     WorkspaceHarness harness;
@@ -115,7 +191,7 @@ TEST(MainQmlContractTests, TransportRangeRowMarksInAndOutFromTheCurrentFrame) {
     harness.settle();
     harness.window->requestActivate();
     harness.root->setProperty("intentMessage", QString{});
-    harness.root->setProperty("immersiveHudText", QString{});
+    harness.root->setProperty("immersiveHudVisible", false);
     harness.snapshot->displayedFrame = domain::FrameId{50};
     harness.controller->refreshProjection();
     harness.settle();
@@ -791,7 +867,7 @@ TEST(MainQmlContractTests, MixedMediaSelectionRejectsThroughTheVisibleIntentChan
     harness.settle();
 
     ASSERT_TRUE(harness.root->property("chromeVisible").toBool());
-    harness.root->setProperty("immersiveHudText", QString{});
+    harness.root->setProperty("immersiveHudVisible", false);
     harness.root->setProperty("intentMessage", QString{});
 
     // Suffixes only: the mixed check runs before any file is touched, so real media is not

@@ -1099,18 +1099,29 @@ TEST(MainQmlContractTests, ImmersiveModeBottomEdgeWakesOverlayOsc) {
     ASSERT_NE(wakeStrip, nullptr);
     EXPECT_TRUE(wakeStrip->isVisible());
 
+    auto* const hud = harness.root->findChild<QQuickItem*>(QStringLiteral("immersiveReviewHud"));
+    ASSERT_NE(hud, nullptr);
+    ASSERT_TRUE(QMetaObject::invokeMethod(harness.root.get(),
+                                          "showImmersiveHud",
+                                          Q_ARG(QVariant, QVariant{QStringLiteral("播放中")})));
+    ASSERT_TRUE(hud->isVisible());
+    const auto hudBottom = [&] { return hud->mapToScene(QPointF(0, hud->height())).y(); };
+    const qreal restingBottom = hudBottom();
+
     // Trigger edge wake.
     ASSERT_TRUE(QMetaObject::invokeMethod(harness.root.get(), "revealImmersiveOsc"));
     harness.settle();
     EXPECT_TRUE(harness.root->property("immersiveOscRevealed").toBool());
     EXPECT_TRUE(transport->isVisible());
     EXPECT_EQ(harness.root->property("oscState").toInt(), 1);
+    EXPECT_LE(hudBottom(), transport->mapToScene(QPointF()).y() - 7.0);
 
     // After resetting revealed state, transport hides again.
     harness.root->setProperty("immersiveOscRevealed", false);
     harness.settle();
     EXPECT_FALSE(transport->isVisible());
     EXPECT_EQ(harness.root->property("oscState").toInt(), 2);
+    EXPECT_NEAR(hudBottom(), restingBottom, 1.0);
 }
 
 TEST(MainQmlContractTests, HighBitDepthAlphaIsVisibleInPixelReadout) {

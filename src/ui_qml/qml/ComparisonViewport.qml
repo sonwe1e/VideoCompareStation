@@ -796,14 +796,14 @@ Rectangle {
         visible: !control.chromeVisible && control.immersiveHudVisible && control.immersiveHudText.length > 0
         opacity: visible ? 1.0 : 0.0
         z: 45
-        width: immersiveHudLabel.implicitWidth + 24
-        height: 34
+        width: Math.min(Math.max(0, parent.width - 24), immersiveHudLabel.implicitWidth + 24)
+        height: Math.max(34, immersiveHudLabel.implicitHeight + 12)
         radius: Theme.radiusSubtle
         color: Theme.oscGlass
         border.color: Theme.oscBorder
         anchors {
             bottom: parent.bottom
-            bottomMargin: 18 + control.roiTripletStageInset
+            bottomMargin: Math.max(18, control.bottomOverlayInset) + control.roiTripletStageInset
             horizontalCenter: parent.horizontalCenter
         }
 
@@ -822,6 +822,9 @@ Rectangle {
             id: immersiveHudLabel
 
             text: control.immersiveHudText
+            width: Math.max(0, parent.width - 24)
+            wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignHCenter
             color: control.primaryTextColor
             font.pixelSize: Theme.fontBody
             anchors.centerIn: parent
