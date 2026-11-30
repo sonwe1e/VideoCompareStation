@@ -58,8 +58,8 @@ P2 打磨项在该计划内跟踪，不逐条展开。
 | DS-02 | 已修复，待真机走查（P1） | 2026-11-25 修复：IssueNoteDialog/SampleExportDialog 字段统一为全局 2px+Theme.focus（原 1px+accent）；wipeSlider 的 accent 边框经核实为把手常驻轮廓而非焦点色，保留（只修触发）。原缺口：焦点色/环宽三套标准：`IssueNoteDialog.qml:89`/`SampleExportDialog.qml:348` 用 `Theme.accent`+1px，`TabbedInspector.qml:734` 4/3/2.5 变宽，全局为 2px+`Theme.focus`。下一步：统一 |
 | DS-09b | 已修复（P2） | 2026-11-26 修复：DS-09 的令牌收敛把 ToolbarCombo 的禁用文字从 `mutedText`（6.6:1）换成 `disabledText`，而 `disabledPanel` 是该色发布的最深表面，实测 4.39:1，低于 4.5 门禁——`ui.ToolbarCombo.Basic/Windows` 转红（对照组：暂存本次改动后在 HEAD 同样失败，确认为 DS-09 引入而非新代码）。`disabledText` 提升一档到 #94949a（menu 4.19 / window 5.40 / disabledPanel 4.75 / 与 mutedText 分层 1.6），并在 `tst_vcs_theme.qml` 增加 `disabledText on disabledPanel >= 4.5` 断言，把该表面的下限钉住（原先只钉 menu/window）。教训：**令牌收敛必须逐表面核对对比度，不能只核对原先那几个表面** |
 | DS-03 | 进行中（批 1+2 完成，22/147 键） | 高对比跟随系统配色：已映射 22 键（背景 13 + 文本/线条 9），覆盖全部表面与分隔；`accent*`/`success*`/`warning*`/`error*`/来源识别色/`inverseText`/`disabledText` 刻意保留产品色（语义）。每批都有可失败用例与负向控制；**真机高对比端到端未验证**。 |
-| CQ-01/02/03 | 待修复（P0，分批授权） | God 文件：`Main.cpp` 4354 行（GUI+约2800行证据harness 编入发布二进制）、`Main.qml` 7062 行（状态机在 QML JS）、`ImageWorkspace.qml` 8706 行。逐项抽离，保持 `--ui-*` flag/JSON 键/objectName/CTest 名不变 |
-| BP-01/02 | 待修复（P0，流程） | CTest 默认串行（`CTEST_PARALLEL_LEVEL=1`，实测全套 1050-1420s，MainQmlContractTests 单套件 426.6s 占 30%）；sccache 本机未安装致 478MB 死缓存、切换场景全冷编译。下一步：选择器测试默认 `-TestJobs 2`；安装并 `-Configure` 采纳 sccache |
+| CQ-01/02/03 | 待修复（P0，分批授权；2026-12-01 复核行数） | God 文件：`Main.qml` 6207 行（状态机在 QML JS）、`ImageWorkspace.qml` 6812 行。`Main.cpp` 已降到 922 行——约 2800 行证据 harness 早已在 `src/app/evidence/`，旧台账的 4354 行已过期。逐项抽离，保持 `--ui-*` flag/JSON 键/objectName/CTest 名不变 |
+| BP-01/02 | 部分完成（2026-12-01 复核） | 选择器测试默认 2 个 CTest job（`build.ps1` 已实现）；sccache 0.19.0 已安装并写入 dev 的 `CMAKE_CXX_COMPILER_LAUNCHER`（实测有编译请求）。旧台账“未安装 / 478MB 死缓存”已过期。剩余：全套 1050-1420s 的时长本身，与 `RUN_SERIAL` UI 用例的取舍 |
 
 ### 2026-11-26 第二轮只读审计
 
@@ -277,6 +277,19 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 **验收（第六批）**：`ui.MainQmlContractTests` 全量串行 **200/200**；`ui.ToolbarCombo.Basic/Windows`
 通过；QML format/lint 与 C++ format-check 通过。
 
+### CQ-01b 切片 2：淡化带抽离（2026-12-01 第七批）
+
+| 修复 | 证据 |
+|---|---|
+| `ImageWorkspace.qml` 的淡化带（滚轮、三个吸附点、比例读数、滑杆与键盘契约）整体移入 `FadeBlendBand.qml`（183 行），工作区只保留可见性判断与锚点。新组件以 `required property var imageReview` 取控制器，`fraction` 只读属性成为读数/选中/滑杆的单一来源；对象名、可访问角色与键盘行为不变。 | `ui.ImageWorkspaceManual` 全量通过（含淡化键盘、端点探针、吸附点用例）；受影响的 `ui.MainQmlContractTests` 图像/擦拭子集 13/13；QML format/lint 通过。 |
+
+**教训**：新 QML 文件必须登记进 `dvs_ui_qml_resources.qrc`——产品与契约套件从 `qrc:/qml` 加载，
+只有 QML 测试从源码目录加载；漏登记时 QML 测试全绿而契约套件报 “FadeBlendBand is not a type”。
+
+**顺带校正台账（复核后）**：`Main.cpp` 已不是 4354 行（现 922 行，证据 harness 在
+`src/app/evidence/`）；`ImageWorkspace.qml` 现 6812 行；sccache 已安装并写入 dev 的
+`CMAKE_CXX_COMPILER_LAUNCHER`（实测有编译请求），选择器测试默认 2 个 job 也已生效。
+
 ## 后续能力与更新规则
 
 未启动的运动/纹理/时间指标、配方批处理、标签变换接线、数据谱系等继续保留在
@@ -322,7 +335,7 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 | UX-IMG-REDO-01 | **已定性并补覆盖（2026-11-27）** | 异步失败路径行为正确；补了空掩膜的异步用例，负向控制可失败。 |
 | UX-JOG-01 | **已修复，待真机走查**（2026-11-27，`24e0d2b`） | 加速期间 **jog HUD 只显示标称速率**（`◀◀ 1.0×`），而实际每个帧间隔走 5 帧。修复：`JogStateMachine::stepFrames()`（1 或 5，由 `poll()` 维护，阈值只此一处）经 `ReviewController.jogStepFrames` 与既有 `jogStateChanged` 投到 QML；加速时追加 ` · 5 帧/步`（`◀◀ 1.0× · 5 帧/步`），无障碍名为 `反向 1.0 倍，每步 5 帧`，未加速与释放后文案不变。验证：`ui.MainQmlContractTests` 179/179（新用例断言加速前/中/后与无障碍名）、`ui.JogStateMachine` 与 `ui.JogKeyHandler` 24/24、`ui.ReviewControllerTests` 107/107、`ui.player_osc` 通过、format / format-check / QML format-check / QML lint 全 0；负向控制把 `stepFrames_` 硬编码回 1 后，新用例在 "after 300 ms of walking the jog HUD must name the effective five-frame step"（Actual: false）失败。仍待真机走查。 |
 | ~~UX-JOG-02~~ | **已撤回（2026-11-27）** | 按下到加速 550 ms（250 按住 + 300 走带）是**有测试钉住的设计**，且与系统键盘重复约 500 ms 同量级；见 D-045。**没有参照点就判"太慢"是我的错**。 |
-| CQ-01b | 进行中（切片 1 完成，`3c9c481`） | `ImageWorkspace.qml` 约 9131 行（**行数以 `git diff --stat` 为准**，两个行数计数器口径不一致）。切片 1：11 个 `Shortcut` → `ImageWorkspaceShortcuts.qml`（104 行，qrc 已登记，契约套件 179/179）。**下一刀**：`component ImageViewport`（1480 行）搬到独立文件。**搬不动的部分**：根 `Keys` 处理器（焦点附着 + 两个局部 id），需独立切片。 |
+| CQ-01b | 进行中（切片 1+2 完成） | `ImageWorkspace.qml` 6812 行（2026-12-01 复核）。切片 1：11 个 `Shortcut` → `ImageWorkspaceShortcuts.qml`。切片 2：淡化带（滚轮/吸附点/读数/滑杆/键盘契约）→ `FadeBlendBand.qml`（183 行，qrc 已登记；`ui.ImageWorkspaceManual` 全量通过，受影响契约子集 13/13）。**下一刀**：`component ImageViewport`（1480 行）搬到独立文件。**搬不动的部分**：根 `Keys` 处理器（焦点附着 + 两个局部 id），需独立切片。 |
 | INFRA-COUPLING-01 | **已修（2026-11-28）** | 新增 `EveryImageViewportIsWiredToItsWorkspaceAndCommandHud`：遍历所有带 `workspace`/`commandHud` 的子项并断言非空。负向控制：删掉一个 `workspace: control` → 该用例失败；恢复后通过。 |
 
 | INFRA-NORENDER | **已修（2026-11-28）** | `settleContextMenu()` 现在在测量前循环 `waitForRendering` + `grabImage` 强制渲染一帧。`^ui\.video_file_sidebar\.` 由 24/17 → **全绿**，断言一条未改。 |

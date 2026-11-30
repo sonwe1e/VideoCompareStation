@@ -39,6 +39,7 @@
         <file alias="EmptyReviewView.qml">qml/EmptyReviewView.qml</file>
         <file alias="ImageWorkspace.qml">qml/ImageWorkspace.qml</file>
         <file alias="ImageWorkspaceShortcuts.qml">qml/ImageWorkspaceShortcuts.qml</file>
+        <file alias="FadeBlendBand.qml">qml/FadeBlendBand.qml</file>
         <file alias="ImageViewport.qml">qml/ImageViewport.qml</file>
         <file alias="CheckerboardBackground.qml">qml/CheckerboardBackground.qml</file>
         <file alias="ImageMarqueeRect.qml">qml/ImageMarqueeRect.qml</file>
