@@ -1213,7 +1213,7 @@ Item {
         // was sampled. A hover point is normalised against its own image, so an A-grid card
         // next to a B sample names pixels that do not exist when the pair sizes differ.
         function test_overlay_card_coordinates_use_the_sampled_sides_grid() {
-            verify(fixture.openPair(64, 64, [120, 130, 140, 255], 32, 32, [122, 128, 140, 255]));
+            verify(fixture.openPair(64, 64, [120, 130, 140, 255], 32, 48, [122, 128, 140, 255]));
             imageReview.compareMode = 5;
             const overlay = findChild(workspace, "wipeOverlay");
             verify(overlay !== null);
@@ -1229,8 +1229,8 @@ Item {
             const secondary = findChild(overlay, "wipeSecondaryImage");
             verify(secondary !== null);
             tryVerify(() => secondary.status === Image.Ready);
-            // The left of the default split samples the secondary (32x32).
-            const at = secondary.mapToItem(area, secondary.width * 0.25, secondary.height * 0.5);
+            // B fills the square wipe, but its original pixel grid is 32 by 48.
+            const at = secondary.mapToItem(area, secondary.width * 0.26, secondary.height * 0.51);
             mouseMove(area, at.x, at.y);
             tryVerify(() => workspace.hoverPoint !== null, 5000);
             compare(workspace.hoverPoint.sourceSlot, 3, "the left half samples B");
@@ -1240,8 +1240,26 @@ Item {
             tryVerify(() => card.text.length > 0);
             const parsed = card.text.match(/^\((\d+), (\d+)\)/);
             verify(parsed !== null, "coordinate format: " + card.text);
-            verify(Number(parsed[1]) < 32 && Number(parsed[2]) < 32,
-                   "B's own 32x32 grid, not A's 64x64: " + card.text);
+            compare(Number(parsed[1]), 8);
+            compare(Number(parsed[2]), 24);
+            workspace.crosshairVerbose = true;
+            verify(card.text.includes("B 原图") && card.text.includes("R 122"), card.text);
+            const delta = findChild(workspace, "imagePairDeltaLabel");
+            verify(delta !== null);
+            function verifyReadout() {
+                const pair = workspace.readoutPairSample;
+                verify(pair.a.unaligned && !pair.a.valid);
+                verify(pair.b.valid);
+                compare(pair.b.x, 8);
+                compare(pair.b.y, 24);
+                compare(pair.b.r, 122);
+                verify(workspace.pairReadoutText().includes("A: 未对齐"));
+                compare(delta.visible, false);
+                compare(imageReview.probeColorText(2), "#7A808CFF");
+            }
+            verifyReadout();
+            workspace.clearImageHover();
+            verifyReadout();
 
             verify(fixture.openStandardPair());
             imageReview.compareMode = 0;
@@ -2026,6 +2044,49 @@ Item {
             mouseMove(canvas, x, y, 20, Qt.RightButton);
             mouseRelease(canvas, x, y, Qt.RightButton);
             compare(menu.visible, false);
+        }
+
+        function test_stationary_overlay_probe_tracks_the_picture_data() {
+            return [{tag: "wipe", mode: 5}, {tag: "fade", mode: 7}];
+        }
+
+        function test_stationary_overlay_probe_tracks_the_picture(data) {
+            verify(fixture.openPair(16, 16, [0, 0, 0, 255], 16, 16, [122, 128, 140, 255]));
+            verify(imageReview.openPrimary(Qt.resolvedUrl("../../../fixtures/images/formats/png_rgb8_16x16.png")));
+            imageReview.compareMode = data.mode;
+            imageReview.wipePosition = 0.2;
+            const wipe = data.mode === 5;
+            const stage = findChild(workspace, wipe ? "wipeOverlay" : "fadeOverlay");
+            const image = findChild(stage, wipe ? "wipePrimaryImage" : "fadePrimaryImage");
+            tryCompare(image, "status", Image.Ready);
+            const x = Math.round(image.x + image.width * 10.5 / 16);
+            const y = Math.round(image.y + image.height * 5.5 / 16);
+            mouseMove(stage, x, y);
+            tryVerify(() => workspace.probeSample.side === "A" && workspace.probeSample.y === 5);
+            function verifyOriginalAtPointer() {
+                const px = Math.floor((x - image.x) * 16 / image.width);
+                const py = Math.floor((y - image.y) * 16 / image.height);
+                const pixel = imageReview.samplePixelOriginal(2, px, py);
+                verify(pixel.valid);
+                tryVerify(() => workspace.hoverPoint && workspace.hoverPoint.sourceSlot === 2
+                                && workspace.hoverPoint.imgX === px && workspace.hoverPoint.imgY === py
+                                && workspace.probeSample.side === "A"
+                                && workspace.probeSample.x === px && workspace.probeSample.y === py);
+                compare(imageReview.probeColorText(0), imageReview.rgbText(pixel.r, pixel.g, pixel.b));
+            }
+            imageReview.zoomBy(3, 0.5, 0.5);
+            verifyOriginalAtPointer();
+            const previousY = workspace.probeSample.y;
+            imageReview.panBy(0, -0.5);
+            verifyOriginalAtPointer();
+            verify(workspace.probeSample.y !== previousY);
+            if (wipe) {
+                // The visible source changes without another mouse event.
+                imageReview.wipePosition = 0.9;
+                tryVerify(() => workspace.hoverPoint && workspace.hoverPoint.sourceSlot === 3
+                                && workspace.probeSample.side === "B");
+                compare(imageReview.probeColorText(2), "#7A808CFF");
+            }
         }
 
         function test_overlay_probe_uses_the_visible_original() {

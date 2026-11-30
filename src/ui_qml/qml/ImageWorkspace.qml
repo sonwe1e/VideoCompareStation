@@ -174,9 +174,7 @@ Rectangle {
     // true = detailed swatch + coordinates + original-pixel R G B A + α%.
     property bool crosshairVerbose: false
 
-    // Same-normalized-coordinate A/B sampling of the two originals (refreshPairSample).
-    // Never derived from the difference image: a/b come from samplePixel(2/3), so the
-    // status-bar pair readout always names original pixels even in diff modes.
+    // Original decoded samples at the live pointer. Unequal grids identify the unaligned side.
     property var pairSample: null
 
     // Crop aspect lock: 0 = free, otherwise width / height (1, 16/9, 4/3). The crop tool's
@@ -415,37 +413,22 @@ Rectangle {
 
     // ---- Same-coordinate pair sampling ----------------------------------------------
 
-    // Samples both committed decode buffers at the hovered normalized coordinate through
-    // samplePixelOriginal, so the active channel observation view never repaints the pair
-    // numbers and the difference image can never leak into an A/B readout. "Same
-    // coordinate" is only claimed when both sides share one pixel grid: unequal sizes keep
-    // their own grids, and a resampled difference does not relocate B's pixels, so the
-    // conservative honest readout names the state instead of inventing a correspondence.
-    function refreshPairSample() {
-        if (!imageReview || !hasPair || editModeActive || !hoverPoint) {
-            pairSample = null;
-            return;
-        }
-        const pw = Number(imageReview.primaryWidth);
-        const ph = Number(imageReview.primaryHeight);
-        const sw = Number(imageReview.secondaryWidth);
-        const sh = Number(imageReview.secondaryHeight);
-        if (!(pw > 0) || !(ph > 0) || !(sw > 0) || !(sh > 0)) {
-            pairSample = null;
-            return;
-        }
-        const a = imageReview.samplePixelOriginal(2, hoverPoint.normX * pw, hoverPoint.normY * ph);
-        let b = null;
-        if (!sizesDiffer)
-            b = imageReview.samplePixelOriginal(3, hoverPoint.normX * sw, hoverPoint.normY * sh);
-        else
-            b = {
+    // Both originals share a pixel coordinate only on matching grids. A stretched wipe
+    // can still sample its visible side exactly, even when the other side is unaligned.
+    function originalPairAt(slot, x, y) {
+        const onB = slot === 3;
+        return {
+            "a": sizesDiffer && onB ? {
                 "unaligned": true
-            };
-        pairSample = {
-            "a": a,
-            "b": b
+            } : imageReview.samplePixelOriginal(2, x, y),
+            "b": sizesDiffer && !onB ? {
+                "unaligned": true
+            } : imageReview.samplePixelOriginal(3, x, y)
         };
+    }
+
+    function refreshPairSample() {
+        pairSample = imageReview && hasPair && !editModeActive && hoverPoint ? originalPairAt(hoverPoint.sourceSlot, hoverPoint.imgX, hoverPoint.imgY) : null;
     }
 
     // The sample the floating coordinate card names in verbose mode. Each slot gets its own
@@ -465,20 +448,6 @@ Rectangle {
         if (cursorPixel && cursorPixel.valid && cursorPixel.source === "original")
             return cursorPixel;
         return null;
-    }
-
-    // IMG-05: the floating card's coordinates must come from the grid of the side that
-    // was sampled. A hover point is normalised against ITS OWN image, so multiplying it by
-    // the other side's dimensions names a pixel that does not exist whenever the pair sizes
-    // differ - the overlay card used to print A's grid next to a B sample. The viewport cards
-    // already read their own sourceSize; this is the same rule as one helper.
-    function crosshairCardCoordinates(slot) {
-        if (!control.hoverPoint || !control.imageReview)
-            return "";
-        const useSecondary = slot === 3 && control.imageReview.secondaryWidth > 0;
-        const gridWidth = useSecondary ? control.imageReview.secondaryWidth : control.imageReview.primaryWidth;
-        const gridHeight = useSecondary ? control.imageReview.secondaryHeight : control.imageReview.primaryHeight;
-        return "(%1, %2)".arg(Math.floor(control.hoverPoint.normX * gridWidth)).arg(Math.floor(control.hoverPoint.normY * gridHeight));
     }
 
     // Identity label for the detailed floating card. Original samples name their side;
@@ -564,6 +533,8 @@ Rectangle {
         let text = "";
         if (aOk)
             text = qsTr("A (%1, %2): R %3 G %4 B %5 A %6").arg(sample.a.x).arg(sample.a.y).arg(fmtChannel(sample.a.r)).arg(fmtChannel(sample.a.g)).arg(fmtChannel(sample.a.b)).arg(fmtChannel(sample.a.a));
+        else if (sample.a && sample.a.unaligned)
+            text = qsTr("A: 未对齐无有效值（尺寸不同）");
         else
             text = qsTr("A: 无有效值");
         if (sample.b && sample.b.unaligned) {
@@ -604,12 +575,7 @@ Rectangle {
         if (!hasPair || editModeActive || !probeSampleReady)
             return null;
         const sample = probeSample;
-        return {
-            "a": imageReview.samplePixelOriginal(2, sample.x, sample.y),
-            "b": sizesDiffer ? {
-                "unaligned": true
-            } : imageReview.samplePixelOriginal(3, sample.x, sample.y)
-        };
+        return originalPairAt(sample.side === "B" ? 3 : 2, sample.x, sample.y);
     }
 
     // Names the material, the coordinate and the value the copy will carry, so the user can
@@ -844,15 +810,11 @@ Rectangle {
         const img = view.image;
         if (!imageReview || !img || img.sourceSize.width <= 0 || img.sourceSize.height <= 0)
             return null;
-        const sourceW = img.sourceSize.width;
-        const sourceH = img.sourceSize.height;
-        const scale = img.width / sourceW;
-        if (!(scale > 0))
+        if (!(img.width > 0) || !(img.height > 0))
             return null;
         return {
-            "x": (mouseX - img.x) / scale,
-            "y": (mouseY - img.y) / scale,
-            "scale": scale
+            "x": (mouseX - img.x) * img.sourceSize.width / img.width,
+            "y": (mouseY - img.y) * img.sourceSize.height / img.height
         };
     }
 
@@ -2138,8 +2100,7 @@ Rectangle {
                     text: {
                         if (!control.hoverPoint)
                             return "";
-                        // IMG-05: the sampled side's own grid (see crosshairCardCoordinates).
-                        const coords = control.crosshairCardCoordinates(control.hoverPoint.sourceSlot);
+                        const coords = "(%1, %2)".arg(control.hoverPoint.imgX).arg(control.hoverPoint.imgY);
                         if (!control.crosshairVerbose || !overlayCross.cardSample)
                             return coords;
                         const s = overlayCross.cardSample;
@@ -4707,6 +4668,8 @@ Rectangle {
                     OverlayPanArea {
                         id: wipeArea
 
+                        probeSlot: wipeOverlay.showsSecondaryAt(mouseX, mouseY) ? 3 : 2
+                        image: probeSlot === 3 ? wipeSecondaryImage : wipePrimaryImage
                         onProbeTapped: position => {
                             const firstSide = wipeOverlay.showsSecondaryAt(position.x, position.y);
                             control.openProbeMenuAt(wipeArea, firstSide ? wipeSecondaryImage : wipePrimaryImage, firstSide ? 3 : 2, position.x, position.y);
@@ -4717,10 +4680,7 @@ Rectangle {
                             } else if (pressed && control.imageReview) {
                                 panFrom(mouse, wipeOverlay.drawWidth, wipeOverlay.drawHeight);
                             }
-                            const firstSide = wipeOverlay.showsSecondaryAt(mouse.x, mouse.y);
-                            control.applyHover({
-                                "image": firstSide ? wipeSecondaryImage : wipePrimaryImage
-                            }, mouse.x, mouse.y, firstSide ? 3 : 2);
+                            updateProbe(mouse.x, mouse.y);
                         }
                         onExited: {
                             // Product §4: the pointer may leave the canvas with the readout
@@ -4936,6 +4896,9 @@ Rectangle {
                     OverlayPanArea {
                         id: fadeArea
 
+                        // A blended pixel has no single-source value. Probe the primary original.
+                        probeSlot: 2
+                        image: fadePrimaryImage
                         onProbeTapped: position => {
                             control.openProbeMenuAt(fadeArea, fadePrimaryImage, 2, position.x, position.y);
                         }
@@ -4945,11 +4908,7 @@ Rectangle {
                             } else if (pressed && control.imageReview) {
                                 panFrom(mouse, fadeOverlay.drawWidth, fadeOverlay.drawHeight);
                             }
-                            // Hover readout samples the primary; the blended pixel value has
-                            // no single-source meaning at intermediate positions.
-                            control.applyHover({
-                                "image": fadePrimaryImage
-                            }, mouse.x, mouse.y, 2);
+                            updateProbe(mouse.x, mouse.y);
                         }
                         onExited: {
                             // Same rule as the wipe overlay and the slot viewports: the
@@ -6536,7 +6495,7 @@ Rectangle {
                     SourceReadout {
                         side: "A"
                         pixel: pairPixelReadout.a
-                        missingText: qsTr("A: 无有效值")
+                        missingText: pixel && pixel.unaligned ? qsTr("A: 未对齐无有效值") : qsTr("A: 无有效值")
                     }
                     SourceReadout {
                         side: "B"
@@ -7053,12 +7012,51 @@ Rectangle {
     }
 
     component OverlayPanArea: MouseArea {
+        id: overlayArea
+
+        required property Image image
+        required property int probeSlot
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         property point dragStart: Qt.point(0, 0)
         property bool rightDragged: false
         signal probeTapped(point position)
+
+        function updateProbe(x, y) {
+            control.applyHover(overlayArea, x, y, probeSlot);
+        }
+
+        function refreshHover() {
+            if (visible && containsMouse)
+                updateProbe(mouseX, mouseY);
+        }
+
+        // A stationary pointer can acquire a different source or pixel when the wipe moves
+        // or a keyboard command changes the image geometry. Sample after layout settles.
+        onImageChanged: Qt.callLater(refreshHover)
+        onVisibleChanged: Qt.callLater(refreshHover)
+        Connections {
+            target: overlayArea.image
+            function onXChanged() {
+                Qt.callLater(overlayArea.refreshHover);
+            }
+            function onYChanged() {
+                Qt.callLater(overlayArea.refreshHover);
+            }
+            function onWidthChanged() {
+                Qt.callLater(overlayArea.refreshHover);
+            }
+            function onHeightChanged() {
+                Qt.callLater(overlayArea.refreshHover);
+            }
+            function onSourceChanged() {
+                Qt.callLater(overlayArea.refreshHover);
+            }
+            function onStatusChanged() {
+                Qt.callLater(overlayArea.refreshHover);
+            }
+        }
 
         function panFrom(mouse, drawWidth, drawHeight) {
             const dx = mouse.x - dragStart.x;
