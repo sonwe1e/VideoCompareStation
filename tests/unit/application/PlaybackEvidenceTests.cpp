@@ -73,6 +73,40 @@ TEST(PlaybackEvidenceTests, EmptySummaryReportsNoRunsAndLevelsWithoutFabricatedZ
     EXPECT_EQ(summary.systemPresentationStatus, PlaybackEvidenceFieldStatus::kUnknown);
 }
 
+TEST(PlaybackEvidenceTests, OnlyLiveObservationCanJoinOnceAtAnInRunPublication) {
+    PlaybackEvidenceCollector collector;
+    const auto scope = coordinatorScope(1, 2, 3);
+    const auto publish = traceEvent(TraceEventKind::RenderPublished, 10U, 8U, scope);
+    collector.ingest(publish);
+    EXPECT_TRUE(collector.summary().runs.empty());
+
+    collector.reset(PlaybackEvidenceCollector::StartAt::FirstPlayingPublication);
+    collector.ingest(
+        traceEvent(TraceEventKind::RenderPublished, 9U, 5U, coordinatorScope(1, 2, 0)));
+    collector.ingest(traceEvent(TraceEventKind::ProviderSubmitted, 9U, 0U, providerScope(1, 2)));
+    EXPECT_TRUE(collector.summary().runs.empty());
+    collector.ingest(publish);
+    collector.ingest(
+        traceEvent(TraceEventKind::RenderPublished, 10U, 15U, coordinatorScope(1, 1, 3)));
+    collector.ingest(traceEvent(TraceEventKind::RenderDrawStarted, 10U, 8U, {}));
+    collector.ingest(traceEvent(TraceEventKind::PlaybackRunStopped, 11U, 8U, scope));
+    collector.ingest(publish);
+    const auto joined = collector.summary();
+    ASSERT_EQ(joined.runs.size(), 1U);
+    const auto& observed = joined.runs.front();
+    EXPECT_FALSE(observed.open);
+    EXPECT_EQ(observed.staleEventCount, 1U);
+    EXPECT_EQ(observed.skippedFrameSetCount, 0U);
+    const auto& schedule = stageStats(observed, PlaybackEvidenceStage::kRenderSchedule);
+    EXPECT_EQ(schedule.count, 1U);
+    EXPECT_EQ(schedule.p95Microseconds, 0U);
+
+    collector.reset(PlaybackEvidenceCollector::StartAt::FirstPlayingPublication);
+    collector.ingest(traceEvent(TraceEventKind::PlaybackRunStopped, 12U, 8U, scope));
+    collector.ingest(publish);
+    EXPECT_TRUE(collector.summary().runs.empty());
+}
+
 TEST(PlaybackEvidenceTests, LocatesAnInjectedDecodeDelayInTheSubmitStageOnly) {
     PlaybackEvidenceCollector collector;
     constexpr std::uint64_t kInjectedDecodeDelay = 250U;

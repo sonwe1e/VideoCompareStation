@@ -144,9 +144,13 @@ void PlaybackEvidenceCollector::ingest(const TraceEvent& event) {
             closeActiveRun();
         }
         activeRun_ = std::make_unique<RunState>(event);
+        awaitingFirstPlayingPublication_ = false;
         return;
     }
     case TraceEventKind::PlaybackRunStopped: {
+        if (event.identity.run != 0U) {
+            awaitingFirstPlayingPublication_ = false;
+        }
         if (activeRun_ == nullptr || !sameScope(event.identity,
                                                 activeRun_->evidence.session,
                                                 activeRun_->evidence.epoch,
@@ -178,6 +182,11 @@ void PlaybackEvidenceCollector::ingest(const TraceEvent& event) {
         return;
     }
 
+    if (awaitingFirstPlayingPublication_ && event.kind == TraceEventKind::RenderPublished &&
+        event.identity.run != 0U) {
+        activeRun_ = std::make_unique<RunState>(event);
+        awaitingFirstPlayingPublication_ = false;
+    }
     if (activeRun_ == nullptr) {
         // Outside any run window: the open/seek/step phases. Counted, not attributed.
         cumulativeNonPlaybackWindowEventCount_ += 1U;
@@ -368,10 +377,11 @@ PlaybackEvidenceSummary PlaybackEvidenceCollector::summary() const {
     return result;
 }
 
-void PlaybackEvidenceCollector::reset() noexcept {
+void PlaybackEvidenceCollector::reset(const StartAt start) noexcept {
     const std::scoped_lock lock(mutex_);
     completedRuns_.clear();
     activeRun_.reset();
+    awaitingFirstPlayingPublication_ = start == StartAt::FirstPlayingPublication;
     droppedRunCount_ = 0U;
     cumulativeStaleEventCount_ = 0U;
     cumulativeNonPlaybackWindowEventCount_ = 0U;

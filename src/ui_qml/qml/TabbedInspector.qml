@@ -67,8 +67,9 @@ Rectangle {
     // diagnostics sampling likewise runs only while this surface is open: closing stops the
     // observer ingest and the refresh timer inside the controller, leaving trace sinks alone.
     // Guarded property access keeps plain-object stand-ins (contract-test mocks) warning-free.
-    onVisibleChanged: control.syncTimingDiagnostics()
-    Component.onCompleted: control.syncTimingDiagnostics()
+    readonly property bool timingPageVisible: visible && contentLoader.status === Loader.Ready && effectiveTab === 1
+    onTimingPageVisibleChanged: control.syncTimingDiagnostics()
+    onTimingDiagnosticsChanged: control.syncTimingDiagnostics()
 
     function syncTimingDiagnostics() {
         const diag = control.timingDiagnostics;
@@ -76,9 +77,9 @@ Rectangle {
             return;
         }
         if (diag.monitoring !== undefined) {
-            diag.monitoring = control.visible;
+            diag.monitoring = control.timingPageVisible;
         }
-        if (control.visible && diag.requestPresentationProbe !== undefined) {
+        if (control.timingPageVisible && diag.requestPresentationProbe !== undefined) {
             diag.requestPresentationProbe();
         }
     }
@@ -950,6 +951,7 @@ Rectangle {
                         // 呈现时序与卡顿诊断 (D01 / M2)
                         Rectangle {
                             id: timingCard
+                            readonly property var sessionTiming: control.timingDiagnostics && control.timingDiagnostics.sessionEpoch === control.controller?.sessionEpoch ? control.timingDiagnostics : null
                             objectName: "timingDiagnosticsCard"
                             visible: Boolean(control.timingDiagnostics)
                             width: parent.width
@@ -985,15 +987,15 @@ Rectangle {
                                         implicitWidth: liveText.implicitWidth + 10
                                         implicitHeight: 18
                                         radius: Theme.radiusMicro
-                                        color: control.timingDiagnostics && control.timingDiagnostics.hasActivePlayback ? Theme.successPanel : Theme.control
+                                        color: timingCard.sessionTiming && timingCard.sessionTiming.hasActivePlayback ? Theme.successPanel : Theme.control
                                         border.width: 1
-                                        border.color: control.timingDiagnostics && control.timingDiagnostics.hasActivePlayback ? Theme.successBorder : Theme.controlBorder
+                                        border.color: timingCard.sessionTiming && timingCard.sessionTiming.hasActivePlayback ? Theme.successBorder : Theme.controlBorder
 
                                         Text {
                                             id: liveText
                                             anchors.centerIn: parent
-                                            text: control.timingDiagnostics && control.timingDiagnostics.hasActivePlayback ? qsTr("实时采样") : qsTr("就绪")
-                                            color: control.timingDiagnostics && control.timingDiagnostics.hasActivePlayback ? Theme.success : control.mutedTextColor
+                                            text: timingCard.sessionTiming && timingCard.sessionTiming.hasActivePlayback ? qsTr("实时采样") : qsTr("就绪")
+                                            color: timingCard.sessionTiming && timingCard.sessionTiming.hasActivePlayback ? Theme.success : control.mutedTextColor
                                             font.pixelSize: Theme.fontCaption
                                             font.bold: true
                                         }
@@ -1044,26 +1046,30 @@ Rectangle {
                                     width: parent.width
 
                                     Text {
-                                        text: qsTr("丢帧统计 (跳帧集)")
+                                        text: qsTr("本轮播放器跳过")
                                         color: control.mutedTextColor
                                         font.pixelSize: Theme.fontCaption
                                         Layout.fillWidth: true
                                     }
 
                                     Rectangle {
+                                        id: skipBadge
                                         objectName: "timingDroppedFramesBadge"
+                                        readonly property real skipped: Number(control.controller?.playbackRunSkippedFrameSets || 0)
+                                        readonly property bool measured: skipped > 0 || Number(control.controller?.playbackRunPresentedFrames || 0) > 0
                                         implicitWidth: dropCountText.implicitWidth + 12
                                         implicitHeight: 18
                                         radius: Theme.radiusMicro
-                                        color: (control.timingDiagnostics && control.timingDiagnostics.skippedFrameSetCount > 0) ? Theme.warningPanel : Theme.successPanel
+                                        color: skipped > 0 ? Theme.warningPanel : (measured ? Theme.successPanel : Theme.control)
                                         border.width: 1
-                                        border.color: (control.timingDiagnostics && control.timingDiagnostics.skippedFrameSetCount > 0) ? Theme.warningBorder : Theme.successBorder
+                                        border.color: skipped > 0 ? Theme.warningBorder : (measured ? Theme.successBorder : Theme.controlBorder)
 
                                         Text {
                                             id: dropCountText
+                                            objectName: "timingSkippedFrameSetsText"
                                             anchors.centerIn: parent
-                                            text: (control.timingDiagnostics && control.timingDiagnostics.skippedFrameSetCount > 0) ? qsTr("%1 帧集跳帧").arg(Number(control.timingDiagnostics.skippedFrameSetCount)) : qsTr("0 跳帧 (平稳)")
-                                            color: (control.timingDiagnostics && control.timingDiagnostics.skippedFrameSetCount > 0) ? Theme.warningText : Theme.success
+                                            text: skipBadge.measured ? qsTr("%1 组").arg(skipBadge.skipped) : qsTr("尚无播放样本")
+                                            color: skipBadge.skipped > 0 ? Theme.warningText : (skipBadge.measured ? Theme.success : control.mutedTextColor)
                                             font.pixelSize: Theme.fontCaption
                                             font.bold: true
                                         }
@@ -1084,7 +1090,8 @@ Rectangle {
                                     }
                                     Text {
                                         Layout.alignment: Qt.AlignRight
-                                        text: control.timingDiagnostics ? qsTr("%1 / %2 ms").arg(control.timingDiagnostics.decodeLatencyP95Ms.toFixed(1)).arg(control.timingDiagnostics.decodeLatencyMaxMs.toFixed(1)) : "—"
+                                        objectName: "timingDecodeLatencyText"
+                                        text: timingCard.sessionTiming && timingCard.sessionTiming.hasDecodeSamples ? qsTr("%1 / %2 ms").arg(timingCard.sessionTiming.decodeLatencyP95Ms.toFixed(1)).arg(timingCard.sessionTiming.decodeLatencyMaxMs.toFixed(1)) : "—"
                                         color: control.primaryTextColor
                                         font.pixelSize: Theme.fontCaption
                                     }
@@ -1096,7 +1103,8 @@ Rectangle {
                                     }
                                     Text {
                                         Layout.alignment: Qt.AlignRight
-                                        text: control.timingDiagnostics ? qsTr("%1 / %2 ms").arg(control.timingDiagnostics.renderScheduleP95Ms.toFixed(1)).arg(control.timingDiagnostics.renderScheduleMaxMs.toFixed(1)) : "—"
+                                        objectName: "timingRenderScheduleLatencyText"
+                                        text: timingCard.sessionTiming && timingCard.sessionTiming.hasRenderScheduleSamples ? qsTr("%1 / %2 ms").arg(timingCard.sessionTiming.renderScheduleP95Ms.toFixed(1)).arg(timingCard.sessionTiming.renderScheduleMaxMs.toFixed(1)) : "—"
                                         color: control.primaryTextColor
                                         font.pixelSize: Theme.fontCaption
                                     }
@@ -1108,7 +1116,8 @@ Rectangle {
                                     }
                                     Text {
                                         Layout.alignment: Qt.AlignRight
-                                        text: control.timingDiagnostics ? qsTr("%1 / %2 ms").arg(control.timingDiagnostics.drawToAckP95Ms.toFixed(1)).arg(control.timingDiagnostics.drawToAckMaxMs.toFixed(1)) : "—"
+                                        objectName: "timingDrawToAckLatencyText"
+                                        text: timingCard.sessionTiming && timingCard.sessionTiming.hasDrawToAckSamples ? qsTr("%1 / %2 ms").arg(timingCard.sessionTiming.drawToAckP95Ms.toFixed(1)).arg(timingCard.sessionTiming.drawToAckMaxMs.toFixed(1)) : "—"
                                         color: control.primaryTextColor
                                         font.pixelSize: Theme.fontCaption
                                     }

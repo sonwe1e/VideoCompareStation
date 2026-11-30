@@ -24,12 +24,17 @@ class TimingDiagnosticsController final : public QObject, public application::IT
 
     Q_PROPERTY(bool monitoring READ isMonitoring WRITE setMonitoring NOTIFY monitoringChanged)
     Q_PROPERTY(bool hasActivePlayback READ hasActivePlayback NOTIFY diagnosticsUpdated)
+    Q_PROPERTY(quint64 sessionEpoch READ sessionEpoch NOTIFY diagnosticsUpdated)
     Q_PROPERTY(quint64 runId READ runId NOTIFY diagnosticsUpdated)
     Q_PROPERTY(quint64 skippedFrameSetCount READ skippedFrameSetCount NOTIFY diagnosticsUpdated)
+    Q_PROPERTY(bool hasDecodeSamples READ hasDecodeSamples NOTIFY diagnosticsUpdated)
     Q_PROPERTY(double decodeLatencyP95Ms READ decodeLatencyP95Ms NOTIFY diagnosticsUpdated)
     Q_PROPERTY(double decodeLatencyMaxMs READ decodeLatencyMaxMs NOTIFY diagnosticsUpdated)
+    Q_PROPERTY(
+        bool hasRenderScheduleSamples READ hasRenderScheduleSamples NOTIFY diagnosticsUpdated)
     Q_PROPERTY(double renderScheduleP95Ms READ renderScheduleP95Ms NOTIFY diagnosticsUpdated)
     Q_PROPERTY(double renderScheduleMaxMs READ renderScheduleMaxMs NOTIFY diagnosticsUpdated)
+    Q_PROPERTY(bool hasDrawToAckSamples READ hasDrawToAckSamples NOTIFY diagnosticsUpdated)
     Q_PROPERTY(double drawToAckP95Ms READ drawToAckP95Ms NOTIFY diagnosticsUpdated)
     Q_PROPERTY(double drawToAckMaxMs READ drawToAckMaxMs NOTIFY diagnosticsUpdated)
     Q_PROPERTY(double renderToAckP95Ms READ renderToAckP95Ms NOTIFY diagnosticsUpdated)
@@ -57,7 +62,7 @@ public:
     // PlaybackTrace gate, stops the refresh timer, and — when this controller's installation was
     // what enabled the process-global trace clock and no file sink shares it — disables that
     // clock again, so a stopped panel leaves no per-event work behind. On installs this
-    // controller as the trace observer the first time (which enables the trace clock through
+    // controller as the trace observer (which enables the trace clock through
     // that existing contract), opens the gate, and runs the refresh timer. The capability probe
     // is independent of this switch and requested on demand (E01).
     [[nodiscard]] bool isMonitoring() const noexcept;
@@ -81,12 +86,16 @@ public:
     void notePresentationTargetReplaced();
 
     [[nodiscard]] bool hasActivePlayback() const noexcept;
+    [[nodiscard]] quint64 sessionEpoch() const noexcept;
     [[nodiscard]] quint64 runId() const noexcept;
     [[nodiscard]] quint64 skippedFrameSetCount() const noexcept;
+    [[nodiscard]] bool hasDecodeSamples() const noexcept;
     [[nodiscard]] double decodeLatencyP95Ms() const noexcept;
     [[nodiscard]] double decodeLatencyMaxMs() const noexcept;
+    [[nodiscard]] bool hasRenderScheduleSamples() const noexcept;
     [[nodiscard]] double renderScheduleP95Ms() const noexcept;
     [[nodiscard]] double renderScheduleMaxMs() const noexcept;
+    [[nodiscard]] bool hasDrawToAckSamples() const noexcept;
     [[nodiscard]] double drawToAckP95Ms() const noexcept;
     [[nodiscard]] double drawToAckMaxMs() const noexcept;
     [[nodiscard]] double renderToAckP95Ms() const noexcept;
@@ -118,7 +127,8 @@ private:
     // is still current, and schedules the next present-count sample while diagnostics run.
     void pollPresentationProbe();
     void applyProbeCapability(const platform::PresentationStatisticsCapability& capability);
-    void updateFromSummary(const application::PlaybackEvidenceSummary& summary);
+    [[nodiscard]] const application::PlaybackLatencyStats&
+    stage(application::PlaybackEvidenceStage which) const noexcept;
     // E02: if this controller's observer installation enabled the process-global trace clock and
     // no file sink shares it, restores the default-off clock so "monitoring off" really removes
     // the per-event work this controller added.
@@ -138,22 +148,8 @@ private:
     // Master diagnostics switch, written by the GUI thread and read by every trace-producer
     // thread inside onTraceEvent; acquire/release pairing makes the stop visible without locks.
     std::atomic<bool> monitoring_{false};
-    // E02 lifecycle bookkeeping: whether this controller installed the trace observer, and
-    // whether that installation was the one that enabled the process-global trace clock. The
-    // ownership flag is sticky while the observer is installed, so a later activation can re-arm
-    // the clock an earlier stop disabled; only an owned enable is ever restored to the default.
-    bool observerInstalled_ = false;
     bool traceClockEnabledByThis_ = false;
-    bool hasActivePlayback_ = false;
-    quint64 runId_ = 0U;
-    quint64 skippedFrameSetCount_ = 0U;
-    double decodeLatencyP95Ms_ = 0.0;
-    double decodeLatencyMaxMs_ = 0.0;
-    double renderScheduleP95Ms_ = 0.0;
-    double renderScheduleMaxMs_ = 0.0;
-    double drawToAckP95Ms_ = 0.0;
-    double drawToAckMaxMs_ = 0.0;
-    double renderToAckP95Ms_ = 0.0;
+    application::PlaybackRunEvidence latestRun_;
     QString systemPresentationStatus_;
     QString driverKind_;
     bool isIndirectDisplayWarning_ = false;

@@ -335,13 +335,18 @@ TEST(MainQmlContractTests, TimingDiagnosticsCardRendersInReviewTabWhenProvided) 
         import QtQuick
         QtObject {
             property bool hasActivePlayback: true
-            property int skippedFrameSetCount: 0
+            property int sessionEpoch: 1
+            // The publication gap counter deliberately disagrees with the player skip counter.
+            property int skippedFrameSetCount: 17
+            property bool hasDecodeSamples: false
+            property bool hasRenderScheduleSamples: false
+            property bool hasDrawToAckSamples: false
             property double decodeLatencyP95Ms: 12.5
             property double decodeLatencyMaxMs: 25.0
             property double renderScheduleP95Ms: 1.2
             property double renderScheduleMaxMs: 3.4
-            property double drawToAckP95Ms: 2.1
-            property double drawToAckMaxMs: 4.5
+            property double drawToAckP95Ms: 0.0
+            property double drawToAckMaxMs: 0.0
             property string systemPresentationStatus: "可用 (Flip Model)"
             property string driverKind: "Hardware"
             property bool isIndirectDisplayWarning: false
@@ -354,6 +359,9 @@ TEST(MainQmlContractTests, TimingDiagnosticsCardRendersInReviewTabWhenProvided) 
     const QVariantMap properties{
         {QStringLiteral("controller"),
          QVariantMap{{QStringLiteral("alignmentMode"), 0},
+                     {QStringLiteral("sessionEpoch"), 1},
+                     {QStringLiteral("playbackRunPresentedFrames"), 0},
+                     {QStringLiteral("playbackRunSkippedFrameSets"), 0},
                      {QStringLiteral("activePairTimeInfo"), QVariantMap{}},
                      {QStringLiteral("currentInexactReason"), QString{}},
                      {QStringLiteral("sources"), QVariantList{}},
@@ -406,6 +414,41 @@ TEST(MainQmlContractTests, TimingDiagnosticsCardRendersInReviewTabWhenProvided) 
     auto* const badge = root->findChild<QQuickItem*>(QStringLiteral("timingDroppedFramesBadge"));
     ASSERT_NE(badge, nullptr);
     EXPECT_TRUE(badge->isVisible());
+    auto* const skip = root->findChild<QQuickItem*>(QStringLiteral("timingSkippedFrameSetsText"));
+    auto* const decode = root->findChild<QQuickItem*>(QStringLiteral("timingDecodeLatencyText"));
+    auto* const schedule =
+        root->findChild<QQuickItem*>(QStringLiteral("timingRenderScheduleLatencyText"));
+    auto* const draw = root->findChild<QQuickItem*>(QStringLiteral("timingDrawToAckLatencyText"));
+    ASSERT_NE(skip, nullptr);
+    ASSERT_NE(decode, nullptr);
+    ASSERT_NE(schedule, nullptr);
+    ASSERT_NE(draw, nullptr);
+    EXPECT_EQ(skip->property("text").toString(), QStringLiteral("尚无播放样本"));
+    EXPECT_EQ(skip->property("color").value<QColor>(), QColor{Qt::gray});
+    EXPECT_EQ(decode->property("text").toString(), QStringLiteral("—"));
+    EXPECT_EQ(schedule->property("text").toString(), QStringLiteral("—"));
+    EXPECT_EQ(draw->property("text").toString(), QStringLiteral("—"));
+
+    auto playback = properties.value(QStringLiteral("controller")).toMap();
+    playback[QStringLiteral("playbackRunPresentedFrames")] = 1;
+    ASSERT_TRUE(root->setProperty("controller", playback));
+    EXPECT_EQ(skip->property("text").toString(), QStringLiteral("0 组"));
+    const auto measuredColor = skip->property("color").value<QColor>();
+    EXPECT_NE(measuredColor, QColor{Qt::gray});
+    playback[QStringLiteral("playbackRunSkippedFrameSets")] = 3;
+    ASSERT_TRUE(root->setProperty("controller", playback));
+    EXPECT_EQ(skip->property("text").toString(), QStringLiteral("3 组"));
+    EXPECT_NE(skip->property("color").value<QColor>(), measuredColor);
+
+    ASSERT_TRUE(mockDiag->setProperty("hasDecodeSamples", true));
+    ASSERT_TRUE(mockDiag->setProperty("hasDrawToAckSamples", true));
+    EXPECT_EQ(decode->property("text").toString(), QStringLiteral("12.5 / 25.0 ms"));
+    EXPECT_EQ(draw->property("text").toString(), QStringLiteral("0.0 / 0.0 ms"));
+    EXPECT_EQ(schedule->property("text").toString(), QStringLiteral("—"));
+    playback[QStringLiteral("sessionEpoch")] = 2;
+    ASSERT_TRUE(root->setProperty("controller", playback));
+    EXPECT_EQ(decode->property("text").toString(), QStringLiteral("—"));
+    EXPECT_EQ(draw->property("text").toString(), QStringLiteral("—"));
     auto* const liveBadge = root->findChild<QQuickItem*>(QStringLiteral("timingLiveBadge"));
     ASSERT_NE(liveBadge, nullptr);
     EXPECT_TRUE(liveBadge->isVisible());

@@ -91,11 +91,10 @@ enum class PlaybackEvidenceFieldStatus : std::uint8_t {
     kUnknown,
 };
 
-// Aggregated evidence for exactly one playback run (PlaybackRunStarted(18) to
-// PlaybackRunStopped(19)). Statistics never bleed across runs: pairing tables and skip
-// baselines are cleared when a run opens.
+// Aggregated evidence for one playback run. A live observer may join at the first
+// in-run publication; only events observed from that point contribute to its statistics.
 struct PlaybackRunEvidence final {
-    // Run identity copied from the PlaybackRunStarted event that opened this run.
+    // Run identity copied from the coordinator's run boundary or in-run publication.
     std::uint64_t runId = 0U;
     domain::SessionId session{0};
     domain::SessionEpoch epoch{0};
@@ -170,6 +169,8 @@ struct PlaybackEvidenceSummary final {
 // - roughly 200 KiB worst case, independent of run length. Raw events are never accumulated.
 class PlaybackEvidenceCollector final {
 public:
+    enum class StartAt { RunBoundary, FirstPlayingPublication };
+
     static constexpr std::size_t kMaxStageSamplesPerRun = 4096U;
     static constexpr std::size_t kMaxPendingProviderSubmits = 1024U;
     static constexpr std::size_t kMaxPendingSourceDecodes = 1024U;
@@ -192,8 +193,9 @@ public:
     // UI pulls, not per-frame queries.
     [[nodiscard]] PlaybackEvidenceSummary summary() const;
 
-    // Clears all run history, aggregates and pairing state.
-    void reset() noexcept;
+    // File captures require a real start boundary. A newly opened live panel can instead
+    // join the current run at its first observed run-tagged publication.
+    void reset(StartAt start = StartAt::RunBoundary) noexcept;
 
 private:
     struct RunState;
@@ -203,6 +205,7 @@ private:
     mutable std::mutex mutex_;
     std::vector<PlaybackRunEvidence> completedRuns_;
     std::unique_ptr<RunState> activeRun_;
+    bool awaitingFirstPlayingPublication_ = false;
     std::uint64_t droppedRunCount_ = 0U;
     std::uint64_t cumulativeStaleEventCount_ = 0U;
     std::uint64_t cumulativeNonPlaybackWindowEventCount_ = 0U;

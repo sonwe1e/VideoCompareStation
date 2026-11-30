@@ -15,6 +15,10 @@ namespace {
 // unconfirmed state while the worker keeps running and a current-generation answer still applies.
 constexpr int kProbeTimeoutMs = 4000;
 
+[[nodiscard]] double milliseconds(const std::uint64_t microseconds) noexcept {
+    return static_cast<double>(microseconds) / 1000.0;
+}
+
 [[nodiscard]] QString unprobedStatusText() {
     return QStringLiteral("未确认 (未探测)");
 }
@@ -228,22 +232,19 @@ TimingDiagnosticsController::~TimingDiagnosticsController() {
     // Shuts the worker down and joins it; the probe resources are released on the worker thread.
     probeWorker_.reset();
     application::PlaybackTrace& trace = application::PlaybackTrace::instance();
-    if (observerInstalled_) {
+    if (isMonitoring()) {
         // Ownership-checked removal takes the observer lock, so on return no callback can be in
         // flight and a later-installed foreign observer is left installed. The gate and the
         // clock are only restored when this controller owned them (E02): a controller that never
         // monitored must not perturb the process-global trace.
         trace.removeObserver(this);
-        observerInstalled_ = false;
     }
     releaseTraceClockIfOwned();
 }
 
 // E02: "off" must mean off. If this controller's observer installation was what enabled the
 // process-global trace clock and no file sink shares it, disable the clock so producers return to
-// the zero-work default; a later activation re-arms it (the ownership flag stays sticky while the
-// observer remains installed, so repeated on/off cycles keep working). A sink
-// (DVS_PLAYBACK_TRACE captures) keeps the clock enabled.
+// the zero-work default. A file sink (DVS_PLAYBACK_TRACE captures) keeps the clock enabled.
 void TimingDiagnosticsController::releaseTraceClockIfOwned() {
     if (!traceClockEnabledByThis_) {
         return;
@@ -277,22 +278,16 @@ void TimingDiagnosticsController::setMonitoring(const bool monitoring) {
     }
     application::PlaybackTrace& trace = application::PlaybackTrace::instance();
     if (monitoring) {
-        // First activation installs the observer; installObserver enables the trace clock when
-        // nobody else did. Remember whether this controller was the one who enabled it, so a
-        // full stop can restore the default-off clock. Later toggles only flip the gate, so
-        // repeated on/off cycles never re-run the installation.
-        if (!observerInstalled_) {
-            const bool clockWasEnabled = trace.enabled();
-            trace.installObserver(this);
-            observerInstalled_ = true;
-            traceClockEnabledByThis_ = !clockWasEnabled && trace.enabled();
-        } else if (traceClockEnabledByThis_ && !trace.enabled() && !trace.sinkInstalled()) {
-            // An earlier stop disabled the clock this controller owns: re-arm it so resumed
-            // monitoring actually records again.
-            trace.enable(application::traceNowMicroseconds);
-        }
-        trace.setObserverEnabled(true);
+        // Events collected before the panel closed cannot pair with a new observation.
+        // In-flight playback supplies its run identity on the next publication.
+        collector_.reset(application::PlaybackEvidenceCollector::StartAt::FirstPlayingPublication);
+        latestRun_ = {};
+        const bool clockWasEnabled = trace.enabled();
         monitoring_.store(true, std::memory_order_release);
+        trace.installObserver(this);
+        traceClockEnabledByThis_ = !clockWasEnabled && trace.enabled();
+        trace.setObserverEnabled(true);
+        Q_EMIT diagnosticsUpdated();
         if (refreshTimer_ != nullptr) {
             refreshTimer_->start();
         }
@@ -302,10 +297,13 @@ void TimingDiagnosticsController::setMonitoring(const bool monitoring) {
         // sink is left alone so captures keep running (E02).
         trace.setObserverEnabled(false);
         monitoring_.store(false, std::memory_order_release);
+        // Drain dispatches from this observation before its pairing state can be reused.
+        trace.removeObserver(this);
         if (refreshTimer_ != nullptr) {
             refreshTimer_->stop();
         }
         releaseTraceClockIfOwned();
+        traceClockEnabledByThis_ = false;
     }
     Q_EMIT monitoringChanged();
 }
@@ -353,43 +351,64 @@ void TimingDiagnosticsController::notePresentationTargetReplaced() {
 }
 
 bool TimingDiagnosticsController::hasActivePlayback() const noexcept {
-    return hasActivePlayback_;
+    return latestRun_.open;
+}
+
+quint64 TimingDiagnosticsController::sessionEpoch() const noexcept {
+    return latestRun_.epoch.value();
 }
 
 quint64 TimingDiagnosticsController::runId() const noexcept {
-    return runId_;
+    return latestRun_.runId;
 }
 
 quint64 TimingDiagnosticsController::skippedFrameSetCount() const noexcept {
-    return skippedFrameSetCount_;
+    return latestRun_.skippedFrameSetCount;
+}
+
+bool TimingDiagnosticsController::hasDecodeSamples() const noexcept {
+    return stage(application::PlaybackEvidenceStage::kSubmitToDecodeCompleted).count > 0U;
 }
 
 double TimingDiagnosticsController::decodeLatencyP95Ms() const noexcept {
-    return decodeLatencyP95Ms_;
+    return milliseconds(
+        stage(application::PlaybackEvidenceStage::kSubmitToDecodeCompleted).p95Microseconds);
 }
 
 double TimingDiagnosticsController::decodeLatencyMaxMs() const noexcept {
-    return decodeLatencyMaxMs_;
+    return milliseconds(
+        stage(application::PlaybackEvidenceStage::kSubmitToDecodeCompleted).maxMicroseconds);
+}
+
+bool TimingDiagnosticsController::hasRenderScheduleSamples() const noexcept {
+    return stage(application::PlaybackEvidenceStage::kRenderSchedule).count > 0U;
 }
 
 double TimingDiagnosticsController::renderScheduleP95Ms() const noexcept {
-    return renderScheduleP95Ms_;
+    return milliseconds(stage(application::PlaybackEvidenceStage::kRenderSchedule).p95Microseconds);
 }
 
 double TimingDiagnosticsController::renderScheduleMaxMs() const noexcept {
-    return renderScheduleMaxMs_;
+    return milliseconds(stage(application::PlaybackEvidenceStage::kRenderSchedule).maxMicroseconds);
+}
+
+bool TimingDiagnosticsController::hasDrawToAckSamples() const noexcept {
+    return stage(application::PlaybackEvidenceStage::kDrawToAckPublished).count > 0U;
 }
 
 double TimingDiagnosticsController::drawToAckP95Ms() const noexcept {
-    return drawToAckP95Ms_;
+    return milliseconds(
+        stage(application::PlaybackEvidenceStage::kDrawToAckPublished).p95Microseconds);
 }
 
 double TimingDiagnosticsController::drawToAckMaxMs() const noexcept {
-    return drawToAckMaxMs_;
+    return milliseconds(
+        stage(application::PlaybackEvidenceStage::kDrawToAckPublished).maxMicroseconds);
 }
 
 double TimingDiagnosticsController::renderToAckP95Ms() const noexcept {
-    return renderToAckP95Ms_;
+    return milliseconds(
+        stage(application::PlaybackEvidenceStage::kRenderToPresentationAck).p95Microseconds);
 }
 
 QString TimingDiagnosticsController::systemPresentationStatus() const {
@@ -428,12 +447,13 @@ void TimingDiagnosticsController::ingestTraceEvent(const application::TraceEvent
 void TimingDiagnosticsController::refresh() {
     pollPresentationProbe();
     const application::PlaybackEvidenceSummary summary = collector_.summary();
-    updateFromSummary(summary);
+    latestRun_ = summary.runs.empty() ? application::PlaybackRunEvidence{} : summary.runs.back();
     Q_EMIT diagnosticsUpdated();
 }
 
 void TimingDiagnosticsController::reset() {
-    collector_.reset();
+    using StartAt = application::PlaybackEvidenceCollector::StartAt;
+    collector_.reset(isMonitoring() ? StartAt::FirstPlayingPublication : StartAt::RunBoundary);
     refresh();
 }
 
@@ -527,46 +547,9 @@ void TimingDiagnosticsController::applyProbeCapability(
     }
 }
 
-void TimingDiagnosticsController::updateFromSummary(
-    const application::PlaybackEvidenceSummary& summary) {
-    if (summary.runs.empty()) {
-        hasActivePlayback_ = false;
-        runId_ = 0U;
-        skippedFrameSetCount_ = 0U;
-        decodeLatencyP95Ms_ = 0.0;
-        decodeLatencyMaxMs_ = 0.0;
-        renderScheduleP95Ms_ = 0.0;
-        renderScheduleMaxMs_ = 0.0;
-        drawToAckP95Ms_ = 0.0;
-        drawToAckMaxMs_ = 0.0;
-        renderToAckP95Ms_ = 0.0;
-        return;
-    }
-
-    const application::PlaybackRunEvidence& latestRun = summary.runs.back();
-    hasActivePlayback_ = latestRun.open;
-    runId_ = latestRun.runId;
-    skippedFrameSetCount_ = latestRun.skippedFrameSetCount;
-
-    const auto& decodeStage = latestRun.stages[static_cast<std::size_t>(
-        application::PlaybackEvidenceStage::kSubmitToDecodeCompleted)];
-    decodeLatencyP95Ms_ = static_cast<double>(decodeStage.p95Microseconds) / 1000.0;
-    decodeLatencyMaxMs_ = static_cast<double>(decodeStage.maxMicroseconds) / 1000.0;
-
-    const auto& scheduleStage =
-        latestRun
-            .stages[static_cast<std::size_t>(application::PlaybackEvidenceStage::kRenderSchedule)];
-    renderScheduleP95Ms_ = static_cast<double>(scheduleStage.p95Microseconds) / 1000.0;
-    renderScheduleMaxMs_ = static_cast<double>(scheduleStage.maxMicroseconds) / 1000.0;
-
-    const auto& drawStage = latestRun.stages[static_cast<std::size_t>(
-        application::PlaybackEvidenceStage::kDrawToAckPublished)];
-    drawToAckP95Ms_ = static_cast<double>(drawStage.p95Microseconds) / 1000.0;
-    drawToAckMaxMs_ = static_cast<double>(drawStage.maxMicroseconds) / 1000.0;
-
-    const auto& ackStage = latestRun.stages[static_cast<std::size_t>(
-        application::PlaybackEvidenceStage::kRenderToPresentationAck)];
-    renderToAckP95Ms_ = static_cast<double>(ackStage.p95Microseconds) / 1000.0;
+const application::PlaybackLatencyStats&
+TimingDiagnosticsController::stage(const application::PlaybackEvidenceStage which) const noexcept {
+    return latestRun_.stages[static_cast<std::size_t>(which)];
 }
 
 } // namespace dvs::ui

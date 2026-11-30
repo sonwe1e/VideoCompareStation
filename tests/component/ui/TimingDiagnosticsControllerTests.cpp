@@ -85,6 +85,9 @@ TEST(TimingDiagnosticsControllerTests, InitialStateWithoutRunsReportsZeroLatenci
     controller.refresh();
 
     EXPECT_FALSE(controller.hasActivePlayback());
+    EXPECT_FALSE(controller.hasDecodeSamples());
+    EXPECT_FALSE(controller.hasRenderScheduleSamples());
+    EXPECT_FALSE(controller.hasDrawToAckSamples());
     EXPECT_EQ(controller.runId(), 0U);
     EXPECT_EQ(controller.skippedFrameSetCount(), 0U);
     EXPECT_DOUBLE_EQ(controller.decodeLatencyP95Ms(), 0.0);
@@ -130,6 +133,9 @@ TEST(TimingDiagnosticsControllerTests, IngestingPlaybackTraceEventsUpdatesLatenc
     EXPECT_TRUE(controller.hasActivePlayback());
     EXPECT_EQ(controller.runId(), 1U);
     EXPECT_EQ(controller.skippedFrameSetCount(), 1U);
+    EXPECT_TRUE(controller.hasDecodeSamples());
+    EXPECT_TRUE(controller.hasRenderScheduleSamples());
+    EXPECT_TRUE(controller.hasDrawToAckSamples());
     EXPECT_NEAR(controller.decodeLatencyP95Ms(), 24.0, 0.1);
     EXPECT_NEAR(controller.decodeLatencyMaxMs(), 24.0, 0.1);
     EXPECT_NEAR(controller.renderScheduleP95Ms(), 2.0, 0.1);
@@ -191,13 +197,53 @@ TEST(TimingDiagnosticsControllerTests, MonitoringOffStopsNewDiagnosticIngest) {
     EXPECT_EQ(controller.runId(), 1U);
     EXPECT_TRUE(controller.hasActivePlayback());
 
-    // Re-enabling resumes ingest; the stopped boundary closes run 1 without opening run 2.
+    // A stop alone in the new observation window cannot produce a measured run.
     controller.setMonitoring(true);
     trace.record(application::TraceEventKind::PlaybackRunStopped, id, 30U);
     controller.refresh();
-    EXPECT_EQ(controller.runId(), 1U);
+    EXPECT_EQ(controller.runId(), 0U);
     EXPECT_FALSE(controller.hasActivePlayback());
 
+    controller.setMonitoring(false);
+    trace.reset();
+}
+
+TEST(TimingDiagnosticsControllerTests, ReopenedPanelJoinsMidRunWithoutPairingAcrossHiddenTime) {
+    auto& trace = application::PlaybackTrace::instance();
+    trace.reset();
+    TimingDiagnosticsController controller;
+    const auto id = makeIdentity(7U);
+    trace.record(application::TraceEventKind::PlaybackRunStarted, id, 0U);
+    controller.setMonitoring(true);
+    trace.record(application::TraceEventKind::RenderPublished, makeIdentity(0U), 100U);
+    controller.refresh();
+    EXPECT_EQ(controller.runId(), 0U);
+    trace.record(application::TraceEventKind::RenderPublished, id, 10U);
+    trace.record(application::TraceEventKind::ProviderSubmitted, id, 11U);
+    trace.record(application::TraceEventKind::RenderDrawStarted, {}, 10U);
+    controller.refresh();
+    EXPECT_EQ(controller.runId(), 7U);
+    EXPECT_TRUE(controller.hasRenderScheduleSamples());
+    EXPECT_FALSE(controller.hasDrawToAckSamples());
+
+    controller.setMonitoring(false);
+    controller.setMonitoring(true);
+    trace.record(application::TraceEventKind::RenderAckPublished, {}, 10U);
+    trace.record(application::TraceEventKind::RenderPublished, id, 99U);
+    trace.record(application::TraceEventKind::SourceDecodeCompleted, id, 11U);
+    controller.refresh();
+    EXPECT_TRUE(controller.hasActivePlayback());
+    EXPECT_FALSE(controller.hasDecodeSamples());
+    EXPECT_FALSE(controller.hasRenderScheduleSamples());
+    EXPECT_FALSE(controller.hasDrawToAckSamples());
+    EXPECT_EQ(controller.skippedFrameSetCount(), 0U);
+
+    trace.record(application::TraceEventKind::RenderDrawStarted, {}, 99U);
+    trace.record(application::TraceEventKind::RenderAckPublished, {}, 99U);
+    trace.record(application::TraceEventKind::PlaybackRunStopped, id, 99U);
+    controller.refresh();
+    EXPECT_FALSE(controller.hasActivePlayback());
+    EXPECT_TRUE(controller.hasDrawToAckSamples());
     controller.setMonitoring(false);
     trace.reset();
 }
