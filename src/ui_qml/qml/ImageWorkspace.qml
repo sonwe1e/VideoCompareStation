@@ -2028,123 +2028,6 @@ Rectangle {
     // Crosshair layer for the single-surface compare overlays (wipe/fade). The pointer
     // position is stored as a normalized coordinate over the shared primary-geometry box,
     // so the crosshair follows the same mapping on both overlays and the diff viewport.
-    component OverlayCrosshair: Item {
-        id: overlayCross
-
-        required property Image imageItem
-        required property string key
-
-        anchors.fill: parent
-        visible: Boolean(control.hoverPoint && imageItem.status === Image.Ready)
-        z: 16
-
-        readonly property real targetX: control.hoverPoint ? imageItem.x + control.hoverPoint.normX * imageItem.width : 0
-        readonly property real targetY: control.hoverPoint ? imageItem.y + control.hoverPoint.normY * imageItem.height : 0
-        readonly property real imageLeft: Math.max(0, imageItem.x)
-        readonly property real imageTop: Math.max(0, imageItem.y)
-        readonly property real imageRight: Math.min(width, imageItem.x + imageItem.width)
-        readonly property real imageBottom: Math.min(height, imageItem.y + imageItem.height)
-        readonly property var cardSample: control.crosshairSampleForSlot(control.hoverPoint ? control.hoverPoint.sourceSlot : 2)
-
-        // Vertical hairline
-        Rectangle {
-            objectName: "imageCrosshairVertical-" + overlayCross.key
-            x: Math.round(overlayCross.targetX)
-            y: overlayCross.imageTop
-            width: 1
-            height: Math.max(0, overlayCross.imageBottom - overlayCross.imageTop)
-            color: Theme.probeLineMuted
-
-            Rectangle {
-                x: -1
-                width: parent.width + 2
-                height: parent.height
-                z: -1
-                color: Theme.probeHalo
-            }
-        }
-
-        // Horizontal hairline
-        Rectangle {
-            objectName: "imageCrosshairHorizontal-" + overlayCross.key
-            x: overlayCross.imageLeft
-            y: Math.round(overlayCross.targetY)
-            width: Math.max(0, overlayCross.imageRight - overlayCross.imageLeft)
-            height: 1
-            color: Theme.probeLineMuted
-
-            Rectangle {
-                y: -1
-                width: parent.width
-                height: parent.height + 2
-                z: -1
-                color: Theme.probeHalo
-            }
-        }
-
-        // Center pip at the probe point
-        Rectangle {
-            x: Math.round(overlayCross.targetX - 2)
-            y: Math.round(overlayCross.targetY - 2)
-            width: 4
-            height: 4
-            radius: 2
-            color: Theme.probePip
-        }
-
-        // Coordinate card: concise "(x, y)", or detailed original-pixel readout (P).
-        Rectangle {
-            objectName: "imageCrosshairCoordinates-" + overlayCross.key
-            x: Math.min(overlayCross.width - width - 8, Math.max(8, Math.round(overlayCross.targetX + 12)))
-            y: Math.min(overlayCross.height - height - 8, Math.max(8, Math.round(overlayCross.targetY + 12)))
-            width: overlayCrossCardRow.implicitWidth + 10
-            height: control.crosshairVerbose ? 24 : 18
-            radius: Theme.radiusMicro
-            color: Theme.oscGlass
-            border.color: Theme.probe
-            border.width: 1
-
-            Row {
-                id: overlayCrossCardRow
-
-                spacing: Theme.spaceMicro
-                anchors.centerIn: parent
-
-                Rectangle {
-                    visible: control.crosshairVerbose && overlayCross.cardSample !== null
-                    width: 14
-                    height: 14
-                    radius: 2
-                    color: overlayCross.cardSample ? Qt.rgba(overlayCross.cardSample.r / 255, overlayCross.cardSample.g / 255, overlayCross.cardSample.b / 255, 1) : "transparent"
-                    border.width: 1
-                    border.color: Theme.probe
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-
-                Text {
-                    objectName: "imageCrosshairCoordinateText-" + overlayCross.key
-                    text: {
-                        if (!control.hoverPoint)
-                            return "";
-                        const coords = "(%1, %2)".arg(control.hoverPoint.imgX).arg(control.hoverPoint.imgY);
-                        if (!control.crosshairVerbose || !overlayCross.cardSample)
-                            return coords;
-                        const s = overlayCross.cardSample;
-                        const hoverSlot = control.hoverPoint.sourceSlot;
-                        // The card follows the same integer/float switch as the status bar, so
-                        // the two can never disagree about what a number means.
-                        return "%1 · %2 · R %3 G %4 B %5 A %6 · α %7%".arg(control.crosshairCardLabel(hoverSlot, s)).arg(coords).arg(control.channelText(s.r)).arg(control.channelText(s.g)).arg(control.channelText(s.b)).arg(control.channelText(s.a)).arg(s.alphaPercent);
-                    }
-                    color: Theme.probe
-                    font.pixelSize: Theme.fontCaption
-                    font.family: Theme.fontFamilyMono
-                    font.weight: Font.Bold
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-            }
-        }
-    }
-
     // UX-15 / IMG-P2-b: the split-line and keyboard-zoom chords are application Shortcuts and
     // live in ImageWorkspaceShortcuts.qml. They only touch this root's public surface; the
     // bare-key Keys handler below stays here because it must stay attached to the item that
@@ -4544,6 +4427,11 @@ Rectangle {
                     OverlayCrosshair {
                         imageItem: primaryPane.imageItem
                         key: "wipe"
+                        hoverPoint: control.hoverPoint
+                        verbose: control.crosshairVerbose
+                        sampleForSlot: control.crosshairSampleForSlot
+                        cardLabelForSlot: control.crosshairCardLabel
+                        channelText: control.channelText
                     }
                 }
 
@@ -4762,6 +4650,11 @@ Rectangle {
                     OverlayCrosshair {
                         imageItem: fadeArea.image
                         key: "fade"
+                        hoverPoint: control.hoverPoint
+                        verbose: control.crosshairVerbose
+                        sampleForSlot: control.crosshairSampleForSlot
+                        cardLabelForSlot: control.crosshairCardLabel
+                        channelText: control.channelText
                     }
                 }
             }
