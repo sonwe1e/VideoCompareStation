@@ -12,8 +12,9 @@
 
 - 本会话修复的真实缺陷：帮助浮层小窗口溢出、菜单封顶读父项高度导致全部菜单被压到 160 px、
   帮助重开后焦点丢失、连续播放分段仍吃 Space。每条都带负向控制（去掉修复即红）。
-- 组件抽离：探针十字线、A/B 芯片、擦拭半屏、紧凑溢出菜单（CQ-01b 收口，`ImageWorkspace.qml`
-  7173 → 6623 行），并新增 `ui.CompactMoreMenu` / `ui.ExtractedComponents` 两个组件级 QML 用例。
+- 组件抽离：探针十字线、A/B 芯片、擦拭半屏、紧凑溢出菜单、问题记录面板（CQ-01b 收口，
+  `ImageWorkspace.qml` 7173 → 6623 行；`Main.qml` 7215 → 7052 行），并新增
+  `ui.CompactMoreMenu` / `ui.ExtractedComponents` 两个组件级 QML 用例。
 - 验证：7 个测试组全绿（约 2066 项，在 `bd7f677` 上跑）；`CompareStationCli --startup-check` 退出 0；
   键盘/焦点契约与矮窗口审计清单已成文。
 - 代码缺陷 backlog：**空**。
