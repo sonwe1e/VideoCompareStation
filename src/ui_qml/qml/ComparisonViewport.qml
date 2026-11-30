@@ -1479,7 +1479,7 @@ Rectangle {
                     objectName: "pixelReadoutRowText"
                     readonly property bool hasValidSample: control.pixelReadoutHasValidSample(pixelReadoutRow.index)
 
-                    spacing: 6
+                    spacing: Theme.spaceMain
 
                     Rectangle {
                         id: sourceBadge
