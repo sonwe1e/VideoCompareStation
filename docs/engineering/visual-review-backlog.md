@@ -367,6 +367,14 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 | QML format/lint（各切片提交前） | 通过 |
 
 结论：三次抽离没有改变合同可观察的行为（对象名、几何、键盘、拖放、关闭菜单均仍由原用例覆盖）。
+
+**CQ-01b 下一步（CompactMoreMenu，待执行）**：菜单是 ~30 个 `VcsMenuItem` 的平铺列表，
+每行读 `control.*` 并调用 `control.*Requested()`，共 37 个成员。做法：
+1. 在 `ImageWorkspace` 里建一个 `QtObject` 上下文，集中 37 个绑定与函数；
+2. 菜单只接收一个 `required property QtObject context`，改用 `context.xxx`；
+3. 保持现有的懒创建路径（`compactMoreMenuComponent.createObject(anchorItem)` + `popup(anchorItem)`）；
+4. 菜单移入独立文件并登记 qrc；
+5. 回归锚点：`MainQmlContractTestsImageEdit.cpp` 的 `imageCompactMoreButton → compactMoreMenu → imageCompactEditToggleItem` 路径，随后跑一次全量合同。
 下一步若要继续 CQ-01b，只剩 `CompactMoreMenu`（319 行、37 个成员、1 个实例）这一处大组件；
 读表族（`ReadoutGroup/ReadoutField/SourceReadout/DeltaField`）依赖同文件内的 `pairReadoutFlow`
 与 `pairPixelReadout` id，且 `ReadoutField` 有 8 个实例，抽离成本高于收益，暂缓。
