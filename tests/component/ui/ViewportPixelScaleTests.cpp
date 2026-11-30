@@ -18,6 +18,7 @@
 #include <QVariantMap>
 #include <QWheelEvent>
 
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -119,14 +120,14 @@ protected:
         QCoreApplication::processEvents();
     }
 
-    void clickBadgeThroughWindow() {
+    void clickThroughWindow(QQuickItem* button) {
         ASSERT_NE(window_, nullptr);
-        ASSERT_TRUE(badge_->isVisible());
-        ASSERT_TRUE(badge_->isEnabled());
-        ASSERT_GT(badge_->width(), 0.0);
-        ASSERT_GT(badge_->height(), 0.0);
+        ASSERT_TRUE(button->isVisible());
+        ASSERT_TRUE(button->isEnabled());
+        ASSERT_GT(button->width(), 0.0);
+        ASSERT_GT(button->height(), 0.0);
         const QPointF position =
-            badge_->mapToScene(QPointF{badge_->width() * 0.5, badge_->height() * 0.5});
+            button->mapToScene(QPointF{button->width() * 0.5, button->height() * 0.5});
         const QPointF globalPosition = window_->mapToGlobal(position);
         QMouseEvent press{QEvent::MouseButtonPress,
                           position,
@@ -379,7 +380,7 @@ TEST_F(ViewportPixelScaleTests, PointerActionReachesNativeSizeBelowFitAndPreserv
     surface_->restoreViewport(0.4, 0.6, 2.0, false, 0.0, 0.0, 1.0, 1.0);
     ASSERT_GT(percent(), 100.0);
     for (int repeat = 0; repeat < 2; ++repeat) {
-        clickBadgeThroughWindow();
+        clickThroughWindow(badge_);
         EXPECT_NEAR(surface_->viewScale(), 160.0 / (surface_->width() * dpr), 0.000001);
         EXPECT_LT(surface_->viewScale(), 1.0);
         EXPECT_DOUBLE_EQ(surface_->viewCenterX(), 0.5);
@@ -392,7 +393,7 @@ TEST_F(ViewportPixelScaleTests, PointerActionReachesNativeSizeBelowFitAndPreserv
     }
     surface_->restoreViewport(0.4, 0.6, 2.0, true, 0.125, 0.25, 0.875, 0.75);
     for (int repeat = 0; repeat < 2; ++repeat) {
-        clickBadgeThroughWindow();
+        clickThroughWindow(badge_);
         EXPECT_NEAR(surface_->viewScale(), 120.0 / (surface_->width() * dpr), 0.000001);
         EXPECT_LT(surface_->viewScale(), 1.0);
         EXPECT_DOUBLE_EQ(surface_->viewCenterX(), 0.5);
@@ -620,6 +621,70 @@ TEST_F(ViewportPixelScaleTests, ViewCommandFunctionsToggleNativeFitAndReset) {
     QCoreApplication::processEvents();
     EXPECT_FALSE(surface_->roiEnabled());
     EXPECT_NEAR(percent(), fitPercent, 0.001);
+}
+
+TEST_F(ViewportPixelScaleTests, AnalysisAndViewActionsShareTheAvailableCanvas) {
+    setSources({source(1920, 1080), source(1920, 1080)});
+    root_->setProperty("effectiveViewMode", ComparisonSurface::SideBySide);
+    root_->setProperty("singleMode", false);
+    root_->setProperty("alignmentModeName", QStringLiteral("按帧号 (1:1)"));
+    auto* const viewport = qobject_cast<QQuickItem*>(root_.get());
+    auto* const commands = root_->findChild<QQuickItem*>(QStringLiteral("viewportViewCommands"));
+    auto* const filter = root_->findChild<QQuickItem*>(QStringLiteral("viewportVideoFilterBadge"));
+    auto* const grid = root_->findChild<QQuickItem*>(QStringLiteral("videoPixelGridButton"));
+    auto* const analysis = root_->findChild<QQuickItem*>(QStringLiteral("analysisControlsChrome"));
+    ASSERT_NE(viewport, nullptr);
+    ASSERT_NE(commands, nullptr);
+    ASSERT_NE(filter, nullptr);
+    ASSERT_NE(grid, nullptr);
+    ASSERT_NE(analysis, nullptr);
+    window_ = std::make_unique<QQuickWindow>();
+    viewport->setParentItem(window_->contentItem());
+    window_->show();
+
+    // Canvas widths below are the actual docked/undocked widths inside a 960 px window,
+    // and the minimum dockable canvas with wipe's extra orientation action.
+    for (const int width : {678, 600, 932}) {
+        SCOPED_TRACE(width);
+        window_->resize(width, 480);
+        viewport->setSize(QSizeF{static_cast<qreal>(width), 480});
+        root_->setProperty("wipeMode", width == 600);
+        root_->setProperty("effectiveViewMode",
+                           width == 600 ? ComparisonSurface::Wipe : ComparisonSurface::SideBySide);
+        root_->setProperty("bottomOverlayInset", width == 600 ? 58 : 0);
+        QCoreApplication::processEvents();
+        QCoreApplication::processEvents();
+        const QRectF safeArea = viewport->boundingRect().adjusted(
+            8, 8, -8, -8 - root_->property("bottomOverlayInset").toReal());
+        QList<QRectF> occupied;
+        for (auto* item : {commands, badge_, filter, grid, analysis}) {
+            SCOPED_TRACE(item->objectName().toStdString());
+            ASSERT_TRUE(item->isVisible());
+            const auto bounds = item->mapRectToItem(viewport, item->boundingRect());
+            EXPECT_TRUE(safeArea.contains(bounds));
+            for (const auto& previous : occupied) {
+                EXPECT_FALSE(bounds.intersects(previous));
+            }
+            occupied.push_back(bounds);
+        }
+        if (width == 932) {
+            EXPECT_DOUBLE_EQ(occupied.front().bottom(), occupied.back().bottom());
+        }
+        for (auto* button : {filter, grid}) {
+            EXPECT_GE(button->width(), 32.0);
+            EXPECT_GE(button->height(), 32.0);
+            const auto* const label = button->property("contentItem").value<QQuickItem*>();
+            ASSERT_NE(label, nullptr);
+            EXPECT_GE(label->width(), label->implicitWidth());
+            EXPECT_LE(button->width(), std::max(32.0, label->implicitWidth() + 24.0));
+        }
+        const auto previousFilter = surface_->videoFilterMode();
+        clickThroughWindow(filter);
+        EXPECT_NE(surface_->videoFilterMode(), previousFilter);
+        const bool previous = root_->property("pixelGridEnabled").toBool();
+        clickThroughWindow(grid);
+        EXPECT_NE(root_->property("pixelGridEnabled").toBool(), previous);
+    }
 }
 
 // Auto sampling follows the badge's physical percent through the live binding: a clip the

@@ -214,9 +214,11 @@ Rectangle {
     // Status banners stack under the source label row (12 px inset + 42 px plate + 8 px gap), so a
     // centred banner never covers a panel's identity label.
     readonly property real stageBannerTop: control.chromeVisible ? 62 : 12
-    // Distance from the viewport's bottom edge to the top of the fit/reset row, the highest of
-    // the bottom stage controls; Main floats its notices above this line.
-    readonly property real bottomControlsInset: control.height - viewCommandRow.y
+    // Keep the sampling tools together when the dock or the wipe action shortens their row.
+    readonly property bool wrapSamplingTools: videoFilterBadge.visible && viewCommandRow.x + viewCommandRow.width + 8 + pixelScaleBadge.width + 8 + videoFilterBadge.width + 8 + pixelGridButton.width > width - 12
+    readonly property Item topActionRow: wrapSamplingTools ? pixelScaleBadge : viewCommandRow
+    readonly property Item topControlRow: analysisChrome.visible && analysisChrome.y < topActionRow.y ? analysisChrome : topActionRow
+    readonly property real bottomControlsInset: control.height - topControlRow.y
 
     function clearRoi() {
         dualVideoSurface.clearRoi();
@@ -996,6 +998,8 @@ Rectangle {
             }
         }
         width: Math.min(Math.max(0, parent.width - 24), analysisStatus.implicitWidth + 18)
+        readonly property bool fitsBesideCommands: x >= (control.wrapSamplingTools ? viewCommandRow.x + viewCommandRow.width : pixelGridButton.x + pixelGridButton.width) + 8
+        readonly property bool fitsBesideSampling: control.wrapSamplingTools && x >= pixelGridButton.x + pixelGridButton.width + 8
         height: 28
         radius: 5
         color: Theme.oscGlass
@@ -1003,8 +1007,8 @@ Rectangle {
         anchors {
             right: parent.right
             rightMargin: 12
-            bottom: parent.bottom
-            bottomMargin: 12
+            bottom: fitsBesideCommands ? viewCommandRow.bottom : (fitsBesideSampling ? pixelScaleBadge.bottom : control.topActionRow.top)
+            bottomMargin: fitsBesideCommands || fitsBesideSampling ? 0 : 8
         }
 
         HoverHandler {
@@ -1073,15 +1077,10 @@ Rectangle {
         rightPadding: 9
         topPadding: 0
         bottomPadding: 0
-        // Workspace redesign §8: the zoom readout rides the same baseline as the view
-        // commands - one strip along the canvas's lower edge (the video twin of the image
-        // workspace's view-command bar), instead of two stacked corner rows. The x clamp
-        // keeps the badge inside the viewport when a narrow canvas cannot fit the whole
-        // strip: it tucks against the right edge rather than spilling outside.
-        x: Math.min(viewCommandRow.x + viewCommandRow.width + 8, parent.width - width - 12)
+        x: control.wrapSamplingTools ? viewCommandRow.x : viewCommandRow.x + viewCommandRow.width + 8
         anchors {
-            bottom: parent.bottom
-            bottomMargin: 12 + control.bottomOverlayInset + control.roiTripletStageInset
+            bottom: control.wrapSamplingTools ? viewCommandRow.top : viewCommandRow.bottom
+            bottomMargin: control.wrapSamplingTools ? 8 : 0
         }
 
         readonly property var firstPanel: dualVideoSurface.sourcePanelRects.length > 0 ? dualVideoSurface.sourcePanelRects[0] : null
@@ -1176,13 +1175,13 @@ Rectangle {
         height: 32
         leftPadding: 9
         rightPadding: 9
+        width: Math.max(Theme.hitAreaMinimum, contentItem.implicitWidth + leftPadding + rightPadding)
         topPadding: 0
         bottomPadding: 0
         anchors {
             left: pixelScaleBadge.right
             leftMargin: 8
-            bottom: parent.bottom
-            bottomMargin: 12 + control.bottomOverlayInset + control.roiTripletStageInset
+            bottom: pixelScaleBadge.bottom
         }
 
         readonly property int mode: dualVideoSurface.videoFilterMode
@@ -1199,6 +1198,8 @@ Rectangle {
     }
 
     ReviewActionButton {
+        id: pixelGridButton
+
         objectName: "videoPixelGridButton"
         visible: videoFilterBadge.visible
         enabled: control.sourceCount > 0
@@ -1206,6 +1207,9 @@ Rectangle {
         anchors.left: videoFilterBadge.right
         anchors.leftMargin: 8
         anchors.bottom: videoFilterBadge.bottom
+        leftPadding: 9
+        rightPadding: 9
+        width: Math.max(Theme.hitAreaMinimum, contentItem.implicitWidth + leftPadding + rightPadding)
         height: Theme.hitAreaMinimum
         text: control.pixelGridEnabled ? qsTr("网格 开") : qsTr("网格 关")
         helpText: qsTr("像素网格：仅在最近邻采样且横纵实际放大均达到 800% 时显示。")
@@ -1242,7 +1246,7 @@ Rectangle {
         anchors {
             left: parent.left
             leftMargin: 12
-            bottom: viewCommandRow.top
+            bottom: control.topControlRow.top
             // One full band above the merged single row: at fit the surface's hit/content
             // region IS the fitted extent (mapSurfacePoint returns the fit rect while
             // viewScale >= 1), so a plate hugging the row lands its centre in the bottom
@@ -1426,7 +1430,7 @@ Rectangle {
         anchors {
             left: parent.left
             leftMargin: 12
-            bottom: pixelReadoutPlate.visible ? pixelReadoutPlate.top : viewCommandRow.top
+            bottom: pixelReadoutPlate.visible ? pixelReadoutPlate.top : control.topControlRow.top
             bottomMargin: 8
         }
 
