@@ -43,8 +43,12 @@ public:
         if (sample <= samples_.front()) {
             return;
         }
-        samples_.erase(samples_.begin());
-        samples_.insert(std::lower_bound(samples_.begin(), samples_.end(), sample), sample);
+        // Drop the minimum by shifting only the prefix below the incoming sample. Its
+        // sorted suffix is already in the right place.
+        const auto retained = samples_.begin() + 1;
+        const auto insertion = std::lower_bound(retained, samples_.end(), sample);
+        const auto slot = std::move(retained, insertion, samples_.begin());
+        *slot = sample;
     }
 
     // Writes the nearest-rank percentiles into `stats`. Idempotent; call whenever the aggregate
