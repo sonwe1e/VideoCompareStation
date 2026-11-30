@@ -10,6 +10,7 @@ import "."
 import "MediaLabels.js" as MediaLabels
 import "LayoutMetrics.js" as LayoutMetrics
 import "LocalPaths.js" as LocalPaths
+import "FocusRing.js" as FocusRing
 
 // Still-image workspace: single-image channel inspector + two-image DiffChecker.
 Rectangle {
@@ -6104,88 +6105,31 @@ Rectangle {
                     }
                 }
 
-                Rectangle {
-                    id: fadeSnap0
-                    objectName: "imageFadeSnap0"
-                    width: 36
-                    height: Theme.hitAreaMinimum
-                    radius: Theme.radiusMicro
-                    color: fadeSnap0Mouse.pressed ? Theme.fluentPressed : (fadeOverlay.fraction === 0 ? Theme.controlChecked : (fadeSnap0Mouse.containsMouse ? Theme.fluentHover : "transparent"))
-                    border.width: 1
-                    border.color: fadeSnap0Mouse.containsMouse ? Theme.borderHover : Theme.controlBorder
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: qsTr("全A")
-                        color: Theme.secondaryText
-                        font.pixelSize: Theme.fontCaption
-                    }
-
-                    MouseArea {
-                        id: fadeSnap0Mouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (control.imageReview)
-                                control.imageReview.fadePosition = 0;
-                        }
+                FadeSnapChip {
+                    chipObjectName: "imageFadeSnap0"
+                    chipLabel: qsTr("全A")
+                    fraction: 0
+                    onActivated: {
+                        if (control.imageReview)
+                            control.imageReview.fadePosition = 0;
                     }
                 }
-                Rectangle {
-                    id: fadeSnap50
-                    objectName: "imageFadeSnap50"
-                    width: 36
-                    height: Theme.hitAreaMinimum
-                    radius: Theme.radiusMicro
-                    color: fadeSnap50Mouse.pressed ? Theme.fluentPressed : (control.imageReview && Math.abs(control.imageReview.fadePosition - 0.5) <= 0.001 ? Theme.controlChecked : (fadeSnap50Mouse.containsMouse ? Theme.fluentHover : "transparent"))
-                    border.width: 1
-                    border.color: fadeSnap50Mouse.containsMouse ? Theme.borderHover : Theme.controlBorder
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "50%"
-                        color: Theme.secondaryText
-                        font.pixelSize: Theme.fontCaption
-                    }
-
-                    MouseArea {
-                        id: fadeSnap50Mouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (control.imageReview)
-                                control.imageReview.fadePosition = 0.5;
-                        }
+                FadeSnapChip {
+                    chipObjectName: "imageFadeSnap50"
+                    chipLabel: "50%"
+                    fraction: 0.5
+                    onActivated: {
+                        if (control.imageReview)
+                            control.imageReview.fadePosition = 0.5;
                     }
                 }
-                Rectangle {
-                    id: fadeSnap100
-                    objectName: "imageFadeSnap100"
-                    width: 36
-                    height: Theme.hitAreaMinimum
-                    radius: Theme.radiusMicro
-                    color: fadeSnap100Mouse.pressed ? Theme.fluentPressed : (fadeOverlay.fraction === 1 ? Theme.controlChecked : (fadeSnap100Mouse.containsMouse ? Theme.fluentHover : "transparent"))
-                    border.width: 1
-                    border.color: fadeSnap100Mouse.containsMouse ? Theme.borderHover : Theme.controlBorder
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: qsTr("全B")
-                        color: Theme.secondaryText
-                        font.pixelSize: Theme.fontCaption
-                    }
-
-                    MouseArea {
-                        id: fadeSnap100Mouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (control.imageReview)
-                                control.imageReview.fadePosition = 1;
-                        }
+                FadeSnapChip {
+                    chipObjectName: "imageFadeSnap100"
+                    chipLabel: qsTr("全B")
+                    fraction: 1
+                    onActivated: {
+                        if (control.imageReview)
+                            control.imageReview.fadePosition = 1;
                     }
                 }
 
@@ -6216,6 +6160,17 @@ Rectangle {
                     height: 30
                     from: 0
                     to: 1
+                    // Same 5 % step the wheel uses; QQuickSlider maps arrows to stepSize and
+                    // PageUp/PageDown to ten steps, and moved() carries both to the controller.
+                    stepSize: 0.05
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Slider
+                    Accessible.name: qsTr("淡化比例")
+                    Accessible.focusable: true
+                    Accessible.description: {
+                        const percentB = Math.round(fadeOverlay.fraction * 100);
+                        return qsTr("A %1% / B %2%").arg(100 - percentB).arg(percentB);
+                    }
                     value: control.imageReview ? control.imageReview.fadePosition : 0.5
                     padding: 6
                     onMoved: {
@@ -6249,10 +6204,73 @@ Rectangle {
                         implicitHeight: 14
                         radius: 7
                         color: imageFadeSlider.pressed ? Theme.accent : Theme.primaryText
-                        border.color: Theme.border
+                        border.width: FocusRing.keyboardFocusRing(imageFadeSlider) ? 2 : 1
+                        border.color: FocusRing.keyboardFocusRing(imageFadeSlider) ? Theme.focus : Theme.border
                     }
                 }
             }
+        }
+    }
+
+    // Fade blend snap point (全A / 50 % / 全B). A bare Rectangle cannot be reached by Tab, so
+    // the three chips carry the same focus contract as the wipe handle: a tab stop, keyboard
+    // activation (Space / Enter / keypad Enter), an accessible button, and the U12
+    // keyboard-only ring. `fraction` is the snap position the chip represents.
+    component FadeSnapChip: Rectangle {
+        id: chip
+
+        required property string chipLabel
+        required property real fraction
+        required property string chipObjectName
+        // The endpoints are exact: 99.9 % still reads as a blend (the readout says ">99 %"),
+        // so only a true 0/1 lights 全A/全B. The middle point keeps the 0.1 % snap tolerance.
+        readonly property bool selected: {
+            if (!control.imageReview)
+                return false;
+            const position = Number(control.imageReview.fadePosition);
+            if (chip.fraction === 0 || chip.fraction === 1)
+                return position === chip.fraction;
+            return Math.abs(position - chip.fraction) <= 0.001;
+        }
+
+        signal activated
+
+        objectName: chip.chipObjectName
+        width: 36
+        height: Theme.hitAreaMinimum
+        radius: Theme.radiusMicro
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: chip.chipLabel
+        Accessible.focusable: true
+        Accessible.onPressAction: chip.activated()
+        color: pointer.pressed ? Theme.fluentPressed : (chip.selected ? Theme.controlChecked : (pointer.containsMouse ? Theme.fluentHover : "transparent"))
+        // A bare Item has no visualFocus and the chip's pointer area never takes focus, so
+        // activeFocus can only arrive through Tab/Backtab - the documented honest-ring case.
+        border.width: chip.activeFocus ? 2 : 1
+        border.color: chip.activeFocus ? Theme.focus : (pointer.containsMouse ? Theme.borderHover : Theme.controlBorder)
+
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                event.accepted = true;
+                chip.activated();
+            }
+        }
+
+        Text {
+            anchors.centerIn: parent
+            text: chip.chipLabel
+            color: Theme.secondaryText
+            font.pixelSize: Theme.fontCaption
+        }
+
+        MouseArea {
+            id: pointer
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: chip.activated()
         }
     }
 

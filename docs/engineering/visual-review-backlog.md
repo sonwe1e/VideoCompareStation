@@ -222,10 +222,23 @@ wrapper 却留下 ctest 继续跑并占住 preset 锁，后续命令报“另一
 负向控制分别转红后还原。QML format/lint 通过，`lint-changed` 1/1 clean；C++ format-check
 在 `format` 后复检通过。未做真实窗口/读屏器走查。
 
+### 淡化（fade）键盘路径（2026-12-01 第三批，已修）
+
+淡化模式此前没有任何键盘路径：三个吸附 chip 是裸 `Rectangle` + `MouseArea`，滑杆不在 Tab 链，
+键盘用户能进入模式却无法调整混合比例。
+
+| 修复 | 证据 |
+|---|---|
+| 三个吸附点收口为内联组件 `FadeSnapChip`：Tab 停靠点、Space/Return/键盘回车激活、`Accessible.Button` 名称、仅键盘焦点时的 2 px `Theme.focus` 环；端点只在精确 0/1 时点亮，中点保留 0.1% 容差（与旧行为一致）。 | 用例 `test_fade_controls_are_keyboard_reachable_and_adjust_the_blend`；负向控制把 `activeFocusOnTab` 置 false 后该用例在“滑杆必须是 Tab 停靠点”断言转红。 |
+| 滑杆进入 Tab 链，`stepSize 0.05`（与滚轮同一步长），箭头 ±5%、PageUp/PageDown ±50%，`Accessible.Slider` 名称与 A/B 百分比描述，键盘焦点时手柄 2 px 环。 | 同一用例：右箭头把 0.5 调到 0.55；Space/Return/键盘回车分别落到 0/1/0.5；未聚焦 chip 保持 1 px 中性边框。 |
+
+**验收（第三批）**：`ui.ImageWorkspaceManual` 通过（84 条函数）；受影响的
+`ui.MainQmlContractTests.*Image/Fade/Wipe` 子集通过；QML format/lint 通过。裸 `Item` 没有
+`visualFocus`/可跟踪的 `focusReason`，chip 的环因此按 `FocusRing.js` 注释里的“指针区从不取焦”
+例外使用 `activeFocus`。
+
 **图片工作区仍未处理**（同一审计，`file:line` 已核，下一批候选）：
 
-- 淡化（fade）模式没有键盘路径：三个吸附 chip 是裸 `Rectangle` + `MouseArea`，滑杆不在
-  Tab 链，无焦点环与可访问名（`ImageWorkspace.qml` fade 区）。
 - 文件夹配对侧栏列表不可聚焦、无 Enter 打开、无 `Accessible` 角色与行焦点
   （`FolderPairSidebar.qml`），与视频侧栏契约不一致。
 

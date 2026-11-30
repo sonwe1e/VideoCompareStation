@@ -2110,6 +2110,57 @@ Item {
             imageReview.compareMode = 0;
         }
 
+        // Fade (淡化) had no keyboard path at all: the snap chips were bare pointer plates and
+        // the slider was outside the Tab chain, so a keyboard user could select the mode but
+        // never adjust the blend. The band now carries the same focus contract as the wipe
+        // handle: tab stops, Space/Enter activation, accessible roles, a keyboard-only ring.
+        function test_fade_controls_are_keyboard_reachable_and_adjust_the_blend() {
+            imageReview.compareMode = 7;
+            const slider = findChild(workspace, "imageFadeSlider");
+            const snap0 = findChild(workspace, "imageFadeSnap0");
+            const snap50 = findChild(workspace, "imageFadeSnap50");
+            const snap100 = findChild(workspace, "imageFadeSnap100");
+            verify(slider !== null && snap0 !== null && snap50 !== null && snap100 !== null);
+            tryCompare(slider, "visible", true);
+            waitForPolish(slider);
+
+            verify(slider.activeFocusOnTab, "the blend slider must be a Tab stop");
+            compare(slider.Accessible.role, Accessible.Slider);
+            verify(String(slider.Accessible.name).length > 0, "the slider must have a name");
+            verify(snap0.activeFocusOnTab && snap50.activeFocusOnTab && snap100.activeFocusOnTab,
+                "every snap point must be a Tab stop");
+            compare(snap0.Accessible.role, Accessible.Button);
+            verify(String(snap100.Accessible.name).length > 0, "the snap chip must have a name");
+
+            // Keyboard on the slider: one arrow step is the same 5 % the wheel uses.
+            imageReview.fadePosition = 0.5;
+            slider.forceActiveFocus(Qt.TabFocusReason);
+            tryVerify(() => slider.activeFocus);
+            keyClick(Qt.Key_Right);
+            tryVerify(() => Math.abs(imageReview.fadePosition - 0.55) < 0.001, 5000,
+                "the arrow key must move the blend by 5 % (now " + imageReview.fadePosition + ")");
+
+            // Snap chips activate from the keyboard and light the keyboard-only ring.
+            snap0.forceActiveFocus(Qt.TabFocusReason);
+            tryVerify(() => snap0.activeFocus);
+            compare(snap0.border.width, 2, "keyboard focus lights the snap chip ring");
+            verify(Qt.colorEqual(snap0.border.color, Theme.focus));
+            keyClick(Qt.Key_Space);
+            compare(imageReview.fadePosition, 0, "Space parks the blend on A");
+            snap100.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Return);
+            compare(imageReview.fadePosition, 1, "Return parks the blend on B");
+            snap50.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Enter);
+            compare(imageReview.fadePosition, 0.5, "keypad Enter parks the blend at 50 %");
+
+            // The chips draw their ring only for the keyboard.
+            workspace.forceActiveFocus();
+            tryVerify(() => !snap50.activeFocus);
+            compare(snap50.border.width, 1, "an unfocused chip keeps the neutral border");
+            imageReview.compareMode = 0;
+        }
+
         // ---- Gain: inline chips on a wide strip, dropdown fallback below ------------------------
 
         function test_gain_chips_write_gain_and_narrow_uses_dropdown() {
