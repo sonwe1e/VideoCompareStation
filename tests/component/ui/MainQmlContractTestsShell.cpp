@@ -1909,6 +1909,18 @@ TEST(MainQmlContractTests, ShortcutHelpFitsAndScrollsOnAShortWindow) {
     harness.settle();
     EXPECT_FALSE(shortcutHelp->property("visible").toBool())
         << "Escape must still dismiss the help after the table took focus";
+
+    // Reopening must hand the keyboard back to the rows: the one-time Component.onCompleted
+    // focus must not be the only path, or the second open cannot be scrolled by keyboard.
+    const double beforeReopenScroll = scroll->property("contentY").toDouble();
+    shortcutHelp->setProperty("visible", true);
+    harness.settle();
+    ASSERT_TRUE(shortcutHelp->property("opened").toBool());
+    sendKey(*harness.window, Qt::Key_Down);
+    harness.settle();
+    EXPECT_NEAR(scroll->property("contentY").toDouble(), beforeReopenScroll + 32.0, 1.0)
+        << "the reopened help must still scroll from the keyboard";
+    shortcutHelp->setProperty("visible", false);
 }
 
 // The stage plates and badges all carried a literal 5 px corner, which is not on the theme's

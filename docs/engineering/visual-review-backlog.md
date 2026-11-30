@@ -346,6 +346,15 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 |---|---|
 | `ShortcutHelpOverlay` 的 `Component` 根从 `Flickable` 改为 `Column`：标题/副标题固定，`Flickable` 只包住 `GridLayout`；`implicitHeight` 用 overlay 高度减去固定头部，弹窗原有的高度封顶继续生效。 | 合同用例新增断言：滚动到 `End` 后 `shortcutHelpTitle` 的 scene y 不变（差 < 0.5 px），`contentY` 到底；`ShortcutHelpFitsAndScrollsOnAShortWindow`、两个帮助模型用例 3/3 通过。 |
 
+### 帮助重开后的键盘焦点（2026-12-01 第二十批，已修）
+
+第十批把焦点交给滚动表格时用的是 `Component.onCompleted`，它只在内容首次创建时执行一次：
+关闭帮助再打开时，表格不会再取得焦点，方向键不再滚动。
+
+| 修复 | 证据 |
+|---|---|
+| 表格在创建时把自身登记到 `control.scrollItem`；`onOpened` 在重开时通过 `Qt.callLater` 把焦点交回表格（首次打开仍由 `Component.onCompleted` 负责）。 | 合同用例在 Escape 关闭后重新打开，记录 `contentY` 再按一次 Down，断言恰好增加 32 px；只断言“大于 0”会因关闭前的滚动位置而误判为通过。 |
+
 ### 重构后全量复验（2026-12-01 第十五批）
 
 切片 5–7（十字线、A/B 芯片、擦拭半屏）连续改动了 `ImageWorkspace.qml` 的组件边界，因此在
