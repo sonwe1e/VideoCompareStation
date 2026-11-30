@@ -827,6 +827,9 @@ ApplicationWindow {
 
     readonly property int inputContext: Boolean(reviewInputDialogs && reviewInputDialogs.modalVisible) || anchorDialog.visible || shortcutHelp.visible || issueNoteDialog.visible || imageSingleDialog.visible || imageAddDialog.visible || imagePairDialog.visible || imageReplacePrimaryDialog.visible || imageReplaceSecondaryDialog.visible || imageFolderLeftDialog.visible || imageFolderRightDialog.visible || anyModalPopupOpen ? 3 : (anyMenuOpen || focusIsPopup(root.activeFocusItem) ? 2 : (focusIsTextEditing(root.activeFocusItem) ? 1 : 0))
     readonly property bool globalMediaShortcutsEnabled: workspaceSession.videoActive && inputContext === 0 && (!chromeVisible || !focusBlocksGlobalMediaShortcuts(root.activeFocusItem))
+    // UX-15: the focused split handle owns the bare step keys it advertises (it moves the split,
+    // not the media clock), so the jog key handler must stand down while focus is inside it.
+    readonly property bool jogKeysBlocked: focusBlocksJogKeys(root.activeFocusItem)
     // View shortcuts (digit modes, fit/native/zoom, peek) need a drawable video stage and no
     // modal on top; they stay available while the OSC is hidden, like the transport keys.
     readonly property bool videoViewShortcutsEnabled: workspaceSession.videoActive && inputContext === 0 && sourceCount > 0 && !overlayVisible
@@ -4758,6 +4761,23 @@ ApplicationWindow {
         return false;
     }
 
+    // UX-15 keyboard twin: a control that maps the bare frame-step keys to its own action (the
+    // split handle) must win while it holds focus. The jog key handler is a window event filter,
+    // so it sees Left/Right before the focused handle does and would step frames instead of the
+    // split the accessible description promises.
+    function focusBlocksJogKeys(item) {
+        let candidate = item;
+
+        while (candidate) {
+            if (candidate.blocksJogKeys === true)
+                return true;
+
+            candidate = candidate.parent;
+        }
+
+        return false;
+    }
+
     function focusIsTextEditing(item) {
         let candidate = item;
 
@@ -4904,6 +4924,7 @@ ApplicationWindow {
         controller: root.controller
         preferences: root.preferences
         shortcutsEnabled: root.globalMediaShortcutsEnabled
+        jogKeysBlocked: root.jogKeysBlocked
         presentationShortcutsEnabled: root.presentationShortcutsEnabled
         helpShortcutEnabled: root.presentationShortcutsEnabled
         oneSecondStepFrames: root.oneSecondStepFrames
@@ -6663,6 +6684,9 @@ ApplicationWindow {
         progress: root.timelineProgress
         timecodeText: root.timelineDragging && root.timelinePreviewFrame >= 0 ? root.previewTimecode : root.currentTimecode
         frameRate: root.numericFrameRate
+        // VP-H: Ctrl+G opens a text field, so it may only fire while no dialog, menu, or other
+        // text control owns the keyboard - the same router every other global chord reads.
+        frameJumpShortcutEnabled: root.inputContext === 0
         // Plan §8 layer 1 right flank: the whole-timeline duration, evaluated at the last
         // frame so it shares the current timecode's vocabulary and drop-frame setting.
         durationText: root.totalTimecode

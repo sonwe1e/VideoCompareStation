@@ -8,6 +8,10 @@ Item {
 
     required property var controller
     required property bool shortcutsEnabled
+    // UX-15: the host's focus walk reports when the focused control maps the bare step keys to
+    // its own action (the split handle). The jog key handler is a window event filter and would
+    // otherwise consume Left/Right before that control ever sees them.
+    property bool jogKeysBlocked: false
     required property bool presentationShortcutsEnabled
     // The help table describes both workspaces and the empty first screen, so its key may not
     // ride on `shortcutsEnabled` (video session only). The host passes "no modal, no menu, no
@@ -77,8 +81,9 @@ Item {
     JogKeyHandler {
         id: jogKeys
 
+        objectName: "jogKeyHandler"
         window: control.Window.window
-        enabled: reviewActions.shortcutsEnabled
+        enabled: reviewActions.shortcutsEnabled && !control.jogKeysBlocked
         backwardEnabled: reviewActions.canPrevious
         forwardEnabled: reviewActions.canNext
         playerPresetKeys: control.shortcutPreset === 1
@@ -104,6 +109,13 @@ Item {
         // A dialog or menu opened mid-hold disables the key handler, which releases the held
         // keys; jogCancel() here is the safety net for the press window between enable flips.
         if (!shortcutsEnabled)
+            reviewActions.jogCancel();
+    }
+
+    onJogKeysBlockedChanged: {
+        // Same safety net when focus lands on a control that owns the step keys (the split
+        // handle): the handler releases its held keys, and the press window is cancelled here.
+        if (control.jogKeysBlocked)
             reviewActions.jogCancel();
     }
 

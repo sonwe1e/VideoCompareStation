@@ -20,6 +20,11 @@ Item {
 
     signal positionRequested(real position)
 
+    // UX-15: while this handle holds focus its arrow keys move the split (see Keys.onPressed
+    // below). The host's jog key handler is a window event filter that would otherwise consume
+    // them first, so it stands down for any focused item carrying this marker.
+    property bool blocksJogKeys: true
+
     objectName: "wipeHandle"
     // Vertical: a full-height 52 px column centred on the split. Horizontal: a full-width
     // 52 px row centred on the split. Same hit minimum, mirrored on the other axis.

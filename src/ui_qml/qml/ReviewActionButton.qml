@@ -52,7 +52,7 @@ Button {
 
     Behavior on scale {
         NumberAnimation {
-            duration: Theme.animationFast
+            duration: motion.duration(Theme.animationFast)
             easing.type: motion.settle
         }
     }
@@ -92,7 +92,7 @@ Button {
 
         Behavior on color {
             ColorAnimation {
-                duration: Theme.animationBase
+                duration: motion.duration(Theme.animationBase)
                 easing.type: motion.settle
             }
         }

@@ -41,22 +41,26 @@ Item {
     // step the same 15 % the wheel uses, anchored at the centre; Ctrl+0 restores fit, the same
     // verb as the reset button. All three stay off while an edit session owns the canvas, where
     // the Ctrl chords belong to the annotation tools.
+    // The image workspace stays resident after its first activation (Main keeps it for instant
+    // return), so visibility - not mere existence - decides which workspace owns the chords.
+    // Without it the video workspace's Ctrl+0 and this one are both enabled and the reset lands
+    // in a hidden view.
     Shortcut {
         sequences: ["Ctrl+=", "Ctrl++"]
         context: Qt.ApplicationShortcut
-        enabled: !!control.workspace.imageReview && !control.workspace.editModeActive
+        enabled: control.workspace.visible && !!control.workspace.imageReview && !control.workspace.editModeActive
         onActivated: control.workspace.imageReview.zoomBy(1.15, 0.5, 0.5)
     }
     Shortcut {
         sequence: "Ctrl+-"
         context: Qt.ApplicationShortcut
-        enabled: !!control.workspace.imageReview && !control.workspace.editModeActive
+        enabled: control.workspace.visible && !!control.workspace.imageReview && !control.workspace.editModeActive
         onActivated: control.workspace.imageReview.zoomBy(1 / 1.15, 0.5, 0.5)
     }
     Shortcut {
         sequence: "Ctrl+0"
         context: Qt.ApplicationShortcut
-        enabled: !!control.workspace.imageReview && !control.workspace.editModeActive
+        enabled: control.workspace.visible && !!control.workspace.imageReview && !control.workspace.editModeActive
         onActivated: control.workspace.imageReview.resetView()
     }
 

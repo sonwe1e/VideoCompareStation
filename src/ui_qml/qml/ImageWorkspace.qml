@@ -5906,6 +5906,18 @@ Rectangle {
                                 text: control.hasSecondary ? String(control.imageReview.secondaryPath || "") : ""
                                 color: Theme.mutedText
                                 font.pixelSize: Theme.fontMicro
+
+                                // B mirrors A: an elided path is the only identifier the
+                                // inspector has for the second source, so it must stay
+                                // inspectable in full exactly like the A path above.
+                                HoverHandler {
+                                    id: inspectorPathBHover
+                                }
+
+                                VcsToolTip {
+                                    visible: inspectorPathBHover.hovered && text.length > 0
+                                    text: control.hasSecondary ? String(control.imageReview.secondaryPath || "") : ""
+                                }
                             }
                             InspectorMetricRow {
                                 visible: control.hasSecondary

@@ -1774,6 +1774,89 @@ Item {
             workspace.imageEdit = null;
         }
 
+        // IMG-P2-b: the zoom chords are application-wide, and the image workspace stays resident
+        // after its first activation. Gated only on the controller, Ctrl+0 stayed enabled while
+        // the video workspace was on screen, so two enabled shortcuts claimed the same chord and
+        // a reset could land in a hidden view.
+        function test_zoom_chords_are_disabled_while_the_workspace_is_hidden() {
+            const shortcuts = findChild(workspace, "imageWorkspaceShortcuts");
+            verify(shortcuts !== null, "the workspace must instantiate its chord set");
+            function chordFor(sequence) {
+                for (let index = 0; index < shortcuts.data.length; ++index) {
+                    const entry = shortcuts.data[index];
+                    if (!entry)
+                        continue;
+                    if (entry.sequence === sequence)
+                        return entry;
+                    const alternatives = entry.sequences;
+                    if (alternatives && alternatives.length !== undefined) {
+                        for (let alternative = 0; alternative < alternatives.length; ++alternative) {
+                            if (alternatives[alternative] === sequence)
+                                return entry;
+                        }
+                    }
+                }
+                return null;
+            }
+            const reset = chordFor("Ctrl+0");
+            const zoomIn = chordFor("Ctrl+=");
+            verify(reset !== null, "Ctrl+0 must be bound");
+            verify(zoomIn !== null, "Ctrl+= must be bound");
+            try {
+                verify(workspace.visible, "precondition: the workspace is on screen");
+                verify(reset.enabled, "the visible workspace owns Ctrl+0");
+                verify(zoomIn.enabled, "the visible workspace owns Ctrl+=");
+                workspace.visible = false;
+                verify(!reset.enabled, "a hidden workspace must not keep Ctrl+0 enabled");
+                verify(!zoomIn.enabled, "a hidden workspace must not keep Ctrl+= enabled");
+            } finally {
+                // A failed assertion must not leave the workspace hidden for the next case.
+                workspace.visible = true;
+            }
+            verify(reset.enabled, "returning to the workspace re-enables the chord");
+        }
+
+        // DS-01: both crop size fields are TextFields in one row and must obey the same U12
+        // keyboard-only focus contract. The height field was left on raw activeFocus, so a
+        // pointer click lit the keyboard ring while the width field beside it stayed neutral.
+        function test_crop_size_fields_share_the_keyboard_only_ring() {
+            armCropActionBar();
+            const widthField = findChild(workspace, "imageCropWidthField");
+            const heightField = findChild(workspace, "imageCropHeightField");
+            verify(widthField !== null && heightField !== null);
+            tryCompare(heightField, "visible", true);
+            waitForPolish(heightField);
+
+            // Each field is measured from a neutral focus state: leaving a crop field runs its
+            // editingFinished, which commits the size and hands focus back to the workspace, so
+            // hopping straight from one field to the other would be stolen mid-flight.
+            mouseClick(heightField, heightField.width / 2, heightField.height / 2);
+            tryVerify(() => heightField.activeFocus, 5000, "the click must focus the height field");
+            compare(heightField.background.border.width, 1,
+                "a pointer-focused height field must not draw the keyboard ring");
+            workspace.forceActiveFocus();
+            tryVerify(() => !heightField.activeFocus, 5000, "leaving the field releases focus");
+            heightField.forceActiveFocus(Qt.TabFocusReason);
+            tryVerify(() => heightField.activeFocus);
+            compare(heightField.background.border.width, 2, "keyboard focus lights the height ring");
+            verify(Qt.colorEqual(heightField.background.border.color, Theme.focus));
+
+            workspace.forceActiveFocus();
+            tryVerify(() => !heightField.activeFocus);
+            mouseClick(widthField, widthField.width / 2, widthField.height / 2);
+            tryVerify(() => widthField.activeFocus, 5000, "the click must focus the width field");
+            compare(widthField.background.border.width, 1,
+                "a pointer-focused width field must not draw the keyboard ring");
+            workspace.forceActiveFocus();
+            tryVerify(() => !widthField.activeFocus);
+            widthField.forceActiveFocus(Qt.TabFocusReason);
+            tryVerify(() => widthField.activeFocus);
+            compare(widthField.background.border.width, 2, "keyboard focus lights the width ring");
+            verify(Qt.colorEqual(widthField.background.border.color, Theme.focus));
+
+            workspace.forceActiveFocus();
+        }
+
         // ---- Crop Apply/Cancel: keyboard reachability and accessible naming ------------------
         //
         // IMG-P2-d: the crop mini-bar's Apply/Cancel were Rectangle+MouseArea plates. The

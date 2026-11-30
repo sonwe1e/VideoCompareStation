@@ -1161,8 +1161,9 @@ Item {
                     background: Rectangle {
                         radius: Theme.radiusMicro
                         color: Theme.control
-                        border.width: cropHeightField.activeFocus ? 2 : 1
-                        border.color: cropHeightField.activeFocus ? Theme.focus : Theme.controlBorder
+                        // DS-01: same U12 keyboard-only ring as the width field beside it.
+                        border.width: FocusRing.keyboardFocusRing(cropHeightField) ? 2 : 1
+                        border.color: FocusRing.keyboardFocusRing(cropHeightField) ? Theme.focus : Theme.controlBorder
                     }
                 }
 
@@ -1202,7 +1203,8 @@ Item {
                         viewport.workspace.cropSelection = null;
                         viewport.workspace.forceActiveFocus();
                     }
-                    implicitWidth: cancelText.implicitWidth + 16
+                    // The pair shares one horizontal inset; the two plates differ only by label.
+                    implicitWidth: cancelText.implicitWidth + Theme.spaceSection
                     implicitHeight: Theme.hitAreaMinimum
                     radius: Theme.radiusSmall
                     color: cancelMouse.pressed ? Theme.fluentPressed : (cancelMouse.containsMouse ? Theme.fluentHover : "transparent")
@@ -1260,7 +1262,7 @@ Item {
                         viewport.workspace.applyCropSelection();
                         viewport.workspace.forceActiveFocus();
                     }
-                    implicitWidth: applyText.implicitWidth + 18
+                    implicitWidth: applyText.implicitWidth + Theme.spaceSection
                     implicitHeight: Theme.hitAreaMinimum
                     radius: Theme.radiusSmall
                     color: applyMouse.pressed ? Theme.accentPressed : (applyMouse.containsMouse ? Theme.accentHover : Theme.accentFill)

@@ -142,6 +142,10 @@ Item {
     // back into a frame. The host passes the numeric rate; without it timecode input is refused
     // rather than guessed.
     property real frameRate: 0
+    // VP-H host gate: the Ctrl+G chord must not open the jump field over a dialog, a menu, or
+    // another text field. Main.qml binds this to its single input-context router; standalone
+    // QML tests keep the default (no host context = free).
+    property bool frameJumpShortcutEnabled: true
 
     function parseFrameIndex(text) {
         const trimmed = String(text).trim();
@@ -170,7 +174,9 @@ Item {
     Shortcut {
         sequence: "Ctrl+G"
         context: Qt.ApplicationShortcut
-        enabled: control.totalFrames > 0
+        // The open field keeps the chord as its own toggle even though the field's own text
+        // context now reads as input (inputContext 1) while it holds focus.
+        enabled: control.totalFrames > 0 && (control.frameJumpActive || control.frameJumpShortcutEnabled)
         onActivated: control.frameJumpActive = !control.frameJumpActive
     }
 
@@ -178,6 +184,10 @@ Item {
         id: frameJumpField
 
         objectName: "frameJumpField"
+        // The field is the keyboard owner while it is open. Without this marker Main.qml's
+        // focus walk classifies the TextInput as ordinary canvas focus, leaves the global media
+        // shortcuts enabled, and digits switch view modes while the user types a frame number.
+        property bool textEditingInputContext: control.frameJumpActive
         visible: control.frameJumpActive
         z: 60
         width: 240

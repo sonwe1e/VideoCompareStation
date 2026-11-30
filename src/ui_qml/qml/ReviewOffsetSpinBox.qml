@@ -65,8 +65,8 @@ SpinBox {
     up.indicator: Item {
         x: control.width - width - 4
         y: (control.height - height) / 2
-        width: 32
-        height: 32
+        width: Theme.hitAreaMinimum
+        height: Theme.hitAreaMinimum
 
         Rectangle {
             anchors.fill: parent
@@ -87,8 +87,8 @@ SpinBox {
     down.indicator: Item {
         x: control.width - 2 * width - 8
         y: (control.height - height) / 2
-        width: 32
-        height: 32
+        width: Theme.hitAreaMinimum
+        height: Theme.hitAreaMinimum
 
         Rectangle {
             anchors.fill: parent

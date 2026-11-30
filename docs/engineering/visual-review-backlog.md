@@ -168,6 +168,34 @@ worker 降 BELOW_NORMAL；软解 sws 色彩配置按需重设；悬停缩略图�
 | E-01 / E01 / E02 | 构建依赖修复、启动测量/首帧前 splash、诊断可关闭已有。构建环境以 [构建指南](../building.md) 为准；[启动专题](startup-performance-v2.md)只证明其标注版本。**2026-11-03 启动优化轮**：基线重绑 `bb9ae4f`（spawn→窗口 477.3 / exec 791.0 / 带文件首帧 866.1 ms），C4-a 设备 worker 预创建+show 前注入落地保留（sg-init −169~−177 ms、exec −164~−203、首帧 −171~−203，release 全量 1554/1554）；qmlcachegen（字节码被消费但 QML 段成本是每引擎类型构建，省 ~0）与 Controls 风格链预热（净 +4~8 ms）已回退；懒加载候选遇交互回归受阻未落地。详见启动专题 Step 11 与 [设计文档](../plans/startup-optimization-2026-11.md) |
 | 五工作区布局 | `9640b52` 合入，`377cb2a` 收敛背景选择器/同名标签，`d3ce2a9` 收敛图片来源 pill；弹窗轻阴影仍为推迟项，DPI-01 未修复 |
 
+## 2026-12-01 交互归属与视觉一致性修复（已修）
+
+两路只读审计（键盘/指针交互、视觉一致性）按 `file:line` 取证后，组织者逐条复核源码并修复。
+每项都有可失败用例；负向控制为临时撤回修复后用例转红、还原后重新通过。
+
+| ID | 状态 | 修复与证据 |
+|---|---|---|
+| VP-H2 | 已修 | 帧跳转字段打开后未声明 `textEditingInputContext`，Main 的输入路由把它当普通画布焦点：输入帧号时数字键切换视图模式、方向键被走带过滤器吞掉。字段容器声明该标记，`Ctrl+G` 同时受 `inputContext` 门控（字段打开时仍可再按一次关闭）。用例 `ui.MainQmlContractTests.FrameJumpFieldOwnsTheKeyboardWhileItIsOpen`：画布持焦时 `Ctrl+G` 打开字段 → `inputContext` 为 1、媒体快捷键关闭、键入 `2` 只进字段不改模式；关闭后同一按键重新切换模式（正控）。负向控制：标记恒 false 时在 `inputContext` 断言转红。 |
+| UX-15b | 已修 | 分割线手柄聚焦时方向键被窗口级 `JogKeyHandler` 先消费，手柄无障碍描述承诺的 1%/5% 移动永远不发生。手柄声明 `blocksJogKeys`，Main 新增焦点遍历 `focusBlocksJogKeys`，`ReviewShortcuts` 在阻塞时停用 jog 并取消按窗。用例 `ui.MainQmlContractTests.FocusedSplitHandleOwnsTheStepKeys`（手柄聚焦 → `jogKeysBlocked` 为 true、handler 停用；交还焦点恢复）。负向控制：移除标记后 `jogKeysBlocked` 断言转红。 |
+| VP-01b | 已修 | 时间线拖动在条外松手时 `onExited` 因按住被跳过、`onReleased` 不清 `hoverFrame`，悬停引导线与 260 ms 缩略图预览钉在旧帧盖住画面。释放/取消且指针不在条内时清除。用例 `ui.timeline_tracks::test_scrub_released_outside_the_bar_clears_the_hover_preview`；负向控制撤回清除后转红。 |
+| IMG-P2-g | 已修 | 图片工作区首次激活后常驻，其 `Ctrl+=/-/0` 只按控制器门控，切回视频后与视频侧同一和弦同时启用（重置可能落到隐藏视图）。三个和弦加 `workspace.visible` 门控。用例 `ui.ImageWorkspaceManual::test_zoom_chords_are_disabled_while_the_workspace_is_hidden`（`finally` 恢复可见性，失败不污染后续用例）；负向控制移除可见性门控后转红。 |
+| DS-01b | 已修 | 裁剪宽度字段用键盘专用焦点环，高度字段仍用 `activeFocus`：鼠标点击高度字段也会亮键盘环。改走同一个 `FocusRing.keyboardFocusRing`。用例 `ui.ImageWorkspaceManual::test_crop_size_fields_share_the_keyboard_only_ring`（两字段各自验证指针 1 px / 键盘 2 px）；负向控制还原 `activeFocus` 后指针断言转红。 |
+| DS-07b | 已修 | 7 处 `Behavior` 直接用 `Theme.animationFast/Base`，未走 `Motion.duration()`，系统关闭动画时仍播放：`ReviewActionButton`（2）、`TimelineTracks`（3，新增 Motion 实例）、`VcsMenuBar`、`VcsScrollBar`。全部改走 `motion.duration`；时间线的 OutQuad 曲线按原注释保留。 |
+| DS-09b | 已修 | 任务标签来源数徽章的 `mutedText` 落在半透明 hover 面上（合成后约 3.8–4.5:1，低于 4.5）。改为 `secondaryText`（该面上 ≥5.4:1）。 |
+| IMG-P2-h | 已修 | 检查器 B 侧路径文本省略后没有 tooltip，A 侧有；补同款 `HoverHandler` + `VcsToolTip`。 |
+| IMG-P2-i | 已修 | 裁剪“取消/应用”两键水平内边距 16/18 不一致，统一为 `Theme.spaceSection`（16）。 |
+
+**仍未处理（下轮候选，均有 `file:line`）**：
+
+- 空格键双重归属：应用级 Space 与聚焦的走带 chip 自身的 Space 激活冲突；实际派发顺序未实测
+  （`ReviewShortcuts.qml` 的 Space Shortcut、`TransportBar.qml` 的 chip Keys）。
+- 画布右键菜单在按下即弹出，Windows 惯例为松开（`ComparisonViewport.qml:918-923`）。
+- 画布平移无抓取光标反馈（`ComparisonViewport.qml:903`）。
+- 阶段覆盖层圆角 5 不在 4/6/8/10/12/18 尺度上（7 处，`ComparisonViewport.qml` 多个面板）；
+  组合弹窗行颜色瞬变而菜单行渐变（`ToolbarCombo.qml` 对比 `VcsMenuItem.qml`）。
+- `TabbedInspector.qml` 的 32 px 与 `EmptyReviewView.qml` 的 32 px 经复核不是命中区下限
+  （前者是标签行高、后者是应用标记图形），刻意不改成 `hitAreaMinimum`。
+
 ## 后续能力与更新规则
 
 未启动的运动/纹理/时间指标、配方批处理、标签变换接线、数据谱系等继续保留在

@@ -175,6 +175,26 @@ Item {
             verify(!tracks.pointerInside, "ending the scrub restores the outside reading");
         }
 
+        // A scrub released outside the bar must not leave the hover guide and the thumbnail
+        // popup pinned to a stale frame. Qt drops containsMouse while the grab drags outside,
+        // so onExited is skipped under the press; the release has to end the hover itself.
+        function test_scrub_released_outside_the_bar_clears_the_hover_preview() {
+            reset_window();
+            const centerX = tracks.width / 2;
+            const centerY = tracks.height / 2;
+            mouseMove(tracks, centerX, centerY);
+            compare(tracks.hoverFrame, tracks.frameAt(0.5), "the hover starts on the pointed frame");
+            mousePress(tracks, centerX, centerY);
+            verify(tracks.dragging, "the press starts a scrub");
+            // Outside the bar but inside the window: the mouse grab keeps delivering.
+            mouseMove(root, 2, 2);
+            mouseRelease(root, 2, 2);
+            verify(!tracks.dragging, "the release ends the scrub");
+            compare(tracks.hoverFrame, -1,
+                "a scrub released outside must clear the stale hover preview");
+            reset_window();
+        }
+
         function reset_window() {
             tracks.zoomFactor = 1.0;
             tracks.windowStartFrame = 0;

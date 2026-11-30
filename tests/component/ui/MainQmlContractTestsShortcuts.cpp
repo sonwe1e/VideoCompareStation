@@ -1185,4 +1185,162 @@ TEST(MainQmlContractTests, ShortcutBindingsMenuAndHelpStayInSync) {
     }
 }
 
+// VP-H: Ctrl+G opens a text field, so the field - not the media keys - owns the keyboard while
+// it is open. The TextInput's container carries the textEditingInputContext marker Main's
+// router walks for; without it the field classified as ordinary canvas focus, the global media
+// shortcuts stayed live, and typing a frame number switched view modes under the user.
+TEST(MainQmlContractTests, FrameJumpFieldOwnsTheKeyboardWhileItIsOpen) {
+    QTemporaryDir temporaryDirectory;
+    ASSERT_TRUE(temporaryDirectory.isValid());
+    const QString pathA = temporaryDirectory.filePath(QStringLiteral("jump-a.mp4"));
+    const QString pathB = temporaryDirectory.filePath(QStringLiteral("jump-b.mp4"));
+    for (const QString& path : {pathA, pathB}) {
+        QFile file{path};
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_GT(file.write("key-source", 10), 0);
+    }
+
+    WorkspaceHarness harness;
+    harness.preferences.setViewMode(ReviewPreferencesController::ViewMode::SideBySide);
+    const auto rate = domain::RationalRate::create(30, 1);
+    ASSERT_TRUE(rate);
+    ASSERT_TRUE(installValidatedVideoSet(
+        harness.snapshot,
+        {std::filesystem::path{pathA.toStdWString()}, std::filesystem::path{pathB.toStdWString()}},
+        rate.value(),
+        120,
+        400'000));
+    harness.snapshot->displayedFrame = domain::FrameId{41};
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    harness.settle();
+
+    auto* const reviewShortcuts =
+        harness.root->findChild<QObject*>(QStringLiteral("reviewShortcuts"));
+    auto* const field = harness.root->findChild<QQuickItem*>(QStringLiteral("frameJumpField"));
+    auto* const input = harness.root->findChild<QQuickItem*>(QStringLiteral("frameJumpInput"));
+    ASSERT_NE(reviewShortcuts, nullptr);
+    ASSERT_NE(field, nullptr);
+    ASSERT_NE(input, nullptr);
+    ASSERT_FALSE(field->isVisible()) << "the jump field starts closed";
+    EXPECT_TRUE(reviewShortcuts->property("shortcutsEnabled").toBool())
+        << "precondition: the media shortcuts are live outside the field";
+
+    // Real chord path: the window receives Ctrl+G and the application shortcut opens the field.
+    // Key delivery needs a focus item, exactly like a real window (a headless test host leaves
+    // the window inactive and focusless until something claims the keyboard), so claim it the
+    // same way the other key tests do before sending the chord.
+    auto* const viewport =
+        harness.root->findChild<QQuickItem*>(QStringLiteral("mediaViewportFocusTarget"));
+    ASSERT_NE(viewport, nullptr);
+    viewport->forceActiveFocus();
+    harness.settle();
+    ASSERT_NE(harness.window->activeFocusItem(), nullptr)
+        << "precondition: the window has a focus item to route keys through";
+
+    // Focus/activation delivery can still lag window creation on a loaded machine, so retry the
+    // chord while the field is still closed; a chord that already opened it is never sent twice
+    // (the same key toggles it closed).
+    QElapsedTimer openTimer;
+    openTimer.start();
+    while (!field->isVisible() && openTimer.elapsed() < 5000) {
+        sendKey(*harness.window, Qt::Key_G, Qt::ControlModifier);
+        harness.settle();
+    }
+    ASSERT_TRUE(field->isVisible()) << "Ctrl+G must open the jump field; inputContext="
+                                    << harness.root->property("inputContext").toInt()
+                                    << " windowActive=" << harness.window->isActive();
+    EXPECT_EQ(harness.window->activeFocusItem(), input)
+        << "the field's text input must own the keyboard while it is open";
+    EXPECT_EQ(harness.root->property("inputContext").toInt(), 1)
+        << "the field must classify as text editing, not canvas focus";
+    EXPECT_FALSE(reviewShortcuts->property("shortcutsEnabled").toBool())
+        << "global media shortcuts must stand down while the field is open";
+
+    const int modeBefore = harness.root->property("effectiveViewMode").toInt();
+    const auto postDigit = [&window = *harness.window]() {
+        QCoreApplication::postEvent(
+            &window,
+            new QKeyEvent{QEvent::KeyPress, Qt::Key_2, Qt::NoModifier, QStringLiteral("2")});
+        QCoreApplication::postEvent(
+            &window,
+            new QKeyEvent{QEvent::KeyRelease, Qt::Key_2, Qt::NoModifier, QStringLiteral("2")});
+    };
+    postDigit();
+    harness.settle();
+    EXPECT_EQ(input->property("text").toString(), QStringLiteral("2"))
+        << "the typed digit must reach the field";
+    EXPECT_EQ(harness.root->property("effectiveViewMode").toInt(), modeBefore)
+        << "typing a frame number must not switch the comparison mode";
+
+    // Ctrl+G stays the field's own toggle while it is open, and closing hands the media keys
+    // back: the same posted digit now selects the wipe mode (positive control).
+    sendKey(*harness.window, Qt::Key_G, Qt::ControlModifier);
+    harness.settle();
+    EXPECT_FALSE(field->isVisible()) << "Ctrl+G toggles the open field closed";
+    EXPECT_EQ(harness.root->property("inputContext").toInt(), 0);
+    EXPECT_TRUE(reviewShortcuts->property("shortcutsEnabled").toBool());
+    postDigit();
+    harness.settle();
+    EXPECT_NE(harness.root->property("effectiveViewMode").toInt(), modeBefore)
+        << "with the field closed the digit selects a view mode again";
+}
+
+// UX-15: the split handle advertises its own arrow-key movement, and the jog key handler is a
+// window event filter that sees Left/Right before the focused item. While the handle holds
+// focus the host must stand the handler down, or the split never moves and the media steps.
+TEST(MainQmlContractTests, FocusedSplitHandleOwnsTheStepKeys) {
+    QTemporaryDir temporaryDirectory;
+    ASSERT_TRUE(temporaryDirectory.isValid());
+    const QString pathA = temporaryDirectory.filePath(QStringLiteral("wipe-a.mp4"));
+    const QString pathB = temporaryDirectory.filePath(QStringLiteral("wipe-b.mp4"));
+    for (const QString& path : {pathA, pathB}) {
+        QFile file{path};
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_GT(file.write("key-source", 10), 0);
+    }
+
+    WorkspaceHarness harness;
+    harness.preferences.setViewMode(ReviewPreferencesController::ViewMode::Wipe);
+    const auto rate = domain::RationalRate::create(30, 1);
+    ASSERT_TRUE(rate);
+    ASSERT_TRUE(installValidatedVideoSet(
+        harness.snapshot,
+        {std::filesystem::path{pathA.toStdWString()}, std::filesystem::path{pathB.toStdWString()}},
+        rate.value(),
+        120,
+        400'000));
+    harness.snapshot->displayedFrame = domain::FrameId{41};
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    harness.settle();
+
+    auto* const reviewShortcuts =
+        harness.root->findChild<QObject*>(QStringLiteral("reviewShortcuts"));
+    auto* const handle = harness.root->findChild<QQuickItem*>(QStringLiteral("wipeHandle"));
+    auto* const handler = harness.root->findChild<QObject*>(QStringLiteral("jogKeyHandler"));
+    auto* const viewport =
+        harness.root->findChild<QQuickItem*>(QStringLiteral("mediaViewportFocusTarget"));
+    ASSERT_NE(reviewShortcuts, nullptr);
+    ASSERT_NE(handle, nullptr);
+    ASSERT_NE(handler, nullptr);
+    ASSERT_NE(viewport, nullptr);
+    EXPECT_TRUE(handler->property("enabled").toBool())
+        << "precondition: the jog key handler is live outside the handle";
+
+    handle->forceActiveFocus();
+    harness.settle();
+    ASSERT_TRUE(handle->hasActiveFocus()) << "the split handle must be able to hold the keyboard";
+    EXPECT_TRUE(reviewShortcuts->property("jogKeysBlocked").toBool())
+        << "a focused split handle must report the step keys as its own";
+    EXPECT_FALSE(handler->property("enabled").toBool())
+        << "the jog key handler must stand down while the split handle owns the arrows";
+
+    // Handing the keyboard back restores the media step keys.
+    viewport->forceActiveFocus();
+    harness.settle();
+    EXPECT_FALSE(reviewShortcuts->property("jogKeysBlocked").toBool());
+    EXPECT_TRUE(handler->property("enabled").toBool());
+}
+
 } // namespace dvs::ui

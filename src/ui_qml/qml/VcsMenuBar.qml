@@ -59,7 +59,7 @@ MenuBar {
 
             Behavior on color {
                 ColorAnimation {
-                    duration: Theme.animationBase
+                    duration: motion.duration(Theme.animationBase)
                     easing.type: motion.settle
                 }
             }

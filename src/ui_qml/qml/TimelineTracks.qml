@@ -42,6 +42,12 @@ Item {
     signal previewRequested(int frame)
     signal seekRequested(int frame)
 
+    // DS-07: the settle animations below collapse with the platform's reduced-motion setting.
+    // The OutQuad curve stays - it is the documented faster, flatter settle for scrubbing.
+    Motion {
+        id: motion
+    }
+
     objectName: "timelineSlider"
     height: 42
     clip: true
@@ -204,13 +210,13 @@ Item {
 
         Behavior on height {
             NumberAnimation {
-                duration: Theme.animationFast
+                duration: motion.duration(Theme.animationFast)
                 easing.type: Easing.OutQuad
             }
         }
         Behavior on radius {
             NumberAnimation {
-                duration: Theme.animationFast
+                duration: motion.duration(Theme.animationFast)
                 easing.type: Easing.OutQuad
             }
         }
@@ -386,7 +392,7 @@ Item {
 
         Behavior on scale {
             NumberAnimation {
-                duration: Theme.animationFast
+                duration: motion.duration(Theme.animationFast)
                 easing.type: Easing.OutQuad
             }
         }
@@ -416,9 +422,18 @@ Item {
         onReleased: mouse => {
             const frame = control.frameAt(mouse.x / width);
             control.dragging = false;
+            // A scrub released outside the bar must also end the hover feedback: the grab keeps
+            // the pointer's exit from firing onExited during the press, so without this the hover
+            // guide and the 260 ms preview popup stay pinned to a stale frame over the picture.
+            if (!containsMouse)
+                control.hoverFrame = -1;
             control.seekRequested(frame);
         }
-        onCanceled: control.dragging = false
+        onCanceled: {
+            control.dragging = false;
+            if (!containsMouse)
+                control.hoverFrame = -1;
+        }
         onWheel: wheel => {
             if ((wheel.modifiers & Qt.ControlModifier) !== 0) {
                 control.setZoom(control.zoomFactor * (wheel.angleDelta.y > 0 ? 1.5 : (1 / 1.5)), Math.max(0, Math.min(1, wheel.x / width)));

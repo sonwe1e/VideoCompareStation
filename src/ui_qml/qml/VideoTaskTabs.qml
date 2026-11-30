@@ -223,7 +223,10 @@ Item {
 
                     anchors.centerIn: parent
                     text: String(tabItem.modelData.sourceCount || 0)
-                    color: Theme.mutedText
+                    // The badge sits on the translucent hover veil, which lifts the ground to
+                    // roughly #444-#4e: mutedText lands at 3.8-4.5:1 there. secondaryText keeps
+                    // the source count above 4.5:1 on every surface the strip can sit on.
+                    color: Theme.secondaryText
                     font.pixelSize: Theme.fontCaption
                 }
             }
