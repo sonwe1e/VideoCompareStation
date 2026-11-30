@@ -42,6 +42,7 @@
         <file alias="FadeBlendBand.qml">qml/FadeBlendBand.qml</file>
         <file alias="InspectorTabButton.qml">qml/InspectorTabButton.qml</file>
         <file alias="StatusBadge.qml">qml/StatusBadge.qml</file>
+        <file alias="EditRailButton.qml">qml/EditRailButton.qml</file>
         <file alias="ImageViewport.qml">qml/ImageViewport.qml</file>
         <file alias="CheckerboardBackground.qml">qml/CheckerboardBackground.qml</file>
         <file alias="ImageMarqueeRect.qml">qml/ImageMarqueeRect.qml</file>
