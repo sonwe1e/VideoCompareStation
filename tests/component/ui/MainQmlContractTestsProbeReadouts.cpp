@@ -1046,6 +1046,16 @@ TEST(MainQmlContractTests, TimelineScrubDrivesThePlayheadAndTheReadouts) {
     auto* const tracks = harness.root->findChild<QQuickItem*>(QStringLiteral("timelineSlider"));
     ASSERT_NE(tracks, nullptr);
     EXPECT_FALSE(harness.root->property("timelineDragging").toBool());
+    auto* const transport = harness.root->findChild<QQuickItem*>(QStringLiteral("transport"));
+    ASSERT_NE(transport, nullptr);
+    auto* const wide = transport->findChild<QQuickItem*>(QStringLiteral("transportFrameReadout"));
+    auto* const compact = transport->findChild<QQuickItem*>(QStringLiteral("frameCounterText"));
+    ASSERT_NE(wide, nullptr);
+    ASSERT_NE(compact, nullptr);
+    ASSERT_TRUE(transport->setProperty("compactChrome", false));
+    harness.settle();
+    const auto trackStart = [&] { return tracks->mapToScene(QPointF()).x(); };
+    const qreal restingStart = trackStart();
 
     // The transport bridges the timeline's own drag state (the real pointer path is covered by
     // ui.player_osc's press/release cases); the shell binding is what was missing.
@@ -1067,15 +1077,30 @@ TEST(MainQmlContractTests, TimelineScrubDrivesThePlayheadAndTheReadouts) {
         << "the release-to-seek hint must show while scrubbing";
 
     // The transport reads the preview frame and its timecode during the drag...
-    auto* const transport = harness.root->findChild<QQuickItem*>(QStringLiteral("transport"));
-    ASSERT_NE(transport, nullptr);
     EXPECT_EQ(transport->property("currentFrame").toInt(), 40);
+    EXPECT_EQ(harness.root->property("currentFrame").toInt(), 41);
+    EXPECT_TRUE(wide->isVisible());
+    EXPECT_EQ(wide->property("text").toString(), QStringLiteral("预览第 41 帧"));
+    EXPECT_NEAR(trackStart(), restingStart, 0.5);
+    const QString evidence = qEnvironmentVariable("DVS_REVIEW_EVIDENCE_DIR");
+    if (!evidence.isEmpty()) {
+        ASSERT_TRUE(QDir().mkpath(evidence));
+        const QImage image = harness.window->grabWindow();
+        ASSERT_FALSE(image.isNull());
+        EXPECT_TRUE(image.save(QDir(evidence).filePath(QStringLiteral("timeline-scrub.png"))));
+    }
+    ASSERT_TRUE(transport->setProperty("compactChrome", true));
+    harness.settle();
+    EXPECT_TRUE(compact->isVisible());
+    EXPECT_EQ(compact->property("text").toString(), QStringLiteral("预览第 41 / 120 帧"));
 
     // ...and the release hands everything back to the committed frame.
     tracks->setProperty("dragging", false);
     harness.settle();
     EXPECT_FALSE(harness.root->property("timelineDragging").toBool());
     EXPECT_EQ(transport->property("currentFrame").toInt(), 41);
+    EXPECT_EQ(wide->property("text").toString(), QStringLiteral("第 42 帧"));
+    EXPECT_EQ(compact->property("text").toString(), QStringLiteral("第 42 / 120 帧"));
 }
 
 TEST(MainQmlContractTests, ImmersiveModeBottomEdgeWakesOverlayOsc) {

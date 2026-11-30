@@ -67,7 +67,7 @@ Item {
         if (control.totalFrames <= 0)
             return qsTr("尚无帧");
         const current = Math.round(control.progress * Math.max(0, control.totalFrames - 1)) + 1;
-        return qsTr("第 %1 / %2 帧").arg(current).arg(control.totalFrames);
+        return (control.dragging ? qsTr("预览第 %1 / %2 帧，松开跳转") : qsTr("第 %1 / %2 帧")).arg(current).arg(control.totalFrames);
     }
 
     function frameAt(position) {

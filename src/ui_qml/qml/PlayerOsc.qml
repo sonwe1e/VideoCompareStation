@@ -69,7 +69,7 @@ Item {
     property int displayGapCount: 0
     property int sourceDuplicateCount: 0
     property string sourceRateText: ""
-    property string statusLegend: qsTr("源重复数来自有限的对齐标记；播放器跳过数表示追赶时跳过的完整帧组；呈现间隙表示呈现确认的帧号间隔，可能与播放器跳过重合。三项不能相加，也不代表显示器实际漏刷次数。")
+    property string statusLegend: qsTr("源重复数来自有限的对齐标记。播放器跳过数统计本轮追赶时跳过的完整帧组。呈现间隙按窗口累计，换片后保留。它记录相邻呈现确认之间越过的帧数，可能与播放器跳过重合。三项不能相加，也不代表显示器实际漏刷次数。")
     // I8: mirrors the active shortcut preset so the transport's ±1 s / ±30 s buttons follow the
     // same preset ReviewShortcuts resolves. 0 = frame-review, 1 = player. Forwarded to the
     // TransportBar (tooltips) and consulted below (action routing).
@@ -268,7 +268,7 @@ Item {
     readonly property bool metricsLaneVisible: control.metrics !== null && control.metrics.available && !control.compactChrome && control.metrics.laneEnabled
     // Compact readouts share the range row only when its actual remaining width can hold
     // them. Expanded range actions or longer numbers can move the readout to its own line.
-    readonly property real compactReadoutWidth: compactTimecode.implicitWidth + compactFrameCounter.implicitWidth + Theme.spaceMain + (statusQuiet.visible ? Theme.spaceMain + statusQuiet.implicitWidth : 0)
+    readonly property real compactReadoutWidth: compactCountersWidth(Theme.spaceMain)
     readonly property bool readoutOverlay: control.compactChrome && !transport.rangeRowWrapped && panel.width >= transport.rangeRowRight + Theme.spaceMain + compactReadoutWidth + Theme.spaceMain
     // UX-13 S1: forwards the compact range-row toggle so hosts and the QML suite reach the
     // summary chip's state without digging into the transport bar.
@@ -375,13 +375,25 @@ Item {
         if (control.sourceDuplicateCount > 0)
             parts.push(qsTr("重复标记 %1").arg(control.sourceDuplicateCount));
         if (control.displayGapCount > 0)
-            parts.push(qsTr("呈现间隙 %1").arg(control.displayGapCount));
+            parts.push(qsTr("本窗口累计呈现间隙 %1").arg(control.displayGapCount));
         // A run that has not finished presenting a single FrameSet has no sample behind any
         // of those counters. Omitting them reads as "nothing went wrong"; saying so is the
         // difference between an unmeasured run and a clean one (product section 2).
         if (control.playbackRunPresentedFrames === 0)
             parts.push(qsTr("本次播放尚未测量"));
         return parts.join(" · ");
+    }
+
+    function frameCounterLabel(frameNumber, withTotal, preview) {
+        if (frameNumber <= 0)
+            return qsTr("无帧");
+        if (withTotal)
+            return (preview ? qsTr("预览第 %1 / %2 帧") : qsTr("第 %1 / %2 帧")).arg(frameNumber).arg(control.totalFrames);
+        return (preview ? qsTr("预览第 %1 帧") : qsTr("第 %1 帧")).arg(frameNumber);
+    }
+
+    function compactCountersWidth(spacing) {
+        return compactTimecode.implicitWidth + spacing + compactFrameCounter.width + (jogHud.visible ? spacing + jogHud.implicitWidth : 0) + (statusQuiet.visible ? spacing + statusQuiet.implicitWidth : 0);
     }
 
     // C-07 quiet summary: mode, target rate, and - while the run has no sample behind it -
@@ -514,7 +526,7 @@ Item {
                 font.pixelSize: Theme.fontSecondary
                 // Elide long filenames instead of overflowing the panel edge (the panel has
                 // no clip); the hover tooltip carries the full name.
-                width: Math.min(implicitWidth, 180)
+                width: Math.min(implicitWidth, 180, control.compactChrome ? Math.max(0, panel.width - 32 - readout.spacing - control.compactCountersWidth(readout.spacing)) : 180)
                 elide: Text.ElideRight
                 anchors.verticalCenter: parent.verticalCenter
 
@@ -547,7 +559,13 @@ Item {
 
                 objectName: "frameCounterText"
                 visible: control.compactChrome
-                text: control.currentFrame >= 0 ? qsTr("第 %1 / %2 帧").arg(control.currentFrame + 1).arg(control.totalFrames) : qsTr("无帧")
+                text: control.frameCounterLabel(control.currentFrame + 1, true, control.scrubbing && control.previewFrame >= 0)
+                width: Math.ceil(compactCounterMetrics.advanceWidth)
+                TextMetrics {
+                    id: compactCounterMetrics
+                    font: compactFrameCounter.font
+                    text: control.frameCounterLabel(control.totalFrames, true, true)
+                }
                 color: Theme.mutedText
                 font.pixelSize: Theme.fontSecondary
                 // Stepping re-writes these digits in place; tabular figures keep the row from
@@ -788,8 +806,17 @@ Item {
             }
 
             Text {
+                id: wideFrameCounter
                 objectName: "transportFrameReadout"
-                text: control.currentFrame >= 0 ? qsTr("第 %1 帧").arg(control.currentFrame + 1) : qsTr("无帧")
+                text: control.frameCounterLabel(control.currentFrame + 1, false, control.scrubbing && control.previewFrame >= 0)
+                // The left flank sets the timeline origin. A longer preview label must not
+                // move the frame under a stationary pointer between press and release.
+                width: Math.ceil(wideCounterMetrics.advanceWidth)
+                TextMetrics {
+                    id: wideCounterMetrics
+                    font: wideFrameCounter.font
+                    text: control.frameCounterLabel(control.totalFrames, false, true)
+                }
                 color: Theme.mutedText
                 font.pixelSize: Theme.fontSecondary
                 // Stepping re-writes these digits in place; tabular figures keep the flank

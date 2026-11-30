@@ -777,6 +777,10 @@ Item {
         timeline.progress = 1;
         compare(timeline.Accessible.description, qsTr("第 300 / 300 帧"),
                 "the description must track the playhead");
+        timeline.dragging = true;
+        compare(timeline.Accessible.description, qsTr("预览第 300 / 300 帧，松开跳转"));
+        timeline.dragging = false;
+        compare(timeline.Accessible.description, qsTr("第 300 / 300 帧"));
         timeline.totalFrames = 0;
         compare(timeline.Accessible.description, qsTr("尚无帧"));
     }
@@ -1115,7 +1119,8 @@ Item {
             verify(status.text.indexOf("播放器跳过 3 组") >= 0);
             verify(status.text.indexOf("明显落后") >= 0);
             verify(status.text.indexOf("重复标记 2") >= 0);
-            verify(status.text.indexOf("呈现间隙 5") >= 0);
+            verify(status.text.indexOf("本窗口累计呈现间隙 5") >= 0);
+            verify(osc.statusLegend.indexOf("换片后保留") >= 0);
             verify(osc.statusLegend.indexOf("可能与播放器跳过重合") >= 0);
             verify(osc.statusLegend.indexOf("不能相加") >= 0);
             // The strategy explanation left its own layout line for the tooltip: the wording
