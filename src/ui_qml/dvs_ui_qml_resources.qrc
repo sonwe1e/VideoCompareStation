@@ -40,6 +40,7 @@
         <file alias="ImageWorkspace.qml">qml/ImageWorkspace.qml</file>
         <file alias="ImageWorkspaceShortcuts.qml">qml/ImageWorkspaceShortcuts.qml</file>
         <file alias="OverlayCrosshair.qml">qml/OverlayCrosshair.qml</file>
+        <file alias="ImageSourceChip.qml">qml/ImageSourceChip.qml</file>
         <file alias="FadeBlendBand.qml">qml/FadeBlendBand.qml</file>
         <file alias="InspectorTabButton.qml">qml/InspectorTabButton.qml</file>
         <file alias="StatusBadge.qml">qml/StatusBadge.qml</file>

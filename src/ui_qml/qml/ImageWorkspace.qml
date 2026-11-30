@@ -1787,208 +1787,6 @@ Rectangle {
         }
     }
 
-    // A/B identity chip for the source row. A plain click is the direct look of that side
-    // (single view switched to A or B); one dropped still image replaces exactly this slot
-    // through the URL-carrying signal, mirroring the video strip's drop contract. Built on
-    // ReviewActionButton so the keyboard focus ring follows the visualFocus convention.
-    component ImageSourceChip: ReviewActionButton {
-        id: sourceChip
-
-        required property int sourceSlot
-        required property real compactWidthLimit
-        property string chipTitle: ""
-        property string chipPath: ""
-        readonly property bool isSecondary: sourceSlot === 3
-        readonly property real nameInset: leftPadding + rightPadding + sourceBadge.width + sourceChipLabel.spacing
-        readonly property real naturalChipWidth: nameInset + Math.ceil(sourceName.implicitWidth)
-        // The chip highlights itself while the stage shows exactly this side.
-        readonly property bool isDisplayed: control.hasPair && control.compareMode === 0 && (isSecondary === control.singleViewShowSecondary)
-        readonly property color sourceAccent: isSecondary ? Theme.sourceB : Theme.sourceA
-        readonly property color sourceBorder: isSecondary ? Theme.sourceBBorder : Theme.sourceABorder
-        readonly property bool dropHovered: chipDropArea.containsDrag
-
-        signal directLookRequested
-        signal replaceDropped(url url)
-        // I0x "右键关闭此图片": the chip's right-click menu asks the workspace to close
-        // exactly this side. The signal carries no index and no filename - the chip is the
-        // side's own component, so the target can never drift to the other slot.
-        signal closeRequested
-
-        implicitHeight: 30
-        implicitWidth: control.compactChrome ? Math.min(naturalChipWidth, compactWidthLimit) : Math.min(220, Math.max(120, sourceChipLabel.implicitWidth + 34))
-        leftPadding: Theme.spaceMain
-        rightPadding: Theme.spaceMain
-        focusTarget: control
-        enabled: !control.editModeActive
-
-        onClicked: directLookRequested()
-
-        // Right-click on the filename label opens this side's close menu. The handler only
-        // accepts the right button, so the left-button activation above (the direct look)
-        // never fires first: no view switch, no A/B flip and no drag can happen before the
-        // menu appears. It is also invisible to the chip's own Button handling, which only
-        // reacts to the left button.
-        TapHandler {
-            id: chipContextHandler
-
-            acceptedButtons: Qt.RightButton
-            gesturePolicy: TapHandler.DragThreshold
-
-            onTapped: function (eventPoint, button) {
-                sourceChip.openCloseMenu(eventPoint.position);
-            }
-        }
-
-        function openCloseMenu(position) {
-            closeMenu.popup(sourceChip, position);
-            return true;
-        }
-
-        contentItem: Row {
-            id: sourceChipLabel
-
-            spacing: Theme.spaceMicro
-            leftPadding: 0
-
-            Rectangle {
-                id: sourceBadge
-
-                width: 18
-                height: 18
-                radius: Theme.radiusMicro
-                // The badge carries the slot's identity colour (dark source ground, source
-                // letter); the card body stays neutral so a chip never reads as a second
-                // task-tab language.
-                color: sourceChip.isDisplayed ? sourceChip.sourceAccent : (sourceChip.isSecondary ? Theme.sourceBBackground : Theme.sourceABackground)
-                anchors.verticalCenter: parent.verticalCenter
-
-                Text {
-                    anchors.centerIn: parent
-                    text: sourceChip.isSecondary ? "B" : "A"
-                    color: sourceChip.isDisplayed ? Theme.sourceInk : sourceChip.sourceAccent
-                    font.pixelSize: Theme.fontSecondary
-                    font.weight: Font.Bold
-                }
-            }
-
-            Text {
-                id: sourceName
-
-                text: sourceChip.chipTitle
-                color: sourceChip.enabled ? (sourceChip.isDisplayed ? Theme.primaryText : Theme.secondaryText) : Theme.disabledText
-                font.pixelSize: Theme.fontSecondary
-                elide: Text.ElideMiddle
-                width: Math.min(implicitWidth, control.compactChrome ? Math.max(0, sourceChip.width - sourceChip.nameInset) : 150)
-                anchors.verticalCenter: parent.verticalCenter
-
-                HoverHandler {
-                    id: chipTitleHover
-                }
-
-                VcsToolTip {
-                    visible: chipTitleHover.hovered && sourceChip.chipPath.length > 0
-                    text: sourceChip.chipPath
-                }
-            }
-        }
-
-        background: Rectangle {
-            radius: Theme.radiusSubtle
-            color: {
-                if (!sourceChip.enabled)
-                    return "transparent";
-                // The side the canvas is showing reuses the quiet active ground the mode
-                // chips use; the resting card is a neutral file row, never a dyed pill.
-                if (sourceChip.isDisplayed)
-                    return Theme.controlChecked;
-                if (sourceChip.down)
-                    return Theme.fluentPressed;
-                if (sourceChip.hovered)
-                    return Theme.fluentHover;
-                return Theme.raisedPanel;
-            }
-            border.width: 1
-            border.color: sourceChip.hovered && !sourceChip.isDisplayed ? Theme.controlBorder : "transparent"
-        }
-
-        // One still image replaces this side. Multi-URL and non-image drags are rejected so
-        // they keep the workspace-level open/append drop semantics.
-        DropArea {
-            id: chipDropArea
-
-            objectName: (sourceChip.isSecondary ? "imageSourceChipDropAreaB" : "imageSourceChipDropAreaA")
-            anchors.fill: parent
-            onEntered: drag => {
-                if (!drag.hasUrls || drag.urls.length !== 1 || !control.isImageFileUrl(drag.urls[0]))
-                    drag.accepted = false;
-            }
-            onDropped: drop => {
-                drop.acceptProposedAction();
-                sourceChip.replaceDropped(drop.urls[0]);
-            }
-        }
-
-        // I0x: this side's close menu. The same VcsMenu component the rest of the shell
-        // uses, so the popup, focus and keyboard behaviour stay one contract. Every row is
-        // addressed through the chip that owns the side, never through a display position.
-        VcsMenu {
-            id: closeMenu
-
-            objectName: (sourceChip.isSecondary ? "imageSourceChipCloseMenuB" : "imageSourceChipCloseMenuA")
-            // Closing is only meaningful while this side actually holds an image.
-            enabled: sourceChip.isSecondary ? control.hasSecondary : control.hasPrimary
-
-            onClosed: {
-                // The menu took the keyboard while it was open; hand it back to the
-                // workspace so Space/T and the other review shortcuts work immediately.
-                Qt.callLater(() => control.forceActiveFocus());
-            }
-
-            VcsMenuItem {
-                objectName: (sourceChip.isSecondary ? "imageCloseSecondaryAction" : "imageClosePrimaryAction")
-                text: sourceChip.isSecondary ? qsTr("关闭此图片（B）") : qsTr("关闭此图片（A）")
-                enabled: closeMenu.enabled
-                onTriggered: {
-                    closeMenu.close();
-                    sourceChip.closeRequested();
-                }
-            }
-            VcsMenuItem {
-                objectName: (sourceChip.isSecondary ? "imageCloseSecondaryReason" : "imageClosePrimaryReason")
-                // Never leave the user without a reason: an edit session with unsaved
-                // changes refuses the close instead of dropping the work silently.
-                visible: control.closeSideBlockedReason.length > 0
-                enabled: false
-                text: control.closeSideBlockedReason
-                contentItem: Text {
-                    text: control.closeSideBlockedReason
-                    wrapMode: Text.Wrap
-                    color: Theme.mutedText
-                    font.pixelSize: Theme.fontSecondary
-                    verticalAlignment: Text.AlignVCenter
-                }
-            }
-        }
-
-        Rectangle {
-            objectName: (sourceChip.isSecondary ? "imageSourceChipDropHintB" : "imageSourceChipDropHintA")
-            visible: sourceChip.dropHovered
-            anchors.fill: parent
-            radius: Theme.radiusLarge
-            color: Theme.dropScrim
-            border.color: sourceChip.sourceBorder
-            border.width: 2
-
-            Text {
-                anchors.centerIn: parent
-                text: qsTr("松开替换 %1").arg(sourceChip.isSecondary ? "B" : "A")
-                color: Theme.primaryText
-                font.pixelSize: Theme.fontSecondary
-                font.weight: Font.DemiBold
-            }
-        }
-    }
-
     // Glass chip for the bottom-left view-command HUD: the same material and metrics as the
     // video viewport's viewCommandRow so both workspaces keep one muscle memory.
     component HudCommandButton: ReviewActionButton {
@@ -2952,6 +2750,16 @@ Rectangle {
                         visible: control.hasPrimary
                         chipTitle: control.imageTitle(control.imageReview.primaryPath, control.imageReview.secondaryPath)
                         chipPath: String((control.imageReview && control.imageReview.primaryPath) || "")
+                        hasPair: control.hasPair
+                        hasPrimary: control.hasPrimary
+                        hasSecondary: control.hasSecondary
+                        compareMode: control.compareMode
+                        singleViewShowSecondary: control.singleViewShowSecondary
+                        compactChrome: control.compactChrome
+                        editModeActive: control.editModeActive
+                        closeSideBlockedReason: control.closeSideBlockedReason
+                        isImageFileUrl: control.isImageFileUrl
+                        focusTarget: control
                         onDirectLookRequested: {
                             if (!control.canSwitchSingleSource)
                                 return;
@@ -2979,6 +2787,16 @@ Rectangle {
                         visible: control.hasSecondary
                         chipTitle: control.imageTitle(control.imageReview.secondaryPath, control.imageReview.primaryPath)
                         chipPath: String((control.imageReview && control.imageReview.secondaryPath) || "")
+                        hasPair: control.hasPair
+                        hasPrimary: control.hasPrimary
+                        hasSecondary: control.hasSecondary
+                        compareMode: control.compareMode
+                        singleViewShowSecondary: control.singleViewShowSecondary
+                        compactChrome: control.compactChrome
+                        editModeActive: control.editModeActive
+                        closeSideBlockedReason: control.closeSideBlockedReason
+                        isImageFileUrl: control.isImageFileUrl
+                        focusTarget: control
                         onDirectLookRequested: {
                             if (!control.canSwitchSingleSource)
                                 return;

@@ -318,6 +318,12 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 **行数口径更正**：此前台账里的 `ImageWorkspace.qml` 行数来自 `Measure-Object -Line`，它只数非空行；
 文件真实行数应看 `(Get-Content).Count`（本批前 7173 行、非空 6619 行）。后续台账统一记总行数。
 
+### CQ-01b 切片 6：A/B 身份芯片抽离（2026-12-01 第十三批）
+
+| 修复 | 证据 |
+|---|---|
+| `ImageSourceChip`（224 行：徽标、文件名、直看点击、单侧关闭菜单、拖放替换面）移入独立文件。工作区传入 10 个显式属性（`hasPair/hasPrimary/hasSecondary/compareMode/singleViewShowSecondary/compactChrome/editModeActive/closeSideBlockedReason/isImageFileUrl/focusTarget`），关闭菜单后的焦点归还走 `focusTarget` 而不是 `control.forceActiveFocus()`。芯片仍用 `directLookRequested/replaceDropped/closeRequested` 三个信号表达意图，两个实例各自绑定，因此不会把一侧的关闭落到另一侧。`ImageWorkspace.qml` 总行数 7066 → 6884。 | `ui.ImageWorkspaceManual` 通过；受影响的图像/拖放/芯片合同用例 52/52；QML format/lint 通过。 |
+
 ### 快捷键帮助在小窗口不可达（2026-12-01 第十批，已修）
 
 | 修复 | 证据 |
