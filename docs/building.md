@@ -175,6 +175,9 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex '^ui[.]player_osc$'
   实测同一函数 467–509 ms（整套 19–21 s）。C++ 用例本来就按 gtest 拆成独立 CTest 名，直接用
   `-TestRegex 'ui.<Suite>.<Case>'` 即可（`MainQmlContractTests` 单例约 10 s）。`-TestFunction`
   只用于迭代；结束时仍跑受影响套件全量，交付门禁不因此减少。
+
+  Windows 下，Qt Quick 测试将断言详情写入标准错误。整套失败时，终端及
+  `out/build/<preset>/Testing/Temporary/LastTest.log` 会保留失败函数、断言和位置。
 - **陈旧依赖记录（每次构建都重编同一批对象）**：`sccache` 命中时编译器不会重放
   `/showIncludes`，头文件搬家后 Ninja 的依赖记录会继续指向已不存在的路径，相关对象因此
   “永远脏”。实测症状：连续三次 `-Preset dev` 都重编 15 个对象、重链 14 个 EXE 并重生成

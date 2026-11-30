@@ -606,4 +606,9 @@ foreach(dvs_sidebar_style IN ITEMS Basic Windows)
             ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=${dvs_sidebar_style};QSG_RENDER_LOOP=basic"
     )
 endforeach()
+
+# Windows GUI test runners can send assertion details to the debugger even when CTest
+# captures their output. Keep those details in LastTest.log and --output-on-failure.
+get_property(dvs_ui_registered_tests DIRECTORY PROPERTY TESTS)
+set_property(TEST ${dvs_ui_registered_tests} APPEND PROPERTY ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1")
 endif()
