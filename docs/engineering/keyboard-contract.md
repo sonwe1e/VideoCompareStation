@@ -26,6 +26,13 @@
   标题行固定，只有条目滚动。
 - 菜单：Up/Down 导航并滚动，Esc 关闭，关闭后焦点归还；高度按**窗口**封顶（不是父项高度）。
 
+### Escape 审计（第五十七批）
+
+全仓 `Key_Escape` / `CloseOnEscape` 逐项核对：ClipExport、DropConfirmation、FileAssociation、ImageEditDialogs、
+SampleExport、ShortcutHelp、ToolbarCombo、Main 的弹层都声明 `CloseOnEscape`；菜单用 Qt 默认的
+`CloseOnEscape`；图片工作区的 Esc 关闭窄窗详情、取消裁剪，侧栏 Esc 清空键盘游标。
+**唯一例外**是 `IssueNoteDialog`（`NoAutoClose` + 字段内 Esc = “留空记录”），这是刻意设计，已在文件头注释说明。
+
 ## 4. 断言在哪里
 
 | 规则 | 用例 |
