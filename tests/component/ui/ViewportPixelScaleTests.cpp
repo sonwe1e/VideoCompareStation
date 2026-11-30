@@ -644,9 +644,9 @@ TEST_F(ViewportPixelScaleTests, AnalysisAndViewActionsShareTheAvailableCanvas) {
     viewport->setParentItem(window_->contentItem());
     window_->show();
 
-    // Canvas widths below are the actual docked/undocked widths inside a 960 px window,
-    // and the minimum dockable canvas with wipe's extra orientation action.
-    for (const int width : {678, 600, 932}) {
+    // Include the narrow standalone canvas, the minimum dockable canvas with wipe's
+    // extra action, and the docked/undocked widths inside a 960 px window.
+    for (const int width : {300, 400, 678, 600, 932}) {
         SCOPED_TRACE(width);
         window_->resize(width, 480);
         viewport->setSize(QSizeF{static_cast<qreal>(width), 480});
@@ -663,11 +663,20 @@ TEST_F(ViewportPixelScaleTests, AnalysisAndViewActionsShareTheAvailableCanvas) {
             SCOPED_TRACE(item->objectName().toStdString());
             ASSERT_TRUE(item->isVisible());
             const auto bounds = item->mapRectToItem(viewport, item->boundingRect());
-            EXPECT_TRUE(safeArea.contains(bounds));
+            EXPECT_TRUE(safeArea.contains(bounds))
+                << "x=" << bounds.x() << ", right=" << bounds.right();
             for (const auto& previous : occupied) {
                 EXPECT_FALSE(bounds.intersects(previous));
             }
             occupied.push_back(bounds);
+        }
+        const auto* const scaleReadout = qobject_cast<QQuickItem*>(label_);
+        ASSERT_NE(scaleReadout, nullptr);
+        EXPECT_TRUE(badge_->boundingRect().contains(
+            scaleReadout->mapRectToItem(badge_, scaleReadout->boundingRect())));
+        EXPECT_FALSE(scaleReadout->property("truncated").toBool());
+        if (width >= 400) {
+            EXPECT_DOUBLE_EQ(grid->x() - (filter->x() + filter->width()), 8.0);
         }
         if (width == 932) {
             EXPECT_DOUBLE_EQ(occupied.front().bottom(), occupied.back().bottom());
@@ -851,6 +860,39 @@ TEST_F(ViewportPixelScaleTests, PixelReadoutShowsPerSourceRowsAndDropsStaleDeliv
     EXPECT_EQ(batches(), settled);
 }
 
+TEST_F(ViewportPixelScaleTests, LeavingTheViewportRetiresOnlyThePreviousHoverRequest) {
+    setSources({source(16, 9)});
+    surface_->publishPresentedFrameIdentity(true, 7U, 3U, 1U);
+    auto* const navigation = root_->findChild<QQuickItem*>(QStringLiteral("viewportNavigation"));
+    ASSERT_NE(navigation, nullptr);
+    const auto hover = [this] {
+        return QMetaObject::invokeMethod(
+            root_.get(), "handleNavigationMove", Q_ARG(QVariant, 399), Q_ARG(QVariant, 299));
+    };
+    const auto batches = [this] { return root_->property("pixelReadoutBatchesIssued").toInt(); };
+    ASSERT_TRUE(hover());
+    ASSERT_EQ(batches(), 1);
+    ASSERT_TRUE(QMetaObject::invokeMethod(navigation, "exited"));
+    ASSERT_FALSE(root_->property("pixelReadoutPositionValid").toBool());
+    ASSERT_TRUE(hover());
+    EXPECT_EQ(batches(), 2);
+    ASSERT_TRUE(hover());
+    EXPECT_EQ(batches(), 2);
+
+    root_->setProperty("chromeVisible", false);
+    ASSERT_TRUE(hover());
+    surface_->publishPresentedFrameIdentity(true, 8U, 3U, 1U);
+    ASSERT_TRUE(hover());
+    EXPECT_EQ(batches(), 2);
+    root_->setProperty("chromeVisible", true);
+    ASSERT_TRUE(hover());
+    EXPECT_EQ(batches(), 3);
+    root_->setProperty("visible", false);
+    ASSERT_TRUE(hover());
+    surface_->publishPresentedFrameIdentity(true, 9U, 3U, 1U);
+    EXPECT_EQ(batches(), 3);
+}
+
 // The readout answers for the frame on screen. A delivery that describes another frame set (a
 // seek or a source switch happened between the request and the answer) is dropped rather than
 // shown next to the current position, a value that outlived its frame is labelled frozen instead
@@ -982,6 +1024,27 @@ TEST_F(ViewportPixelScaleTests, PixelReadoutValidatesFrameIdentityAndLabelsFroze
     EXPECT_EQ(rowText(),
               QStringLiteral(
                   "像素 (8, 4)  Y 200  Cb 90  Cr 180  NV12 8-bit 范围未知 来源 yuv444p 已转换"));
+
+    // The replacement happens to have the same frame number and pixel coordinate.
+    const int previousBatches = root_->property("pixelReadoutBatchesIssued").toInt();
+    ASSERT_TRUE(root_->setProperty("sourceEpoch", 4));
+    move(399, 299);
+    EXPECT_FALSE(plate->isVisible());
+    EXPECT_EQ(root_->property("pixelReadoutBatchesIssued").toInt(), previousBatches);
+    deliver(validResult(9U, 3U, 1U));
+    EXPECT_EQ(rowText(), QStringLiteral("读取中…"));
+    present(9U, 4U, 1U);
+    move(399, 299);
+    EXPECT_TRUE(plate->isVisible());
+    EXPECT_EQ(rowText(), QStringLiteral("读取中…"));
+    deliver(validResult(9U, 3U, 1U));
+    EXPECT_EQ(rowText(), QStringLiteral("读取中…"));
+    deliver(QVariantMap{{QStringLiteral("valid"), false},
+                        {QStringLiteral("slot"), 0},
+                        {QStringLiteral("reason"), QStringLiteral("missing-slot")}});
+    EXPECT_EQ(rowText(), QStringLiteral("该源无帧"));
+    present(10U, 4U, 1U);
+    EXPECT_EQ(rowText(), QStringLiteral("读取中…"));
 }
 
 TEST_F(ViewportPixelScaleTests, PixelReadoutRejectsReplacedRequestsAndEveryIdentityDimension) {
@@ -1478,6 +1541,125 @@ TEST_F(ViewportPixelScaleTests, RoiSelectButtonArmsMarqueeWhilePlainDragStaysPan
     EXPECT_FALSE(root_->property("roiSelectMode").toBool());
     EXPECT_EQ(navigation->property("cursorShape").toInt(), static_cast<int>(Qt::ArrowCursor));
     EXPECT_FALSE(roiButton->property("checked").toBool());
+}
+
+TEST_F(ViewportPixelScaleTests, ThreeSourcePixelReadoutFitsNarrowCanvasAndLongFrozenValues) {
+    auto info = source(16384, 16384);
+    info.insert(QStringLiteral("pixelFormat"), QStringLiteral("yuv444p10le"));
+    info.insert(QStringLiteral("colorRange"), QStringLiteral("Limited"));
+    setSources({info, info, info});
+    auto* const viewport = qobject_cast<QQuickItem*>(root_.get());
+    auto* const plate = root_->findChild<QQuickItem*>(QStringLiteral("viewportPixelReadoutPlate"));
+    ASSERT_NE(viewport, nullptr);
+    ASSERT_NE(plate, nullptr);
+    window_ = std::make_unique<QQuickWindow>();
+    viewport->setParentItem(window_->contentItem());
+    window_->show();
+    surface_->zoomAt(0.5, 0.5, 3.0);
+    ASSERT_GT(surface_->viewScale(), 1.0);
+    surface_->publishPresentedFrameIdentity(true, 123455U, 1U, 1U);
+    const QVariantMap point{{QStringLiteral("insideContent"), true},
+                            {QStringLiteral("sourceX"), 0.75},
+                            {QStringLiteral("sourceY"), 0.75}};
+    ASSERT_TRUE(
+        QMetaObject::invokeMethod(root_.get(), "issuePixelReadout", Q_ARG(QVariant, point)));
+    const auto deliver = [&](const int slot, const int frameId) {
+        const int luma = slot == 0 ? 0 : 1023;
+        const QVariantMap sample{
+            {QStringLiteral("requestId"), root_->property("pixelReadoutRequestId")},
+            {QStringLiteral("valid"), true},
+            {QStringLiteral("identityValid"), true},
+            {QStringLiteral("frameId"), frameId},
+            {QStringLiteral("sessionEpoch"), 1},
+            {QStringLiteral("playbackGeneration"), 1},
+            {QStringLiteral("slot"), slot},
+            {QStringLiteral("x"), 12288},
+            {QStringLiteral("y"), 12288},
+            {QStringLiteral("luma"), luma},
+            {QStringLiteral("cb"), 1023 - luma},
+            {QStringLiteral("cr"), luma},
+            {QStringLiteral("bitDepth"), 10}};
+        ASSERT_TRUE(QMetaObject::invokeMethod(
+            root_.get(), "acceptPixelProbeResult", Q_ARG(QVariant, sample)));
+    };
+    for (int slot = 0; slot < 3; ++slot) {
+        deliver(slot, 123455);
+    }
+    const auto directory = qEnvironmentVariable("DVS_REVIEW_EVIDENCE_DIR");
+    if (!directory.isEmpty()) {
+        ASSERT_TRUE(QDir().mkpath(directory));
+    }
+    for (const QSize size : {QSize{300, 360}, QSize{400, 284}, QSize{450, 320}, QSize{900, 450}}) {
+        const bool mixedFormats = size.width() == 400 || size.width() == 900;
+        auto otherInfo = info;
+        if (mixedFormats) {
+            otherInfo[QStringLiteral("pixelFormat")] = QStringLiteral("yuv422p10le");
+        }
+        root_->setProperty("sourceMediaInfo", QVariantList{info, otherInfo, info});
+        window_->resize(size);
+        viewport->setSize(size);
+        for (const bool frozen : {false, true}) {
+            SCOPED_TRACE(::testing::Message() << "canvas " << size.width() << " frozen " << frozen);
+            const bool mixedFrames = frozen && size.width() == 900;
+            if (mixedFrames) {
+                // Only B has returned the next frame when playback freezes the readout.
+                surface_->publishPresentedFrameIdentity(true, 123456U, 1U, 1U);
+                deliver(1, 123456);
+            }
+            root_->setProperty("playbackActive", frozen);
+            QCoreApplication::processEvents();
+            static_cast<void>(window_->grabWindow());
+            const QImage capture = window_->grabWindow();
+            ASSERT_TRUE(plate->isVisible());
+            ASSERT_FALSE(capture.isNull());
+            if (!directory.isEmpty()) {
+                EXPECT_TRUE(capture.save(
+                    QDir(directory).filePath(QStringLiteral("pixel-readout-%1-%2.png")
+                                                 .arg(size.width())
+                                                 .arg(frozen ? "frozen" : "current"))));
+            }
+            const QRectF card = plate->mapRectToItem(viewport, plate->boundingRect());
+            EXPECT_TRUE(viewport->boundingRect().contains(card));
+            QList<QQuickItem*> pending = plate->childItems();
+            QStringList texts;
+            while (!pending.isEmpty()) {
+                QQuickItem* const item = pending.takeLast();
+                if (!item->isVisible()) {
+                    continue;
+                }
+                pending.append(item->childItems());
+                const QString text = item->property("text").toString();
+                if (text.isEmpty() || item->metaObject()->indexOfProperty("truncated") < 0) {
+                    continue;
+                }
+                SCOPED_TRACE(text.toStdString());
+                texts.push_back(text);
+                EXPECT_FALSE(item->property("truncated").toBool());
+                EXPECT_TRUE(plate->boundingRect()
+                                .adjusted(-0.5, -0.5, 0.5, 0.5)
+                                .contains(item->mapRectToItem(plate, item->boundingRect())));
+                EXPECT_LE(item->property("contentWidth").toReal(), item->width() + 1.0);
+            }
+            for (const QString& sourceLabel :
+                 {QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C")}) {
+                EXPECT_TRUE(texts.contains(sourceLabel));
+            }
+            EXPECT_EQ(texts.count(QStringLiteral("(12288, 12288)")), 3);
+            EXPECT_EQ(texts.filter(QStringLiteral("Y 1023  Cb 0  Cr 1023")).size(), 2);
+            EXPECT_EQ(texts.filter(QStringLiteral("来源 yuv444p10le 已转换")).size(),
+                      mixedFormats ? 2 : 1);
+            EXPECT_EQ(texts.filter(QStringLiteral("来源 yuv422p10le 已转换")).size(),
+                      mixedFormats ? 1 : 0);
+            if (frozen) {
+                EXPECT_EQ(texts.filter(QStringLiteral("冻结于第 123456 帧")).size(),
+                          mixedFrames ? 2 : 1);
+                EXPECT_EQ(texts.filter(QStringLiteral("冻结于第 123457 帧")).size(),
+                          mixedFrames ? 1 : 0);
+            } else {
+                EXPECT_EQ(texts.count(QStringLiteral("Δ +1023 -1023 +1023")), 2);
+            }
+        }
+    }
 }
 
 // I02: the transparent HUD plates sit above the canvas but must never consume a pointer

@@ -6005,6 +6005,7 @@ ApplicationWindow {
         sourceParentLabels: root.controller ? root.controller.sourceParentLabels : []
         sourceFullPaths: root.controller ? root.controller.sourceFullPaths : []
         sourceMediaInfo: root.sourceMediaInfo
+        sourceEpoch: root.videoSessionEpoch
         differencePeekActive: root.differencePeekActive
         differencePeekLocked: root.differencePeekLocked
         differencePeekTargetLabel: root.differencePeekTargetLabel

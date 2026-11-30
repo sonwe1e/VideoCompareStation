@@ -167,6 +167,8 @@ Rectangle {
     // next to the wrong position; a value that survives while the frame moved on is labelled
     // frozen instead of being passed off as current.
     property bool pixelReadoutPositionValid: false
+    property real sourceEpoch: -1
+    readonly property bool pixelReadoutEnabled: visible && chromeVisible && !overlayVisible && sourceCount > 0
     property real pixelReadoutSourceX: 0
     property real pixelReadoutSourceY: 0
     property var pixelReadoutExpected: ({})
@@ -217,7 +219,10 @@ Rectangle {
     // centred banner never covers a panel's identity label.
     readonly property real stageBannerTop: control.chromeVisible ? 62 : 12
     // Keep the sampling tools together when the dock or the wipe action shortens their row.
-    readonly property bool wrapSamplingTools: videoFilterBadge.visible && viewCommandRow.x + viewCommandRow.width + 8 + pixelScaleBadge.width + 8 + videoFilterBadge.width + 8 + pixelGridButton.width > width - 12
+    readonly property real samplingRowPreferredWidth: pixelScaleBadge.preferredWidth + videoFilterBadge.width + pixelGridButton.width + 16
+    readonly property bool wrapSamplingTools: videoFilterBadge.visible && viewCommandRow.x + viewCommandRow.width + 8 + samplingRowPreferredWidth > width - 12
+    readonly property bool tightSamplingRow: samplingRowPreferredWidth > width - 24
+    readonly property real samplingGap: tightSamplingRow ? 4 : 8
     readonly property Item topActionRow: wrapSamplingTools ? pixelScaleBadge : viewCommandRow
     readonly property Item topControlRow: analysisChrome.visible && analysisChrome.y < topActionRow.y ? analysisChrome : topActionRow
     readonly property real bottomControlsInset: control.height - topControlRow.y
@@ -268,6 +273,8 @@ Rectangle {
         // Reveal normally, pan/track readouts as before. A press that is still down counts as
         // interactive, so a pan keeps the controls up.
         control.oscRevealRequested(viewportNavigation.pressed || control.roiSelecting);
+        if (!control.pixelReadoutEnabled && !viewportNavigation.pressed && !control.roiSelecting)
+            return;
         const point = control.panelPoint(x, y);
         if (control.roiSelecting) {
             control.roiCurrentX = x;
@@ -291,16 +298,12 @@ Rectangle {
     // the readout is on-demand numeric review, and a moving cursor must not add readbacks to the
     // render loop while frames stream.
     function issuePixelReadout(point) {
-        const usable = Boolean(point) && Boolean(point.insideContent) && point.sourceX !== undefined && point.sourceY !== undefined && control.sourceCount > 0 && !control.overlayVisible;
-        const wasUsable = control.pixelReadoutPositionValid;
-        control.pixelReadoutPositionValid = usable;
-        if (!usable) {
-            control.pixelReadoutIssuedKey = null;
-            // Retiring the readout also drops its in-flight readback instead of letting it run.
-            if (wasUsable)
-                dualVideoSurface.cancelSourcePixelProbes();
+        const sessionMatches = control.sourceEpoch < 0 || !dualVideoSurface.presentedFrameValid || control.sourceEpoch === dualVideoSurface.presentedSessionEpoch;
+        if (!control.pixelReadoutEnabled || !point?.insideContent || point.sourceX === undefined || point.sourceY === undefined || !sessionMatches) {
+            retirePixelReadout();
             return;
         }
+        control.pixelReadoutPositionValid = true;
         control.pixelReadoutSourceX = Number(point.sourceX);
         control.pixelReadoutSourceY = Number(point.sourceY);
         control.pixelReadoutExpected = expectedPixelsForPosition(control.pixelReadoutSourceX, control.pixelReadoutSourceY);
@@ -308,6 +311,18 @@ Rectangle {
             return;
         }
         issueProbesForAllSlots();
+    }
+
+    function retirePixelReadout() {
+        control.pixelReadoutPositionValid = false;
+        cancelPixelReadout();
+    }
+
+    function cancelPixelReadout() {
+        if (control.pixelReadoutIssuedKey !== null) {
+            control.pixelReadoutIssuedKey = null;
+            dualVideoSurface.cancelSourcePixelProbes();
+        }
     }
 
     function issueProbesForAllSlots() {
@@ -378,7 +393,7 @@ Rectangle {
             return;
         if (result.requestId === undefined || Number(result.requestId) !== control.pixelReadoutRequestId || result.identityValid === undefined)
             return;
-        if (probeResultIdentityKey(result) !== presentedIdentityKey())
+        if ((result.valid && !result.identityValid) || probeResultIdentityKey(result) !== presentedIdentityKey())
             return;
         const slot = Number(result.slot);
         const expected = control.pixelReadoutExpected[slot];
@@ -411,8 +426,18 @@ Rectangle {
         return !["nv12", "p010le", "yuv420p", "yuv420p10le"].includes(format);
     }
 
-    function pixelReadoutRowText(slot) {
+    function pixelReadoutSample(slot) {
         const result = control.pixelReadoutResults[slot];
+        if (!result)
+            return null;
+        if (result.valid)
+            return dualVideoSurface.presentedFrameValid && result.sessionEpoch === dualVideoSurface.presentedSessionEpoch ? result : null;
+        // A failed read only describes its request. A later frame or pixel may be readable.
+        return !control.playbackActive && result.requestId === control.pixelReadoutRequestId && probeResultIdentityKey(result) === presentedIdentityKey() ? result : null;
+    }
+
+    function pixelReadoutRowText(slot) {
+        const result = control.pixelReadoutSample(slot);
         const info = slot < control.sourceMediaInfo.length ? control.sourceMediaInfo[slot] : null;
         if (!info)
             return qsTr("无元数据");
@@ -430,24 +455,14 @@ Rectangle {
                 return qsTr("读取失败");
             return qsTr("超出画面");
         }
-        const depth = Number(result.bitDepth) > 0 ? qsTr("%1-bit").arg(Number(result.bitDepth)) : "";
-        const range = info.colorRange ? String(info.colorRange) : qsTr("范围未知");
-        const converted = control.pixelReadoutConverted(info) ? qsTr("已转换") : "";
-        const normalizedFormat = Number(result.bitDepth) === 10 ? "P010" : "NV12";
-        const sourceFormat = info.pixelFormat ? qsTr("来源 %1").arg(String(info.pixelFormat)) : qsTr("来源格式未知");
-        const meta = [normalizedFormat, depth, range, sourceFormat, converted].filter(part => part.length > 0).join(" ");
-        const values = qsTr("像素 (%1, %2)  Y %3  Cb %4  Cr %5%6").arg(Number(result.x)).arg(Number(result.y)).arg(Number(result.luma)).arg(Number(result.cb)).arg(Number(result.cr)).arg(meta.length > 0 ? "  " + meta : "");
+        const values = qsTr("像素 %1  %2  %3").arg(control.pixelReadoutCoordText(slot)).arg(control.pixelReadoutValuesText(slot, false)).arg(control.pixelReadoutFormatText(slot));
         if (control.probeResultIsCurrent(result))
             return values;
         return qsTr("冻结于第 %1 帧 · %2").arg(Number(result.frameId) + 1).arg(values);
     }
 
-    // Phase-3 table decomposition of the same data. pixelReadoutRowText() stays the legacy
-    // full string (the C++ contract suite invokes it directly and asserts exact substrings);
-    // the helpers below feed the aligned micro-table's columns.
     function pixelReadoutHasValidSample(slot) {
-        const result = control.pixelReadoutResults[slot];
-        return Boolean(result) && Boolean(result.valid);
+        return Boolean(control.pixelReadoutSample(slot)?.valid);
     }
 
     function pixelReadoutCoordText(slot) {
@@ -457,11 +472,11 @@ Rectangle {
         return "(" + Number(result.x) + ", " + Number(result.y) + ")";
     }
 
-    function pixelReadoutValuesText(slot) {
+    function pixelReadoutValuesText(slot, showFrozen = true) {
         if (!control.pixelReadoutHasValidSample(slot))
             return "";
         const result = control.pixelReadoutResults[slot];
-        const frozenPrefix = control.probeResultIsCurrent(result) ? "" : qsTr("冻结于第 %1 帧 · ").arg(Number(result.frameId) + 1);
+        const frozenPrefix = !showFrozen || control.probeResultIsCurrent(result) ? "" : qsTr("冻结于第 %1 帧 · ").arg(Number(result.frameId) + 1);
         return frozenPrefix + qsTr("Y %1  Cb %2  Cr %3").arg(Number(result.luma)).arg(Number(result.cb)).arg(Number(result.cr));
     }
 
@@ -506,7 +521,7 @@ Rectangle {
         return "Δ " + signed(Number(mine.luma) - Number(base.luma)) + " " + signed(Number(mine.cb) - Number(base.cb)) + " " + signed(Number(mine.cr) - Number(base.cr));
     }
 
-    function pixelReadoutFormatText(slot) {
+    function pixelReadoutFormatText(slot, sourceSeparator = " ") {
         if (!control.pixelReadoutHasValidSample(slot))
             return "";
         const result = control.pixelReadoutResults[slot];
@@ -518,31 +533,38 @@ Rectangle {
         const converted = control.pixelReadoutConverted(info) ? qsTr("已转换") : "";
         const normalizedFormat = Number(result.bitDepth) === 10 ? "P010" : "NV12";
         const sourceFormat = info.pixelFormat ? qsTr("来源 %1").arg(String(info.pixelFormat)) : qsTr("来源格式未知");
-        return [normalizedFormat, depth, range, sourceFormat, converted].filter(part => part.length > 0).join(" ");
+        const plane = [normalizedFormat, depth, range].filter(part => part.length > 0).join(" ");
+        return plane + sourceSeparator + [sourceFormat, converted].filter(part => part.length > 0).join(" ");
     }
 
     // A paused frame step keeps the parked cursor's values current; during playback the
     // readout freezes instead of adding readbacks to every presented frame.
     function refreshPixelReadoutAfterFrameChange() {
-        if (control.playbackActive || !control.pixelReadoutPositionValid)
+        if (control.playbackActive || !control.pixelReadoutEnabled)
             return;
-        issueProbesForAllSlots();
+        if (viewportNavigation && viewportNavigation.containsMouse)
+            issuePixelReadout(control.panelPoint(viewportNavigation.mouseX, viewportNavigation.mouseY));
+        else if (control.pixelReadoutPositionValid)
+            issueProbesForAllSlots();
     }
 
     onPlaybackActiveChanged: {
         if (control.playbackActive) {
-            dualVideoSurface.cancelSourcePixelProbes();
-            control.pixelReadoutIssuedKey = null;
+            cancelPixelReadout();
         } else {
             refreshPixelReadoutAfterFrameChange();
         }
     }
-    onOverlayVisibleChanged: {
-        if (overlayVisible) {
-            pixelReadoutPositionValid = false;
-            pixelReadoutIssuedKey = null;
-            dualVideoSurface.cancelSourcePixelProbes();
-        }
+    onPixelReadoutEnabledChanged: {
+        if (!pixelReadoutEnabled)
+            retirePixelReadout();
+        else
+            Qt.callLater(control.refreshPixelReadoutAfterFrameChange);
+    }
+    onSourceEpochChanged: {
+        pixelReadoutResults = {};
+        retirePixelReadout();
+        Qt.callLater(control.refreshPixelReadoutAfterFrameChange);
     }
 
     function sourceFilename(slot) {
@@ -670,18 +692,14 @@ Rectangle {
             onDifferenceSuppressedChanged: {
                 // The GT can have another aspect ratio or rotation. The parked hover belonged
                 // to the previous canvas geometry; retire it until the next pointer mapping.
-                control.pixelReadoutPositionValid = false;
-                control.pixelReadoutIssuedKey = null;
-                dualVideoSurface.cancelSourcePixelProbes();
+                control.retirePixelReadout();
             }
             onCanvasFocusSlotChanged: {
                 // Same rule as the GT peek: the focused source can have another aspect ratio
                 // or rotation, so the parked hover described the previous canvas geometry.
                 // Retire it until the next pointer mapping; the readout then re-maps through
                 // the single focus panel and cannot quote the wrong slot.
-                control.pixelReadoutPositionValid = false;
-                control.pixelReadoutIssuedKey = null;
-                dualVideoSurface.cancelSourcePixelProbes();
+                control.retirePixelReadout();
             }
         }
         // qmllint enable import unqualified unresolved-type
@@ -940,7 +958,7 @@ Rectangle {
             control.forceActiveFocus();
         }
         onPositionChanged: mouse => control.handleNavigationMove(mouse.x, mouse.y)
-        onExited: control.pixelReadoutPositionValid = false
+        onExited: control.retirePixelReadout()
         onReleased: mouse => {
             if (control.roiSelecting) {
                 const start = control.panelPoint(control.roiStartX, control.roiStartY);
@@ -1167,10 +1185,12 @@ Rectangle {
                 duration: motion.duration(Theme.animationBase)
             }
         }
-        height: 32
-        width: pixelScaleContents.implicitWidth + 18
-        leftPadding: 9
-        rightPadding: 9
+        readonly property real preferredWidth: scaleActionLabel.implicitWidth + 10 + pixelScaleLabel.implicitWidth + 18
+        readonly property bool stackReadout: scaleActionLabel.implicitWidth + pixelScaleContents.columnSpacing + pixelScaleLabel.implicitWidth > availableWidth
+        height: Math.max(32, pixelScaleContents.implicitHeight + 4)
+        width: control.tightSamplingRow ? Math.max(1, control.width - 24 - videoFilterBadge.width - pixelGridButton.width - 2 * control.samplingGap) : preferredWidth
+        leftPadding: control.tightSamplingRow ? 6 : 9
+        rightPadding: leftPadding
         topPadding: 0
         bottomPadding: 0
         x: control.wrapSamplingTools ? viewCommandRow.x : viewCommandRow.x + viewCommandRow.width + 8
@@ -1208,28 +1228,36 @@ Rectangle {
             return value > 0 && value < 1 ? "<1" : String(Math.round(value));
         }
 
-        contentItem: Row {
-            id: pixelScaleContents
+        contentItem: Item {
+            Grid {
+                id: pixelScaleContents
 
-            spacing: 10
-            Label {
-                text: pixelScaleBadge.text
-                color: control.primaryTextColor
-                font.pixelSize: Theme.fontCaption
-                font.weight: Font.DemiBold
                 anchors.verticalCenter: parent.verticalCenter
-            }
-            Label {
-                id: pixelScaleLabel
+                columns: pixelScaleBadge.stackReadout ? 1 : 2
+                columnSpacing: control.tightSamplingRow ? 4 : 10
+                rowSpacing: 0
 
-                objectName: "viewportPixelScaleLabel"
-                text: {
-                    const actual = pixelScaleBadge.pixelExact ? qsTr("100% 真实尺寸") : (pixelScaleBadge.uniformScale ? qsTr("画面 %1%").arg(pixelScaleBadge.percentText(pixelScaleBadge.effectivePercent)) : qsTr("横 %1% · 纵 %2%").arg(pixelScaleBadge.percentText(pixelScaleBadge.horizontalPercent)).arg(pixelScaleBadge.percentText(pixelScaleBadge.verticalPercent)));
-                    return pixelScaleBadge.targetReachable ? actual : actual + " · " + pixelScaleBadge.targetLimitText;
+                Label {
+                    id: scaleActionLabel
+
+                    text: pixelScaleBadge.text
+                    color: control.primaryTextColor
+                    font.pixelSize: Theme.fontCaption
+                    font.weight: Font.DemiBold
                 }
-                color: pixelScaleBadge.pixelExact ? Theme.success : control.mutedTextColor
-                font.pixelSize: Theme.fontCaption
-                anchors.verticalCenter: parent.verticalCenter
+                Label {
+                    id: pixelScaleLabel
+
+                    objectName: "viewportPixelScaleLabel"
+                    width: Math.min(implicitWidth, pixelScaleBadge.availableWidth)
+                    wrapMode: Text.Wrap
+                    text: {
+                        const actual = pixelScaleBadge.pixelExact ? qsTr("100% 真实尺寸") : (pixelScaleBadge.uniformScale ? qsTr("画面 %1%").arg(pixelScaleBadge.percentText(pixelScaleBadge.effectivePercent)) : qsTr("横 %1% · 纵 %2%").arg(pixelScaleBadge.percentText(pixelScaleBadge.horizontalPercent)).arg(pixelScaleBadge.percentText(pixelScaleBadge.verticalPercent)));
+                        return pixelScaleBadge.targetReachable ? actual : actual + " · " + pixelScaleBadge.targetLimitText;
+                    }
+                    color: pixelScaleBadge.pixelExact ? Theme.success : control.mutedTextColor
+                    font.pixelSize: Theme.fontCaption
+                }
             }
         }
         background: Rectangle {
@@ -1276,7 +1304,7 @@ Rectangle {
         bottomPadding: 0
         anchors {
             left: pixelScaleBadge.right
-            leftMargin: 8
+            leftMargin: control.samplingGap
             bottom: pixelScaleBadge.bottom
         }
 
@@ -1301,7 +1329,7 @@ Rectangle {
         enabled: control.sourceCount > 0
         z: 30
         anchors.left: videoFilterBadge.right
-        anchors.leftMargin: 8
+        anchors.leftMargin: control.samplingGap
         anchors.bottom: videoFilterBadge.bottom
         leftPadding: 9
         rightPadding: 9
@@ -1312,14 +1340,36 @@ Rectangle {
         onClicked: control.pixelGridEnabled = !control.pixelGridEnabled
     }
 
-    // Per-source frame-plane readout (1009 plan C slice 3): one row per session source, sampled
-    // at the hovered content position. The values are the YCbCr codes held in the frame planes
-    // the display path uses - the numeric review path; the picture itself is the display-converted
-    // viewing path. Those planes are the normalized NV12/P010 buffers, so a source that was not
-    // already 4:2:0 arrives resampled and its row says so. Presentation follows the image
-    // workspace's cursorPixel readout.
+    // Values come from the presented NV12/P010 planes at the hovered content position.
     Rectangle {
         id: pixelReadoutPlate
+
+        readonly property real contentWidthLimit: Math.max(1, control.width - 40)
+        readonly property string sharedFormat: {
+            if (control.sourceCount < 2)
+                return "";
+            const first = control.pixelReadoutFormatText(0);
+            for (let slot = 1; slot < control.sourceCount; ++slot) {
+                if (control.pixelReadoutFormatText(slot) !== first)
+                    return "";
+            }
+            return first;
+        }
+
+        readonly property string sharedFrozenFrame: {
+            if (control.sourceCount < 2)
+                return "";
+            const first = control.pixelReadoutSample(0);
+            if (!first?.valid)
+                return "";
+            const identity = control.probeResultIdentityKey(first);
+            for (let slot = 0; slot < control.sourceCount; ++slot) {
+                const result = control.pixelReadoutSample(slot);
+                if (!result?.valid || control.probeResultIdentityKey(result) !== identity || control.probeResultIsCurrent(result))
+                    return "";
+            }
+            return qsTr("冻结于第 %1 帧").arg(Number(first.frameId) + 1);
+        }
 
         objectName: "viewportPixelReadoutPlate"
         visible: control.chromeVisible && control.hudRevealed && control.pixelReadoutPositionValid && control.sourceCount > 0
@@ -1337,7 +1387,7 @@ Rectangle {
         color: Theme.oscGlass
         border.width: 1
         border.color: Theme.oscBorder
-        width: Math.min(parent.width - 24, pixelReadoutColumn.implicitWidth + 16)
+        width: Math.min(Math.max(0, parent.width - 24), pixelReadoutColumn.implicitWidth + 16)
         height: pixelReadoutColumn.implicitHeight + 12
         anchors {
             left: parent.left
@@ -1348,47 +1398,38 @@ Rectangle {
             // viewScale >= 1), so a plate hugging the row lands its centre in the bottom
             // letterbox for wide sources - and a drag starting there cannot pan (the press
             // never reaches content). The extra band restores the pre-merge clearance.
-            bottomMargin: 48
+            bottomMargin: Math.max(4, Math.min(48, control.topControlRow.y - pixelReadoutPlate.height - control.stageBannerTop))
         }
-        Accessible.name: qsTr("像素原始帧取值读数")
-        Accessible.description: qsTr("光标位置的帧平面 Y/Cb/Cr 取值，逐源显示；Δ 列为该源减去当前参考源的差值。")
+        Accessible.name: qsTr("视频像素读数")
+        Accessible.description: qsTr("逐源显示光标位置的 Y/Cb/Cr 码值。Δ 为该源与参考源的差值。")
 
-        // Fixed column widths measured on the widest value each column can carry, so digits
-        // changing under the cursor never make neighbouring columns jitter. The monospace
-        // family stays until the theme ships a mono font-stack token.
-        TextMetrics {
-            id: readoutCoordMetrics
+        // Reserve normal code widths so digits changing under the cursor leave columns aligned.
+        // Longer coordinates, frozen frame IDs and source metadata can wrap within each source.
+        FontMetrics {
+            id: monoMetrics
 
             font.family: Theme.fontFamilyMono
             font.pixelSize: Theme.fontCaption
-            text: "(4095, 4095)"
         }
-        TextMetrics {
-            id: readoutValuesMetrics
+        FontMetrics {
+            id: formatMetrics
 
-            font.family: Theme.fontFamilyMono
             font.pixelSize: Theme.fontCaption
-            text: qsTr("冻结于第 9999 帧 · Y 1023  Cb 1023  Cr 1023")
-        }
-        TextMetrics {
-            id: readoutDeltaMetrics
-
-            font.family: Theme.fontFamilyMono
-            font.pixelSize: Theme.fontCaption
-            text: "Δ +1023 +1023 +1023"
         }
 
         Column {
             id: pixelReadoutColumn
 
-            spacing: 3
-            anchors.centerIn: parent
+            spacing: Theme.spaceMicro
+            anchors.left: parent.left
+            anchors.leftMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
 
             Row {
                 spacing: 6
 
                 Text {
-                    text: qsTr("原始帧取值 Y/Cb/Cr")
+                    text: qsTr("像素读数 Y/Cb/Cr")
                     color: control.mutedTextColor
                     font.pixelSize: Theme.fontCaption
                     font.weight: Font.DemiBold
@@ -1410,8 +1451,15 @@ Rectangle {
 
                 VcsToolTip {
                     visible: pixelReadoutHeaderHover.hovered
-                    text: qsTr("光标位置的帧平面 Y/Cb/Cr 取值（数值审查路径）。\n读数是 NV12/P010 帧平面中的样本；来源的色度或位深可能在解码时已转换，逐行标出来源格式和「已转换」。\n画面本身经过显示转换（观看路径），两者不承诺一致。\n位深来自帧格式，Limited/Full 来自源元数据。\nΔ 列 = 该源 − 当前参考源（同一呈现帧、同一坐标下的差值）；无参考源或样本不完整时显示 —。\n播放中冻结读数并标出帧号；暂停后按呈现帧和光标位置重新取样。")
+                    text: qsTr("读数取自当前呈现帧的 NV12 或 P010 平面。若解码改变了色度格式或位深，会显示来源格式和「已转换」。\n位深取自帧格式，Limited/Full 取自来源元数据。\nΔ 为同一呈现帧、同一位置上该源减去参考源的码值。无法求差时显示 —。\n播放中保留上次读数并标出帧号，暂停后按当前光标位置重新取样。")
                 }
+            }
+
+            Text {
+                visible: pixelReadoutPlate.sharedFrozenFrame.length > 0
+                text: pixelReadoutPlate.sharedFrozenFrame
+                color: control.primaryTextColor
+                font.pixelSize: Theme.fontCaption
             }
 
             Repeater {
@@ -1431,9 +1479,11 @@ Rectangle {
                     objectName: "pixelReadoutRowText"
                     readonly property bool hasValidSample: control.pixelReadoutHasValidSample(pixelReadoutRow.index)
 
-                    spacing: 8
+                    spacing: 6
 
                     Rectangle {
+                        id: sourceBadge
+
                         width: 18
                         height: 15
                         radius: 3
@@ -1449,60 +1499,85 @@ Rectangle {
                             font.pixelSize: Theme.fontCaption
                         }
                     }
-                    Text {
-                        // Coordinates: fixed width, left aligned.
-                        width: readoutCoordMetrics.advanceWidth
-                        text: control.pixelReadoutCoordText(pixelReadoutRow.index)
-                        color: control.mutedTextColor
-                        font.pixelSize: Theme.fontCaption
-                        font.family: Theme.fontFamilyMono
-                    }
-                    Text {
-                        // Y / Cb / Cr values (with the frozen marker when the sample outlived
-                        // its frame); unavailable rows keep the legacy wording in this column.
-                        width: pixelReadoutRow.hasValidSample ? readoutValuesMetrics.advanceWidth : Math.min(implicitWidth, readoutValuesMetrics.advanceWidth + readoutDeltaMetrics.advanceWidth)
-                        elide: Text.ElideRight
-                        text: pixelReadoutRow.hasValidSample ? control.pixelReadoutValuesText(pixelReadoutRow.index) : control.pixelReadoutRowText(pixelReadoutRow.index)
-                        color: control.primaryTextColor
-                        font.pixelSize: Theme.fontCaption
-                        font.family: Theme.fontFamilyMono
-                    }
-                    Text {
-                        // Delta vs the reference source; "—" while the pair is not comparable
-                        // (no reference, undelivered side, stale sample, or differing bit
-                        // depth / colour range), with the reason one hover away. Unavailable
-                        // rows let their wording span this column instead.
-                        visible: pixelReadoutRow.hasValidSample
-                        width: visible ? readoutDeltaMetrics.advanceWidth : 0
-                        text: control.pixelReadoutDeltaText(pixelReadoutRow.index)
-                        color: control.primaryTextColor
-                        font.pixelSize: Theme.fontCaption
-                        font.family: Theme.fontFamilyMono
+                    Flow {
+                        id: fields
 
-                        HoverHandler {
-                            id: deltaColumnHover
+                        readonly property real availableWidth: Math.max(1, pixelReadoutPlate.contentWidthLimit - sourceBadge.width - pixelReadoutRow.spacing)
+                        readonly property real gaps: pixelReadoutRow.hasValidSample ? (formatLabel.visible ? 3 : 2) * spacing : 0
+                        readonly property real alignedDeltaWidth: Math.ceil(monoMetrics.advanceWidth("Δ +1023 +1023 +1023"))
+                        readonly property bool fitsOneLine: coords.width + values.width + alignedDeltaWidth + formatLabel.width + gaps <= availableWidth
+                        width: Math.min(availableWidth, coords.width + values.width + delta.width + formatLabel.width + gaps)
+                        spacing: Theme.spaceMicro
+
+                        Text {
+                            id: coords
+
+                            visible: pixelReadoutRow.hasValidSample
+                            width: visible ? Math.min(fields.availableWidth, Math.ceil(Math.max(monoMetrics.advanceWidth(coords.text), monoMetrics.advanceWidth("(4095, 4095)")))) : 0
+                            text: control.pixelReadoutCoordText(pixelReadoutRow.index)
+                            color: control.mutedTextColor
+                            font.pixelSize: Theme.fontCaption
+                            font.family: Theme.fontFamilyMono
+                            wrapMode: Text.Wrap
                         }
+                        Text {
+                            id: values
 
-                        VcsToolTip {
-                            visible: deltaColumnHover.hovered
-                            text: {
-                                const reason = control.pixelReadoutDeltaReason(pixelReadoutRow.index);
-                                return reason.length > 0 ? qsTr("Δ 不可用：%1").arg(reason) : qsTr("Δ = 本源 − 参考源（同一呈现帧、同一坐标、位深与色彩范围一致）");
+                            width: Math.min(fields.availableWidth, Math.ceil(Math.max(monoMetrics.advanceWidth(values.text), pixelReadoutRow.hasValidSample ? monoMetrics.advanceWidth(qsTr("Y 1023  Cb 1023  Cr 1023")) : 0)))
+                            text: pixelReadoutRow.hasValidSample ? control.pixelReadoutValuesText(pixelReadoutRow.index, pixelReadoutPlate.sharedFrozenFrame.length === 0) : control.pixelReadoutRowText(pixelReadoutRow.index)
+                            color: control.primaryTextColor
+                            font.pixelSize: Theme.fontCaption
+                            font.family: Theme.fontFamilyMono
+                            wrapMode: Text.Wrap
+                        }
+                        Text {
+                            id: delta
+
+                            visible: pixelReadoutRow.hasValidSample
+                            width: visible ? Math.min(fields.availableWidth, Math.max(Math.ceil(monoMetrics.advanceWidth(delta.text)), fields.fitsOneLine ? fields.alignedDeltaWidth : 0)) : 0
+                            text: control.pixelReadoutDeltaText(pixelReadoutRow.index)
+                            color: control.primaryTextColor
+                            font.pixelSize: Theme.fontCaption
+                            font.family: Theme.fontFamilyMono
+                            wrapMode: Text.Wrap
+
+                            HoverHandler {
+                                id: deltaColumnHover
+                            }
+
+                            VcsToolTip {
+                                visible: deltaColumnHover.hovered
+                                text: {
+                                    const reason = control.pixelReadoutDeltaReason(pixelReadoutRow.index);
+                                    return reason.length > 0 ? qsTr("Δ 不可用：%1").arg(reason) : qsTr("Δ = 本源 − 参考源（同一呈现帧、同一坐标、位深与色彩范围一致）");
+                                }
                             }
                         }
-                    }
-                    Text {
-                        // Format badge: normalized plane format, depth, range, source format
-                        // and the conversion marker, elided at the cap rather than pushing the
-                        // plate wider.
-                        visible: pixelReadoutRow.hasValidSample
-                        width: Math.min(implicitWidth, 150)
-                        elide: Text.ElideRight
-                        text: control.pixelReadoutFormatText(pixelReadoutRow.index)
-                        color: control.mutedTextColor
-                        font.pixelSize: Theme.fontCaption
+                        Text {
+                            id: formatLabel
+
+                            readonly property string unwrappedText: control.pixelReadoutFormatText(pixelReadoutRow.index)
+                            visible: pixelReadoutRow.hasValidSample && pixelReadoutPlate.sharedFormat.length === 0
+                            width: visible ? Math.min(fields.availableWidth, Math.ceil(formatMetrics.advanceWidth(unwrappedText))) : 0
+                            text: formatMetrics.advanceWidth(unwrappedText) <= fields.availableWidth ? unwrappedText : control.pixelReadoutFormatText(pixelReadoutRow.index, "\n")
+                            color: control.mutedTextColor
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
                     }
                 }
+            }
+
+            Text {
+                id: sharedFormatLabel
+
+                readonly property string unwrappedText: qsTr("各源 %1").arg(pixelReadoutPlate.sharedFormat)
+                visible: pixelReadoutPlate.sharedFormat.length > 0
+                width: Math.min(pixelReadoutPlate.contentWidthLimit, Math.ceil(formatMetrics.advanceWidth(unwrappedText)))
+                text: formatMetrics.advanceWidth(unwrappedText) <= pixelReadoutPlate.contentWidthLimit ? unwrappedText : qsTr("各源 %1").arg(control.pixelReadoutFormatText(0, "\n"))
+                color: control.mutedTextColor
+                font.pixelSize: Theme.fontCaption
+                wrapMode: Text.Wrap
             }
         }
     }

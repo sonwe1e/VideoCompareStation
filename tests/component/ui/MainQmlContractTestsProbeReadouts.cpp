@@ -569,6 +569,35 @@ TEST(MainQmlContractTests, ImageCopyColorButtonCopiesTheVerifiedFrozenSample) {
     EXPECT_EQ(clipboard->text(), QStringLiteral("#7B2D43FF"));
 }
 
+TEST(MainQmlContractTests, PixelProbesWaitForTheSelectedSessionToReachTheCanvas) {
+    WorkspaceHarness harness;
+    harness.snapshot->sessionEpoch = domain::SessionEpoch{7U};
+    ASSERT_TRUE(harness.create()) << harness.error;
+    auto* const viewport =
+        harness.root->findChild<QQuickItem*>(QStringLiteral("mediaViewportFocusTarget"));
+    auto* const surface =
+        harness.root->findChild<ComparisonSurface*>(QStringLiteral("dualVideoSurface"));
+    ASSERT_NE(viewport, nullptr);
+    ASSERT_NE(surface, nullptr);
+    const QVariantMap point{{QStringLiteral("insideContent"), true},
+                            {QStringLiteral("sourceX"), 0.5},
+                            {QStringLiteral("sourceY"), 0.5}};
+    const auto hover = [&] {
+        return QMetaObject::invokeMethod(viewport, "issuePixelReadout", Q_ARG(QVariant, point));
+    };
+    surface->publishPresentedFrameIdentity(true, 41U, 7U, 1U);
+    ASSERT_TRUE(hover());
+    ASSERT_TRUE(viewport->property("pixelReadoutPositionValid").toBool());
+    harness.snapshot->sessionEpoch = domain::SessionEpoch{8U};
+    harness.controller->refreshProjection();
+    harness.settle();
+    ASSERT_TRUE(hover());
+    EXPECT_FALSE(viewport->property("pixelReadoutPositionValid").toBool());
+    surface->publishPresentedFrameIdentity(true, 41U, 8U, 1U);
+    ASSERT_TRUE(hover());
+    EXPECT_TRUE(viewport->property("pixelReadoutPositionValid").toBool());
+}
+
 TEST(MainQmlContractTests, VideoPixelGridButtonUsesSurfaceGeometryAndActualSampling) {
     WorkspaceHarness harness;
     ASSERT_TRUE(harness.create()) << harness.error;
