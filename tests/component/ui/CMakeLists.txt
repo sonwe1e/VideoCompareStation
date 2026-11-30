@@ -395,6 +395,27 @@ set_tests_properties(
         ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Windows"
 )
 
+# Component-level contracts for the other pieces lifted out of ImageWorkspace (wipe pane,
+# probe crosshair, A/B source chip), driven by stubs only.
+set(
+    dvs_extracted_components_qml_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_extracted_components.qml"
+)
+add_test(
+    NAME "ui.ExtractedComponents"
+    COMMAND
+        "$<TARGET_FILE:Qt6::qmltestrunner>"
+        -input "${dvs_extracted_components_qml_test}"
+)
+set_tests_properties(
+    "ui.ExtractedComponents"
+    PROPERTIES
+        LABELS "component;ui_qml"
+        TIMEOUT 15
+        RUN_SERIAL TRUE
+        ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Windows"
+)
+
 set(
     dvs_drop_confirmation_qml_test
     "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_drop_confirmation_dialog.qml"
