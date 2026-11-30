@@ -1848,6 +1848,8 @@ TEST(MainQmlContractTests, LongMenuFitsAndScrollsOnAShortWindow) {
     const double contentHeight = content->property("contentHeight").toDouble();
     EXPECT_LE(menuHeight, harness.window->height() - 10.0)
         << "a menu taller than the window must be capped, not pushed past the edge";
+    EXPECT_GT(menuHeight, 200.0)
+        << "the cap must keep a usable menu, not clamp every menu to the floor";
     EXPECT_GT(contentHeight, content->property("height").toDouble())
         << "the capped menu must leave its rows scrollable";
     EXPECT_TRUE(content->property("interactive").toBool())

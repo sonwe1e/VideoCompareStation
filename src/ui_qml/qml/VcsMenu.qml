@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Window
 import "."
 
 // Dark popup menu with a fixed width, used both for the top-level File/Compare/Analyze/View
@@ -30,12 +31,17 @@ Menu {
     // way to reach them. QQuickMenu sizes itself from implicitHeight when it opens (an
     // imperative assignment that replaces a plain `height` binding), so the cap has to live
     // in implicitHeight. The style's content ListView then turns interactive and scrolls.
-    // The floor keeps a popup that is still being laid out from getting a negative size.
+    // Measure the window, not the parent item: a menu's parent is the menu bar (or the anchor
+    // item it was created for), whose height says nothing about the available space - reading
+    // it clamped every menu to the 160 px floor. The floor keeps a popup that is still being
+    // laid out from getting a negative size.
     implicitHeight: {
         const natural = control.implicitContentHeight + control.topPadding + control.bottomPadding;
-        if (!control.parent || control.parent.height <= 0)
+        const windowItem = control.parent ? control.parent.Window.window : null;
+        const available = windowItem ? windowItem.height : (control.parent ? control.parent.height : 0);
+        if (available <= 0)
             return natural;
-        return Math.min(natural, Math.max(160, control.parent.height - 24));
+        return Math.min(natural, Math.max(160, available - 24));
     }
     popupType: Popup.Window
     cascade: true
