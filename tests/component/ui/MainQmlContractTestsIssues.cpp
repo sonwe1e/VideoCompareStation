@@ -1087,6 +1087,8 @@ TEST(MainQmlContractTests, DualDifferenceLegendAndMissingOverlayDescribeTheRende
     // named by the unavailable overlay.
     harness.snapshot->presentedSources[1].matchKind = application::FrameMatchKind::Missing;
     harness.snapshot->presentedSources[1].sourceFrameId = std::nullopt;
+    harness.snapshot->presentedSources[1].missingReason = application::MissingReason::AlignmentGap;
+    ASSERT_TRUE(harness.snapshot->isConsistent());
     harness.controller->refreshProjection();
     for (int iteration = 0; iteration < 8; ++iteration) {
         QCoreApplication::processEvents();
@@ -1115,6 +1117,8 @@ TEST(MainQmlContractTests, DualDifferenceMissingReferenceIsNamedByTheUnavailable
     ThreeSourceFocusHarness harness;
     harness.snapshot->presentedSources[2].matchKind = application::FrameMatchKind::Missing;
     harness.snapshot->presentedSources[2].sourceFrameId = std::nullopt;
+    harness.snapshot->presentedSources[2].missingReason = application::MissingReason::AlignmentGap;
+    ASSERT_TRUE(harness.snapshot->isConsistent());
     ASSERT_TRUE(harness.create()) << harness.error;
 
     auto* const dualItem =
