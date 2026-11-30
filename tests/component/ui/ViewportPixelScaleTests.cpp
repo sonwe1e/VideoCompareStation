@@ -17,6 +17,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QWheelEvent>
+#include <QtTest/qtestkeyboard.h>
+#include <QtTest/qtestmouse.h>
 
 #include <algorithm>
 #include <gtest/gtest.h>
@@ -1076,6 +1078,120 @@ TEST_F(ViewportPixelScaleTests, PeekIndicatorNamesTheReferenceSourceWhileThePeek
     root_->setProperty("differencePeekActive", false);
     QCoreApplication::processEvents();
     EXPECT_FALSE(indicator->property("visible").toBool());
+}
+
+TEST_F(ViewportPixelScaleTests, NarrowCanvasKeepsFullAlignmentDetailsOffThePictureUntilOpened) {
+    setSources({source(1920, 1080), source(1920, 1080)});
+    window_ = std::make_unique<QQuickWindow>();
+    window_->resize(400, 254);
+    auto* const viewport = qobject_cast<QQuickItem*>(root_.get());
+    ASSERT_NE(viewport, nullptr);
+    viewport->setSize(window_->size());
+    viewport->setParentItem(window_->contentItem());
+    root_->setProperty("currentFrame", 41);
+    root_->setProperty("alignmentModeName", QStringLiteral("人工锚点"));
+    root_->setProperty("differenceMode", true);
+    root_->setProperty("inexactReason", QStringLiteral("源 B 时间戳不同"));
+    root_->setProperty("sourceNames",
+                       QStringList{QStringLiteral("A.mp4"), QStringLiteral("B.mp4")});
+    window_->show();
+    static_cast<void>(window_->grabWindow());
+    auto* const button = root_->findChild<QQuickItem*>(QStringLiteral("alignmentDetailsButton"));
+    auto* const popup = root_->findChild<QObject*>(QStringLiteral("alignmentDetailsPopup"));
+    auto* const text = root_->findChild<QQuickItem*>(QStringLiteral("alignmentDetailText"));
+    auto* const warning = root_->findChild<QQuickItem*>(QStringLiteral("inexactDifferenceBanner"));
+    auto* const missing =
+        root_->findChild<QQuickItem*>(QStringLiteral("differenceUnavailableOverlay"));
+    auto* const error = root_->findChild<QQuickItem*>(QStringLiteral("frameErrorBanner"));
+    ASSERT_NE(button, nullptr);
+    ASSERT_NE(popup, nullptr);
+    ASSERT_NE(text, nullptr);
+    ASSERT_NE(warning, nullptr);
+    ASSERT_NE(missing, nullptr);
+    ASSERT_NE(error, nullptr);
+    EXPECT_FALSE(button->isVisible());
+    const QString mapping =
+        QStringLiteral("B：第 45 帧（锚点 +3 帧，100%）\n"
+                       "B：已按序列映射，置信度 82%，第 48 帧缺失、第 52 帧重复\n"
+                       "B：手动锚点 42↔45");
+    root_->setProperty("combinedAlignmentStatus", mapping);
+    static_cast<void>(window_->grabWindow());
+    ASSERT_TRUE(button->isVisible());
+    EXPECT_TRUE(button->activeFocusOnTab());
+    EXPECT_GE(button->height(), 32);
+    const auto bounds = [](const QQuickItem* item) {
+        return item->mapRectToScene(item->boundingRect());
+    };
+    ASSERT_TRUE(warning->isVisible());
+    EXPECT_FALSE(bounds(button).intersects(bounds(warning)));
+    root_->setProperty("frameErrorBannerVisible", true);
+    root_->setProperty("errorDetail", QStringLiteral("无法打开替换文件，仍显示上一帧。"));
+    ASSERT_TRUE(error->isVisible());
+    EXPECT_FALSE(bounds(error).intersects(bounds(warning)));
+    EXPECT_FALSE(bounds(button).intersects(bounds(error)));
+    root_->setProperty("frameErrorBannerVisible", false);
+    root_->setProperty("differenceUnavailableDetail", QStringLiteral("B 在此位置缺帧"));
+    ASSERT_TRUE(missing->isVisible());
+    EXPECT_FALSE(bounds(button).intersects(bounds(missing)));
+    root_->setProperty("differenceUnavailableDetail", QString{});
+    const QString evidence = qEnvironmentVariable("DVS_REVIEW_EVIDENCE_DIR");
+    const auto capture = [&](const QString& filename) {
+        if (!evidence.isEmpty()) {
+            ASSERT_TRUE(QDir().mkpath(evidence));
+            ASSERT_TRUE(window_->grabWindow().save(QDir(evidence).filePath(filename)));
+        }
+    };
+    capture(QStringLiteral("alignment-status-compact.png"));
+    QTest::mouseClick(window_.get(),
+                      Qt::LeftButton,
+                      Qt::NoModifier,
+                      button->mapToScene(button->boundingRect().center()).toPoint());
+    ASSERT_TRUE(popup->property("visible").toBool());
+    const QString heading = QStringLiteral("打开时的第 42 帧\n");
+    EXPECT_EQ(text->property("text").toString(), heading + mapping);
+    auto* const bar = root_->findChild<QQuickItem*>(QStringLiteral("alignmentDetailScrollBar"));
+    ASSERT_NE(bar, nullptr);
+    EXPECT_FALSE(bar->isVisible());
+    capture(QStringLiteral("alignment-status-details.png"));
+    QTest::keyClick(window_.get(), Qt::Key_Escape);
+    ASSERT_FALSE(popup->property("visible").toBool());
+    const QString longReport =
+        (mapping + QLatin1Char{'\n'}).repeated(12) + QStringLiteral("分析完成");
+    root_->setProperty("combinedAlignmentStatus", longReport);
+    button->forceActiveFocus(Qt::TabFocusReason);
+    QTest::keyClick(window_.get(), Qt::Key_Space);
+    ASSERT_TRUE(popup->property("visible").toBool());
+    root_->setProperty("currentFrame", 1);
+    root_->setProperty("combinedAlignmentStatus", QStringLiteral("下一帧的映射"));
+    static_cast<void>(window_->grabWindow());
+    EXPECT_LE(popup->property("height").toReal(), window_->height() - 24);
+    EXPECT_GT(text->property("contentHeight").toReal(), popup->property("height").toReal());
+    EXPECT_TRUE(bar->isVisible());
+    EXPECT_GE(bounds(bar).left(), bounds(text).right() - text->property("rightPadding").toReal());
+    QTest::keyClick(window_.get(), Qt::Key_End, Qt::ControlModifier);
+    EXPECT_EQ(text->property("cursorPosition").toInt(), heading.size() + longReport.size());
+    auto* const scroll = root_->findChild<QObject*>(QStringLiteral("alignmentDetailScroll"));
+    ASSERT_NE(scroll, nullptr);
+    auto* const flickable = scroll->property("contentItem").value<QQuickItem*>();
+    ASSERT_NE(flickable, nullptr);
+    EXPECT_GT(flickable->property("contentY").toReal(), 0);
+    QTest::keyClick(window_.get(), Qt::Key_A, Qt::ControlModifier);
+    EXPECT_EQ(text->property("selectedText").toString(), heading + longReport);
+    root_->setProperty("combinedAlignmentStatus", QString{});
+    root_->setProperty("playbackActive", true);
+    root_->setProperty("playbackHudRevealed", false);
+    EXPECT_TRUE(button->isVisible());
+    EXPECT_TRUE(popup->property("visible").toBool());
+    EXPECT_EQ(text->property("selectedText").toString(), heading + longReport);
+    root_->setProperty("videoSessionEpoch", 2);
+    EXPECT_FALSE(popup->property("visible").toBool());
+    EXPECT_FALSE(button->isVisible());
+    root_->setProperty("playbackActive", false);
+    root_->setProperty("combinedAlignmentStatus", mapping);
+    clickThroughWindow(button);
+    ASSERT_TRUE(popup->property("visible").toBool());
+    viewport->setEnabled(false);
+    EXPECT_FALSE(popup->property("visible").toBool());
 }
 
 // The bottom-corner HUD follows the transport's reveal state: an idle playing view keeps the

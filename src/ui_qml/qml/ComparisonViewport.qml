@@ -88,6 +88,8 @@ Rectangle {
     required property int currentFrame
     required property string differenceUnavailableDetail
     required property string combinedAlignmentStatus
+    property var videoSessionEpoch: 0
+    onVideoSessionEpochChanged: alignmentDetails?.close()
     required property bool singleMode
     required property int differenceFirstSlot
     required property int effectiveDifferenceEdge
@@ -987,8 +989,9 @@ Rectangle {
         id: analysisChrome
 
         objectName: "analysisControlsChrome"
-        visible: control.chromeVisible && control.hudRevealed && (control.differenceMode || dualVideoSurface.roiEnabled || control.alignmentModeName.length > 0 || control.differenceThresholdEnabled)
-        opacity: control.hudRevealed ? 1 : 0
+        readonly property bool hasDetails: control.combinedAlignmentStatus.length > 0 || alignmentDetails.visible
+        visible: alignmentDetails.visible || (control.chromeVisible && control.hudRevealed && (hasDetails || control.differenceMode || dualVideoSurface.roiEnabled || control.alignmentModeName.length > 0 || control.differenceThresholdEnabled))
+        opacity: control.hudRevealed || alignmentDetails.visible ? 1 : 0
         z: 30
 
         Behavior on opacity {
@@ -997,10 +1000,14 @@ Rectangle {
                 duration: motion.duration(Theme.animationBase)
             }
         }
-        width: Math.min(Math.max(0, parent.width - 24), analysisStatus.implicitWidth + 18)
-        readonly property bool fitsBesideCommands: x >= (control.wrapSamplingTools ? viewCommandRow.x + viewCommandRow.width : pixelGridButton.x + pixelGridButton.width) + 8
+        readonly property real commandsRight: control.wrapSamplingTools ? viewCommandRow.x + viewCommandRow.width : pixelGridButton.x + pixelGridButton.width
+        readonly property real rowSpace: control.width - 12 - commandsRight - 8
+        // The details button can carry a long legend on demand. Keep it on the
+        // command row whenever both its action and a short preview fit there.
+        width: Math.min(hasDetails && rowSpace >= detailsButton.implicitWidth + 64 ? rowSpace : Math.max(0, parent.width - 24), analysisStatus.implicitWidth + 18 + (hasDetails ? detailsButton.implicitWidth : 0))
+        readonly property bool fitsBesideCommands: x >= commandsRight + 8
         readonly property bool fitsBesideSampling: control.wrapSamplingTools && x >= pixelGridButton.x + pixelGridButton.width + 8
-        height: 28
+        height: hasDetails ? Theme.hitAreaMinimum : 28
         radius: 5
         color: Theme.oscGlass
         border.color: Theme.oscBorder
@@ -1014,8 +1021,8 @@ Rectangle {
         HoverHandler {
             id: analysisChromeHover
         }
-        ToolTip.visible: analysisChromeHover.hovered && (control.differenceMode || control.alignmentModeName.length > 0)
-        ToolTip.text: control.comparisonFrameTimesLabel(control.selectedDifferenceEdge)
+        ToolTip.visible: analysisChromeHover.hovered && !alignmentDetails.visible && (control.differenceMode || control.alignmentModeName.length > 0)
+        ToolTip.text: (analysisStatus.truncated ? analysisStatus.text + "\n" : "") + control.comparisonFrameTimesLabel(control.selectedDifferenceEdge)
 
         Label {
             id: analysisStatus
@@ -1044,9 +1051,95 @@ Rectangle {
             // the tint covers both rendered panes under their one shared caliber.
             color: !control.differenceMode ? Theme.secondaryText : (control.dualDifferenceMode && control.dualDifferenceLegendText.length > 0 ? (control.dualDifferenceLegendExact ? Theme.success : Theme.warning) : (control.inexactReason.length === 0 && control.selectedDifferenceExactness === 0 ? Theme.success : Theme.warning))
             font.pixelSize: Theme.fontCaption
-            width: Math.max(0, parent.width - 18)
+            width: Math.max(0, parent.width - 18 - (analysisChrome.hasDetails ? detailsButton.implicitWidth : 0))
             elide: Text.ElideRight
-            anchors.centerIn: parent
+            anchors.left: parent.left
+            anchors.leftMargin: 9
+            anchors.verticalCenter: parent.verticalCenter
+        }
+
+        ViewCommandButton {
+            id: detailsButton
+
+            objectName: "alignmentDetailsButton"
+            visible: analysisChrome.hasDetails
+            text: analysisStatus.text.length > 0 ? qsTr("详情") : qsTr("对齐详情")
+            Accessible.name: qsTr("对齐与分析详情")
+            helpText: qsTr("查看当前帧的完整映射和分析信息")
+            implicitWidth: contentItem.implicitWidth + 16
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            onClicked: alignmentDetails.open()
+        }
+
+        Popup {
+            id: alignmentDetails
+
+            objectName: "alignmentDetailsPopup"
+            property bool popupInputContext: true
+            x: analysisChrome.width - width
+            y: -height - 6
+            width: Math.min(460, Math.max(1, control.width - 24))
+            height: Math.min(240, Math.max(1, control.height - 24), alignmentDetailText.implicitHeight + 2 * padding)
+            margins: 8
+            padding: 12
+            focus: true
+            // Frame mappings change during playback. Keep the text being read or
+            // selected stable until the user asks for the next report.
+            onAboutToShow: {
+                const heading = control.currentFrame >= 0 ? qsTr("打开时的第 %1 帧").arg(control.currentFrame + 1) : qsTr("打开时的对齐与分析");
+                alignmentDetailText.text = heading + "\n" + control.combinedAlignmentStatus;
+                alignmentDetailText.cursorPosition = 0;
+            }
+            onOpened: alignmentDetailText.forceActiveFocus()
+
+            background: Rectangle {
+                color: Theme.menu
+                border.color: Theme.menuBorder
+                radius: Theme.radiusSmall
+            }
+            contentItem: ScrollView {
+                id: detailScroll
+
+                objectName: "alignmentDetailScroll"
+                clip: true
+                contentWidth: availableWidth
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ScrollBar.vertical: VcsScrollBar {
+                    objectName: "alignmentDetailScrollBar"
+                    parent: detailScroll
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    visible: alignmentDetailText.contentHeight > detailScroll.availableHeight + 0.5
+                }
+
+                TextArea {
+                    id: alignmentDetailText
+
+                    objectName: "alignmentDetailText"
+                    Accessible.name: qsTr("对齐与分析详情")
+                    readOnly: true
+                    selectByMouse: true
+                    selectByKeyboard: true
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    color: Theme.primaryText
+                    font.pixelSize: Theme.fontSecondary
+                    padding: 0
+                    rightPadding: 12
+                    background: null
+                }
+            }
+        }
+
+        onEnabledChanged: {
+            if (!enabled)
+                alignmentDetails?.close();
+        }
+        onVisibleChanged: {
+            if (!visible)
+                alignmentDetails?.close();
         }
     }
 
@@ -1596,37 +1689,6 @@ Rectangle {
     }
 
     Rectangle {
-        id: alignmentStatus
-
-        visible: control.chromeVisible && control.combinedAlignmentStatus.length > 0
-        // The mapping readout is on for every aligned session, so it uses the neutral stage plate;
-        // red stays reserved for the real failure banners.
-        radius: Theme.radiusMedium
-        color: Theme.stageLabel
-        border.color: Theme.stageLabelBorder
-        height: mappingStatusText.implicitHeight + 14
-        width: Math.min(parent.width - 24, mappingStatusText.implicitWidth + 24)
-        z: 20
-        anchors {
-            top: parent.top
-            topMargin: control.stageBannerTop
-            horizontalCenter: parent.horizontalCenter
-        }
-
-        Text {
-            id: mappingStatusText
-
-            width: Math.min(implicitWidth, alignmentStatus.width - 24)
-            text: control.combinedAlignmentStatus
-            color: Theme.secondaryText
-            font.pixelSize: Theme.fontSecondary
-            font.weight: Font.Medium
-            elide: Text.ElideRight
-            anchors.centerIn: parent
-        }
-    }
-
-    Rectangle {
         id: inexactDifferenceBanner
 
         objectName: "inexactDifferenceBanner"
@@ -1646,19 +1708,29 @@ Rectangle {
         width: Math.min(parent.width - 24, inexactBannerText.implicitWidth + 20)
         z: 20
         anchors {
-            top: alignmentStatus.visible ? alignmentStatus.bottom : parent.top
-            topMargin: alignmentStatus.visible ? 8 : control.stageBannerTop
+            top: frameErrorBanner.visible ? frameErrorBanner.bottom : parent.top
+            topMargin: frameErrorBanner.visible ? 8 : control.stageBannerTop
             horizontalCenter: parent.horizontalCenter
         }
 
         Text {
             id: inexactBannerText
 
+            width: Math.max(0, parent.width - 20)
+            elide: Text.ElideRight
             text: qsTr("⚠️ 对比非精确对应：%1").arg(inexactDifferenceBanner.effectiveInexactReason)
             color: Theme.warningText
             font.pixelSize: Theme.fontCaption
             font.weight: Font.DemiBold
             anchors.centerIn: parent
+
+            HoverHandler {
+                id: inexactReasonHover
+            }
+            VcsToolTip {
+                visible: inexactReasonHover.hovered && inexactBannerText.truncated
+                text: inexactBannerText.text
+            }
         }
     }
 
@@ -1679,8 +1751,8 @@ Rectangle {
         width: Math.min(parent.width - 24, candidateBannerText.implicitWidth + 20)
         z: 20
         anchors {
-            top: inexactDifferenceBanner.visible ? inexactDifferenceBanner.bottom : (alignmentStatus.visible ? alignmentStatus.bottom : parent.top)
-            topMargin: inexactDifferenceBanner.visible || alignmentStatus.visible ? 8 : control.stageBannerTop
+            top: inexactDifferenceBanner.visible ? inexactDifferenceBanner.bottom : (frameErrorBanner.visible ? frameErrorBanner.bottom : parent.top)
+            topMargin: inexactDifferenceBanner.visible || frameErrorBanner.visible ? 8 : control.stageBannerTop
             horizontalCenter: parent.horizontalCenter
         }
 
@@ -1822,7 +1894,7 @@ Rectangle {
         Accessible.name: qsTr("无法打开文件。%1").arg(control.errorDetail)
         anchors {
             top: parent.top
-            topMargin: alignmentStatus.visible ? control.stageBannerTop + alignmentStatus.height + 8 : control.stageBannerTop
+            topMargin: control.stageBannerTop
             horizontalCenter: parent.horizontalCenter
         }
 

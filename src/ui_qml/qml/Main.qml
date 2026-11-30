@@ -5952,6 +5952,7 @@ ApplicationWindow {
         currentFrame: root.currentFrame
         differenceUnavailableDetail: root.differenceUnavailableDetail
         combinedAlignmentStatus: root.combinedAlignmentStatus
+        videoSessionEpoch: root.videoSessionEpoch
         singleMode: root.singleMode
         differenceFirstSlot: root.differenceFirstSlot
         effectiveDifferenceEdge: root.differenceEdge
