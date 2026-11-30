@@ -1485,7 +1485,8 @@ Item {
                 compare(actions.continuityPolicyCalls, policiesBefore + 1, "Return presses the focused segment");
                 compare(actions.lastContinuityPolicy, 1, "the focused segment reports its own policy");
                 keyClick(Qt.Key_Space);
-                compare(actions.continuityPolicyCalls, policiesBefore + 2, "Space presses it too");
+                compare(actions.continuityPolicyCalls, policiesBefore + 1,
+                    "Space must not press the segment: it is the global play/pause verb");
             } finally {
                 osc.inFrame = -1;
                 osc.outFrame = -1;

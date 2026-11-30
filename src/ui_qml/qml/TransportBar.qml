@@ -307,7 +307,8 @@ Item {
         Accessible.checkable: true
         Accessible.checked: option.isSelected
         // Same tab-stop and activation rule as RangeChip: the drawn pill becomes reachable
-        // and pressable without a pointer. Each segment is its own stop - two segments make
+        // and pressable without a pointer, and Space stays the global play/pause verb instead
+        // of activating the focused segment. Each segment is its own stop - two segments make
         // the group cheap to traverse, and a roving tab stop would need group-level state the
         // bar does not otherwise keep.
         activeFocusOnTab: true
@@ -315,9 +316,13 @@ Item {
         Accessible.onPressAction: control.continuityPolicyRequested(option.policyCode)
 
         Keys.onPressed: event => {
-            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                 event.accepted = true;
                 control.continuityPolicyRequested(option.policyCode);
+            } else if (event.key === Qt.Key_Space) {
+                // Space is the global play/pause verb even while a segment has focus.
+                event.accepted = true;
+                control.playbackRequested();
             }
         }
 

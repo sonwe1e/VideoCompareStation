@@ -346,6 +346,11 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 |---|---|
 | `ShortcutHelpOverlay` 的 `Component` 根从 `Flickable` 改为 `Column`：标题/副标题固定，`Flickable` 只包住 `GridLayout`；`implicitHeight` 用 overlay 高度减去固定头部，弹窗原有的高度封顶继续生效。 | 合同用例新增断言：滚动到 `End` 后 `shortcutHelpTitle` 的 scene y 不变（差 < 0.5 px），`contentY` 到底；`ShortcutHelpFitsAndScrollsOnAShortWindow`、两个帮助模型用例 3/3 通过。 |
 
+**Space 一致性补漏（第五十三批）**：`TransportBar` 的连续播放分段（流畅优先/逐帧完整）仍把 Space 当作
+自身激活键，与“Space 恒为全局播放/暂停”的规则冲突（注释还写着“与 RangeChip 同规则”，而 RangeChip
+早已只认 Enter/Return）。已改为 Enter/Return 激活、Space 转 `playbackRequested()`；OSC 用例改为断言
+Space 后连续策略调用数不变。`ui.player_osc` 与 17 项传输/播放/Space 合同通过。
+
 **验证缺口（第五十一批发现）**：第五批把 Space 定为全局播放/暂停、图标传输按钮移出 Tab 链时，
 只更新了 `ui.MainQmlContractTests`；`ui.player_osc` 里两条旧契约（Space 触发 RangeChip、传输按钮在
 Tab 链）一直红着，因为后续的“全量”只跑 `ui.MainQmlContractTests`。第五十一批按 `-TestGroup Ui`
