@@ -1047,6 +1047,112 @@ TEST(MainQmlContractTests, TimelineUncachedHoverShowsTimecodePillAndGuide) {
     EXPECT_FALSE(hoverGuide->isVisible());
 }
 
+TEST(MainQmlContractTests, TimelineDecodedHoverReplacesTheNeighbourImageAndItsCaption) {
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const QString samplePath = directory.filePath(QStringLiteral("sample.png"));
+    QImage sample{100, 50, QImage::Format_RGB32};
+    const QColor sampleColor{180, 100, 30};
+    sample.fill(sampleColor);
+    ASSERT_TRUE(sample.save(samplePath));
+
+    WorkspaceHarness harness;
+    harness.withPreviewThumbnails = true;
+    const auto rate = domain::RationalRate::create(30, 1);
+    ASSERT_TRUE(rate);
+    ASSERT_TRUE(installValidatedVideoSet(
+        harness.snapshot, {"source-a.mp4", "reference-b.mp4"}, rate.value(), 240, 8'000'000, 1U));
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.controller->refreshProjection();
+    ASSERT_EQ(harness.controller->canonicalSourceIndex(), 0);
+    ASSERT_EQ(harness.controller->referenceSourceIndex(), 1);
+    constexpr int kTarget = 51;
+    ASSERT_TRUE(harness.shell->setRangeIn(kTarget, 1.7));
+    harness.engine.rootContext()->setContextProperty(QStringLiteral("dvsTestScreenWidth"), 800);
+    harness.engine.rootContext()->setContextProperty(QStringLiteral("dvsTestScreenHeight"), 480);
+    harness.window->show();
+    harness.settleAnimations();
+    ASSERT_EQ(harness.window->size(), QSize(800, 480));
+    auto* const tracks = harness.root->findChild<QQuickItem*>(QStringLiteral("timelineSlider"));
+    auto* const cache = harness.root->findChild<QObject*>(QStringLiteral("timelineThumbnailCache"));
+    auto* const popup =
+        harness.root->findChild<QQuickItem*>(QStringLiteral("timelineThumbnailPopup"));
+    ASSERT_NE(tracks, nullptr);
+    ASSERT_NE(cache, nullptr);
+    ASSERT_NE(popup, nullptr);
+    const auto sampleUrl = QUrl::fromLocalFile(samplePath);
+    ASSERT_TRUE(cache->setProperty("urls", QVariantMap{{QStringLiteral("50"), sampleUrl}}));
+    const auto point =
+        tracks->mapToScene({tracks->width() * kTarget / 239.0, tracks->height() / 2});
+    QTest::mouseMove(harness.window, point.toPoint());
+    ASSERT_TRUE(harness.waitUntil([&] { return popup->isVisible(); }));
+    ASSERT_EQ(tracks->property("hoverFrame").toInt(), kTarget);
+
+    auto* const badge = popup->findChild<QQuickItem*>(QStringLiteral("previewApproximateBadge"));
+    auto* const title = popup->findChild<QQuickItem*>(QStringLiteral("previewTimecodeText"));
+    auto* const marker =
+        popup->findChild<QQuickItem*>(QStringLiteral("previewComparisonStateText"));
+    auto* const source =
+        popup->findChild<QQuickItem*>(QStringLiteral("previewThumbnailSourceLabel"));
+    ASSERT_NE(badge, nullptr);
+    ASSERT_NE(title, nullptr);
+    ASSERT_NE(marker, nullptr);
+    ASSERT_NE(source, nullptr);
+    EXPECT_TRUE(source->isVisible());
+    EXPECT_EQ(source->property("text").toString(), QStringLiteral("视口取样"));
+    EXPECT_EQ(popup->property("thumbnailSource").toUrl(), sampleUrl);
+    EXPECT_EQ(popup->property("sampleFrame").toInt(), 50);
+    EXPECT_TRUE(popup->property("isApproximate").toBool());
+    EXPECT_TRUE(badge->isVisible());
+    EXPECT_TRUE(badge->property("text").toString().contains(QStringLiteral("第 51 帧")));
+    const auto hoverTitle = title->property("text").toString();
+    EXPECT_TRUE(hoverTitle.contains(harness.controller->timecodeForFrame(kTarget, false)));
+    EXPECT_TRUE(hoverTitle.contains(QStringLiteral("第 52 帧")));
+    EXPECT_TRUE(marker->isVisible());
+    EXPECT_TRUE(marker->property("text").toString().contains(QStringLiteral("区间起点标记")));
+    const auto evidence = qEnvironmentVariable("DVS_REVIEW_EVIDENCE_DIR");
+    const auto verifyPicture = [&](const QColor& expected, const QString& filename) {
+        for (auto* label : {title, marker, source, badge}) {
+            if (label->isVisible()) {
+                EXPECT_TRUE(popup->boundingRect().contains(
+                    label->mapRectToItem(popup, label->boundingRect())))
+                    << label->objectName().toStdString();
+            }
+        }
+        const QPointF middle = popup->mapToScene({popup->width() / 2, 36});
+        QImage scene;
+        ASSERT_TRUE(harness.waitUntil([&] {
+            scene = harness.window->grabWindow();
+            const QPoint pixel = (middle * scene.devicePixelRatio()).toPoint();
+            return scene.rect().contains(pixel) && scene.pixelColor(pixel) == expected;
+        }));
+        if (!evidence.isEmpty()) {
+            ASSERT_TRUE(QDir().mkpath(evidence));
+            EXPECT_TRUE(scene.save(QDir(evidence).filePath(filename)));
+        }
+    };
+    verifyPicture(sampleColor, QStringLiteral("timeline-preview-neighbour.png"));
+
+    ASSERT_TRUE(harness.previewThumbnailsStub->setProperty("framesReady", QVariantList{kTarget}));
+    ASSERT_TRUE(harness.waitUntil([&] {
+        return popup->property("thumbnailSource").toUrl().host() ==
+               QStringLiteral("nearby-strip-test");
+    }));
+    verifyPicture(QColor(64, 96, 128), QStringLiteral("timeline-preview-exact.png"));
+    EXPECT_EQ(popup->property("sampleFrame").toInt(), kTarget);
+    EXPECT_FALSE(popup->property("isApproximate").toBool());
+    EXPECT_FALSE(badge->isVisible());
+    EXPECT_EQ(title->property("text").toString(), hoverTitle);
+    EXPECT_TRUE(marker->isVisible());
+    EXPECT_TRUE(marker->property("text").toString().contains(QStringLiteral("时间线")));
+    EXPECT_TRUE(source->isVisible());
+    EXPECT_EQ(source->property("text").toString(), QStringLiteral("主源 A"));
+    ASSERT_TRUE(
+        installValidatedVideoSet(harness.snapshot, {"source-a.mp4"}, rate.value(), 240, 8'000'000));
+    harness.controller->refreshProjection();
+    EXPECT_FALSE(source->isVisible());
+}
+
 // VP-01: the timeline's live drag state must reach the shell. timelineDragging used to be a
 // property nothing ever assigned, so while the pointer scrubbed the timeline the playhead, the
 // frame counter and the "release to seek" hint all stayed frozen on the last committed frame.

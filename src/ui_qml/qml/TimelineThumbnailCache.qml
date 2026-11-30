@@ -17,7 +17,9 @@ QtObject {
     property bool playing: false
     // UI trace bridge (DiagnosticsProbe). Optional so a component test can supply a stub; when
     // absent, or when tracing is disabled, recording is a no-op.
+    // qmllint disable unqualified
     property var diagnostics: (typeof dvsDiagnostics !== "undefined") ? dvsDiagnostics : null
+    // qmllint enable unqualified
     property int targetWidth: 176
     property int targetHeight: 99
     property int maximumBytes: 8 * 1024 * 1024
@@ -26,8 +28,11 @@ QtObject {
     property var handles: ({})
     property var lruFrames: []
     property int accountedBytes: 0
+    property bool grabInFlight: false
+    property var latestVisit: null
 
     function reset() {
+        latestVisit = null;
         urls = {};
         handles = {};
         lruFrames = [];
@@ -45,6 +50,7 @@ QtObject {
     }
 
     function capture(frame) {
+        latestVisit = null;
         if (playing)
             return;
         if (!sourceItem || sourceItem.width <= 0 || sourceItem.height <= 0 || frame < 0)
@@ -52,35 +58,58 @@ QtObject {
         const sample = nearestSample(frame);
         if (sample !== Number(frame) || urls[sample] !== undefined)
             return;
-        const requestedGeneration = generation;
-        const requestedFrame = Number(frame);
+        // A -> B -> A can complete the first grab while A is current again. Identify the
+        // visit itself and keep just the newest waiting sample while a readback is active.
+        latestVisit = {
+            frame: sample
+        };
+        if (!grabInFlight)
+            startGrab();
+    }
+
+    function startGrab() {
+        const visit = latestVisit;
+        grabInFlight = true;
         if (diagnostics)
-            diagnostics.record("grab-requested", requestedFrame);
-        sourceItem.grabToImage(result => {
+            diagnostics.record("grab-requested", visit.frame);
+        const accepted = sourceItem.grabToImage(result => {
             if (diagnostics)
-                diagnostics.record("grab-completed", requestedFrame);
-            if (requestedGeneration !== cache.generation || requestedFrame !== cache.currentFrame || !result || !result.url)
-                return;
-            const nextUrls = Object.assign({}, cache.urls);
-            const nextHandles = Object.assign({}, cache.handles);
-            nextUrls[sample] = result.url;
-            nextHandles[sample] = result;
-            cache.urls = nextUrls;
-            cache.handles = nextHandles;
-            cache.accountedBytes += cache.targetWidth * cache.targetHeight * 4;
-            cache.touch(sample);
-            while (cache.accountedBytes > cache.maximumBytes && cache.lruFrames.length > 1) {
-                const evicted = cache.lruFrames[0];
-                cache.lruFrames = cache.lruFrames.slice(1);
-                const prunedUrls = Object.assign({}, cache.urls);
-                const prunedHandles = Object.assign({}, cache.handles);
-                delete prunedUrls[evicted];
-                delete prunedHandles[evicted];
-                cache.urls = prunedUrls;
-                cache.handles = prunedHandles;
-                cache.accountedBytes -= cache.targetWidth * cache.targetHeight * 4;
+                diagnostics.record("grab-completed", visit.frame);
+            cache.grabInFlight = false;
+            if (cache.latestVisit === visit) {
+                cache.latestVisit = null;
+                if (result && result.url)
+                    cache.storeGrab(visit.frame, result);
+            } else if (cache.latestVisit) {
+                cache.capture(cache.currentFrame);
             }
         }, Qt.size(targetWidth, targetHeight));
+        if (!accepted) {
+            grabInFlight = false;
+            latestVisit = null;
+        }
+    }
+
+    function storeGrab(sample, result) {
+        const nextUrls = Object.assign({}, cache.urls);
+        const nextHandles = Object.assign({}, cache.handles);
+        nextUrls[sample] = result.url;
+        nextHandles[sample] = result;
+        cache.urls = nextUrls;
+        cache.handles = nextHandles;
+        cache.accountedBytes += cache.targetWidth * cache.targetHeight * 4;
+        cache.touch(sample);
+        while (cache.accountedBytes > cache.maximumBytes && cache.lruFrames.length > 1) {
+            const evicted = cache.lruFrames[0];
+            cache.lruFrames = cache.lruFrames.slice(1);
+            const prunedUrls = Object.assign({}, cache.urls);
+            const prunedHandles = Object.assign({}, cache.handles);
+            delete prunedUrls[evicted];
+            delete prunedHandles[evicted];
+            cache.urls = prunedUrls;
+            cache.handles = prunedHandles;
+            cache.accountedBytes -= cache.targetWidth * cache.targetHeight * 4;
+        }
     }
 
     function previewInfoForFrame(frame) {
@@ -133,4 +162,6 @@ QtObject {
 
     onCurrentFrameChanged: capture(currentFrame)
     onGenerationChanged: reset()
+    onPlayingChanged: if (playing)
+        latestVisit = null
 }

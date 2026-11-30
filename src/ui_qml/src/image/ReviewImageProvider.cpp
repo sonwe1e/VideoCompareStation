@@ -1,6 +1,7 @@
 #include "dvs/ui/ReviewImageProvider.h"
 
 #include <QStringList>
+#include <QUrlQuery>
 
 #include <cstring>
 #include <utility>
@@ -78,22 +79,20 @@ TimelinePreviewImageProvider::TimelinePreviewImageProvider(PreviewThumbnailContr
 QImage TimelinePreviewImageProvider::requestImage(const QString& id,
                                                   QSize* size,
                                                   const QSize& requestedSize) {
-    if (controller_ == nullptr) {
-        if (size) {
-            *size = {};
-        }
-        return {};
+    if (size) {
+        *size = {};
     }
-    bool ok = false;
-    const qint64 frame = id.section(QLatin1Char('?'), 0, 0).toLongLong(&ok);
-    if (!ok) {
-        if (size) {
-            *size = {};
-        }
+    const QUrl url(id);
+    bool validFrame = false;
+    bool validGeneration = false;
+    const qint64 frame = url.path().toLongLong(&validFrame);
+    const int generation =
+        QUrlQuery(url).queryItemValue(QStringLiteral("g")).toInt(&validGeneration);
+    if (controller_ == nullptr || !validFrame || !validGeneration) {
         return {};
     }
     QImage image;
-    const auto raw = controller_->rawForFrame(frame);
+    const auto raw = controller_->rawForFrame(frame, generation);
     if (!raw.rgba.empty() && raw.width > 0 && raw.height > 0) {
         image = QImage(raw.width, raw.height, QImage::Format_RGBA8888);
         if (!image.isNull()) {
@@ -106,9 +105,6 @@ QImage TimelinePreviewImageProvider::requestImage(const QString& id,
         }
     }
     if (image.isNull()) {
-        if (size) {
-            *size = {};
-        }
         return {};
     }
     if (size) {

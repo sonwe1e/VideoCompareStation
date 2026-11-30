@@ -1,6 +1,88 @@
 #include "MainQmlContractHarness.h"
 
+#include <QTest>
+
 namespace dvs::ui {
+
+TEST(MainQmlContractTests, AsyncTimelineImageServesOnlyItsIssuedGeneration) {
+    class ColorPreviewService final : public application::IPreviewThumbnailService {
+    public:
+        application::PortSubmitResult
+        submit(const application::PreviewThumbnailRequest& request,
+               std::shared_ptr<application::IPreviewThumbnailSink> sink) override {
+            const bool first = request.source.descriptor.normalizedPath == "first.mp4";
+            sink->onPreviewThumbnail({
+                .context = request.context,
+                .frameId = request.frameId,
+                .rgba = first ? std::vector<std::uint8_t>{255, 0, 0, 255}
+                              : std::vector<std::uint8_t>{0, 255, 0, 255, 0, 255, 0, 255},
+                .width = first ? 1U : 2U,
+                .height = 1U,
+                .available = true,
+            });
+            return application::PortSubmitResult::Accepted;
+        }
+        void cancel(const application::RequestContext&) noexcept override {}
+    } service;
+    const auto snapshot = std::make_shared<application::SessionSnapshot>();
+    snapshot->sessionState = domain::SessionState::kReady;
+    snapshot->displayedFrame = domain::FrameId{0};
+    const auto rate = domain::RationalRate::create(30, 1);
+    ASSERT_TRUE(rate);
+    ASSERT_TRUE(installValidatedVideoSet(snapshot, {"first.mp4"}, rate.value(), 90, 3'000'000));
+    PreviewThumbnailController controller{
+        {.snapshot = [&] { return snapshot; }, .service = &service}};
+    QQmlEngine engine;
+    engine.addImageProvider(QStringLiteral("timeline-preview"),
+                            new TimelinePreviewImageProvider(&controller));
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        Window {
+            width: 96; height: 64; color: "black"
+            Image {
+                objectName: "thumbnail"; anchors.fill: parent; asynchronous: true; cache: false
+                readonly property bool loaded: status === Image.Ready
+                readonly property bool failed: status === Image.Error
+            }
+        }
+    )",
+                      {});
+    std::unique_ptr<QObject> root(component.create());
+    ASSERT_NE(root, nullptr) << componentErrors(component);
+    auto* const window = qobject_cast<QQuickWindow*>(root.get());
+    ASSERT_NE(window, nullptr);
+    auto* const image = window->findChild<QQuickItem*>(QStringLiteral("thumbnail"));
+    ASSERT_NE(image, nullptr);
+    const auto shows = [&](const QColor& expected) {
+        const QImage pixels = window->grabWindow();
+        return !pixels.isNull() && pixels.pixelColor(pixels.rect().center()) == expected;
+    };
+    window->show();
+    controller.request(10);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return controller.hasThumbnail(10); }));
+    const QUrl firstUrl = controller.urlForFrame(10);
+    ASSERT_TRUE(image->setProperty("source", firstUrl));
+    ASSERT_TRUE(QTest::qWaitFor([&] { return image->property("loaded").toBool(); }));
+    EXPECT_EQ(image->property("sourceSize").toSize(), QSize(1, 1));
+    EXPECT_TRUE(QTest::qWaitFor([&] { return shows(Qt::red); }));
+
+    snapshot->sessionEpoch = domain::SessionEpoch{snapshot->sessionEpoch.value() + 1U};
+    ASSERT_TRUE(installValidatedVideoSet(snapshot, {"second.mp4"}, rate.value(), 90, 3'000'000));
+    controller.request(10);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return controller.hasThumbnail(10); }));
+    const QUrl secondUrl = controller.urlForFrame(10);
+    ASSERT_NE(secondUrl, firstUrl);
+    ASSERT_TRUE(image->setProperty("source", secondUrl));
+    ASSERT_TRUE(QTest::qWaitFor([&] { return image->property("loaded").toBool(); }));
+    EXPECT_EQ(image->property("sourceSize").toSize(), QSize(2, 1));
+    EXPECT_TRUE(QTest::qWaitFor([&] { return shows(Qt::green); }));
+
+    ASSERT_TRUE(image->setProperty("source", firstUrl));
+    ASSERT_TRUE(QTest::qWaitFor([&] { return image->property("failed").toBool(); }));
+    EXPECT_TRUE(image->property("sourceSize").toSize().isEmpty());
+    EXPECT_TRUE(QTest::qWaitFor([&] { return shows(Qt::black); }));
+}
 
 TEST(MainQmlContractTests, DiskChangeNoticeWaitsForTheVideoWorkspaceAndItsRealSourceChange) {
     QTemporaryDir directory;

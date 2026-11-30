@@ -10,13 +10,14 @@ Rectangle {
     required property string previewTimecode
     property string comparisonState: ""
     property url thumbnailSource: ""
+    property string sourceLabel: ""
     property bool isApproximate: false
     property int sampleFrame: -1
     readonly property bool hasThumbnail: control.thumbnailSource.toString().length > 0
 
     objectName: "timelineThumbnailPopup"
     width: hasThumbnail ? 192 : Math.max(152, contentCol.implicitWidth + 24)
-    height: hasThumbnail ? (control.isApproximate ? 126 : 114) : (contentCol.implicitHeight + 14)
+    height: (hasThumbnail ? imageContainer.y + imageContainer.height + 4 : 7) + contentCol.implicitHeight + 7
     radius: hasThumbnail ? 10 : 16
     color: Theme.thumbnailPanel
     border.color: hasThumbnail ? Theme.border : Theme.oscBorder
@@ -88,22 +89,32 @@ Rectangle {
             id: comparisonLabel
 
             objectName: "previewComparisonStateText"
-            text: control.comparisonState
-            visible: text.length > 0
+            text: qsTr("时间线 · %1").arg(control.comparisonState)
+            visible: control.comparisonState.length > 0
             color: Theme.accentText
             font.pixelSize: Theme.fontCaption
             anchors.horizontalCenter: control.hasThumbnail ? undefined : parent.horizontalCenter
         }
 
-        Text {
-            id: approximateBadge
+        Row {
+            visible: control.hasThumbnail && (control.sourceLabel.length > 0 || control.isApproximate)
+            spacing: Theme.spaceMicro
 
-            objectName: "previewApproximateBadge"
-            text: qsTr("预览 · 邻近第 %1 帧").arg(control.sampleFrame + 1)
-            visible: control.sampleFrame >= 0 && control.sampleFrame !== control.previewFrame
-            color: Theme.warning
-            font.pixelSize: Theme.fontCaption
-            anchors.horizontalCenter: control.hasThumbnail ? undefined : parent.horizontalCenter
+            Text {
+                objectName: "previewThumbnailSourceLabel"
+                text: control.sourceLabel
+                visible: text.length > 0
+                color: Theme.secondaryText
+                font.pixelSize: Theme.fontCaption
+            }
+
+            Text {
+                objectName: "previewApproximateBadge"
+                text: qsTr("邻近第 %1 帧").arg(control.sampleFrame + 1)
+                visible: control.isApproximate
+                color: Theme.warning
+                font.pixelSize: Theme.fontCaption
+            }
         }
     }
 }

@@ -71,9 +71,8 @@ public:
     // source dimensions to place its crop rect without reading QML Image implicit sizes
     // (those depend on sourceClipRect itself, which would form a binding loop).
     Q_INVOKABLE QSize thumbnailSourceSize(qint64 frame);
-    // Provider hook for `image://timeline-preview/<frame>` (RGBA8888 packed). Deliberately
-    // session-agnostic: only reachable through URLs issued by urlForFrame for cached frames.
-    [[nodiscard]] RawThumbnail rawForFrame(qint64 frame) const;
+    // The image provider may read from a loading thread after the GUI has switched sessions.
+    [[nodiscard]] RawThumbnail rawForFrame(qint64 frame, int generation) const;
 
     void stop() noexcept;
 
@@ -97,6 +96,7 @@ private:
     std::shared_ptr<Sink> sink_;
     QTimer* debounce_ = nullptr;
     mutable std::mutex cacheMutex_;
+    int generation_ = 1;
     std::map<qint64, RawThumbnail> cache_;
     // Insertion order for cache eviction (FIFO): hover revisits recent frames often, and
     // evicting the lowest frame id could discard the newest thumbnails first.
@@ -110,7 +110,6 @@ private:
     std::vector<qint64> batchQueue_;
     bool inflightIsBatch_ = false;
     quint64 nextRequestId_ = 1U;
-    int generation_ = 1;
     domain::SessionId cachedSessionId_{0};
     domain::SessionEpoch cachedSessionEpoch_{0};
     bool sessionIdentityKnown_ = false;

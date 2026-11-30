@@ -141,8 +141,11 @@ QSize PreviewThumbnailController::thumbnailSourceSize(const qint64 frame) {
 }
 
 PreviewThumbnailController::RawThumbnail
-PreviewThumbnailController::rawForFrame(const qint64 frame) const {
+PreviewThumbnailController::rawForFrame(const qint64 frame, const int generation) const {
     std::scoped_lock lock(cacheMutex_);
+    if (generation != generation_) {
+        return {};
+    }
     const auto found = cache_.find(frame);
     return found == cache_.end() ? RawThumbnail{} : found->second;
 }
@@ -194,8 +197,8 @@ void PreviewThumbnailController::syncSessionIdentity() {
         std::scoped_lock lock(cacheMutex_);
         cache_.clear();
         insertionOrder_.clear();
+        ++generation_;
     }
-    ++generation_;
     Q_EMIT stateChanged();
 }
 

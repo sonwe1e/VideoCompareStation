@@ -30,11 +30,21 @@ Item {
         height: 180
         property int grabRequests: 0
         property var lastRequestedSize: null
+        property bool deferGrabs: false
+        property var callbacks: []
 
         function grabToImage(callback, targetSize) {
             grabRequests += 1;
             lastRequestedSize = targetSize;
-            return null;
+            if (deferGrabs)
+                callbacks = callbacks.concat([callback]);
+            return deferGrabs;
+        }
+
+        function finishGrab(url) {
+            const callback = callbacks[0];
+            callbacks = callbacks.slice(1);
+            callback({ url: url });
         }
     }
 
@@ -53,6 +63,10 @@ Item {
         when: windowShown
 
         function init() {
+            grabTarget.deferGrabs = false;
+            while (grabTarget.callbacks.length > 0)
+                grabTarget.finishGrab("");
+            cache.playing = false;
             cache.generation = 1;
             cache.reset();
             cache.currentFrame = 0;
@@ -60,6 +74,45 @@ Item {
             // grab belongs to the reset, not to the test case.
             grabTarget.grabRequests = 0;
             diagnosticsStub.stages = [];
+        }
+
+        function test_rapid_return_keeps_only_the_latest_visit() {
+            grabTarget.deferGrabs = true;
+            cache.currentFrame = 5;
+            cache.currentFrame = 10;
+            cache.currentFrame = 5;
+            compare(grabTarget.grabRequests, 1);
+            grabTarget.finishGrab("image://old/5");
+            compare(cache.urlForFrame(5), "");
+            compare(cache.accountedBytes, 0);
+            compare(grabTarget.grabRequests, 2);
+            grabTarget.finishGrab("image://current/5");
+            compare(cache.urlForFrame(5), "image://current/5");
+            compare(cache.accountedBytes, cache.targetWidth * cache.targetHeight * 4);
+            compare(grabTarget.callbacks.length, 0);
+        }
+
+        function test_reset_invalidates_the_pending_grab_and_queued_visit() {
+            grabTarget.deferGrabs = true;
+            cache.currentFrame = 5;
+            cache.currentFrame = 10;
+            cache.generation++;
+            grabTarget.finishGrab("image://previous/5");
+            compare(cache.accountedBytes, 0);
+            compare(grabTarget.callbacks.length, 0);
+            cache.currentFrame = 5;
+            cache.reset();
+            grabTarget.finishGrab("image://invalidated/5");
+            compare(cache.urlForFrame(5), "");
+        }
+
+        function test_playback_discards_an_outstanding_paused_grab() {
+            grabTarget.deferGrabs = true;
+            cache.currentFrame = 5;
+            cache.playing = true;
+            grabTarget.finishGrab("image://stale/5");
+            compare(cache.urlForFrame(5), "");
+            compare(cache.accountedBytes, 0);
         }
 
         // Sample interval for a 600-frame clip is every 5th frame, so 0 and 5 are samples and 3 is

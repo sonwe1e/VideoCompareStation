@@ -20,7 +20,7 @@
 | ENG-03（10-18 审计遗留） | 已解决（2026-11-26） | `FileAssociationRegistration` 注册写入后的回滚记录分配、`WindowsPaths` 构造路径异常时的 `CoTaskMem` 释放曾有异常安全风险。按当前实现补故障注入后定性；不因普通成功路径测试而关闭 |
 | S03 / EX-05 | **已修复，待真机确认**（2026-11-27，`9506a97`）：推理移入 `QThreadPool`，代次校验用 `revision()`，过期结果丢弃并提示；异步端到端与真机权重未验证，`clang-tidy` 未跑 |
 | V04（路线） | 工作区已实现，真实操作体验待验 | 2026-10-27 新增「与原图比较」：独立临时 RGBA8 快照，A 原图、B 含标注结果，同版复用、新版隔离；沿用任务数/工作集预算。像素、版本隔离、预算失败与主窗接线已有行为测试；见[实施方案](../plans/ux-continuity-2026-10-27.md)。快照不直接持久化问题记录，保留原图不可变 |
-| SCRUB-01 | **已复核：无缺口**（2026-11-26） | 按实际拖动路径读源码确认：`TimelineTracks.qml` 的 `onPositionChanged` **只发 `previewRequested`**（本地预览，不发 seek），`onReleased` 发**恰好一次** `seekRequested`——拖动期间根本没有请求洪流，强于 latest-wins 合并。预览缩略图另有 latest-wins：`PreviewThumbnailController::request` 命中缓存直接返回、否则覆盖 `pendingFrame_` 并重启 debounce，批示拖动只解码最后一帧。用户可见承诺已有用例锁定（`frameText` 含「松开跳转」）。**用例已补**（2026-11-26）：`tst_player_osc.qml::test_scrub_previews_while_dragging_and_seeks_once_on_release` 用 QtTest 鼠标事件驱动时间线（`timelineSlider`），断言拖动期间 seek 为 **0**、每次移动都有 preview、松开后 seek 为 **1**；注入反例——让 `onPositionChanged` 也发 `seekRequested` 后该用例立刻失败（`a drag must not seek`），还原后通过 |
+| SCRUB-01 | 拖动提交次数、预览图与帧号已验证 | 拖动只更新时间线预览，松开提交一次定位。`tst_player_osc.qml` 用鼠标事件核对提交次数。2026-11-30 的主窗回归覆盖悬停不动时从邻近视口取样切换到主源精确图，核对画面像素、帧号和来源。快速往返只保留最后一次有效抓图，已失效的视频代次无法通过旧缩略图 URL 读取新视频的同号帧。 |
 | A11Y-01 | **位置值已提供**（2026-11-26） | 时间线的 `Accessible.description` 现为绑定：有帧时返回「第 N / M 帧」（N 由 `progress × (totalFrames−1)` 计算，随播放头变化），无帧时返回「尚无帧」；`Accessible.role` 仍为 Slider、名称为「视频时间轴」。用例 `tst_player_osc.qml::test_timeline_exposes_the_current_frame_to_a_screen_reader` 断言 0 → 第 1 帧、1 → 第 300 帧、无帧 → 尚无帧；注入空描述后该用例失败。**仍缺**：真实读屏器（NVDA/讲述人）与系统高对比度走查、触摸路径 |
 | A3（旧界面收口） | 已解决（2026-11-26） | 见本文件后段 A3 条目：
 oticeWidth 与右对齐构造保证不重叠，钳制有用例与反例 |

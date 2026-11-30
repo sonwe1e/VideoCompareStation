@@ -115,6 +115,7 @@ Item {
     property int previewFrame: -1
     property string previewTimecode: "00:00:00:00"
     property url previewThumbnailSource: ""
+    property string previewSourceLabel: ""
     property bool previewIsApproximate: false
     property int previewSampleFrame: -1
     property int playbackContinuityPolicy: 1
@@ -911,6 +912,7 @@ Item {
             previewFrame: Math.max(0, control.previewFrame)
             previewTimecode: control.previewTimecode
             thumbnailSource: control.previewThumbnailSource
+            sourceLabel: control.previewSourceLabel
             isApproximate: control.previewIsApproximate
             sampleFrame: control.previewSampleFrame
             comparisonState: control.markerLabelForFrame(tracks.hoverFrame)

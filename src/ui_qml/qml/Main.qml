@@ -857,23 +857,37 @@ ApplicationWindow {
     // the frame total it can honestly report.
     readonly property string totalTimecode: controller && root.totalFrames > 0 ? controller.timecodeForFrame(root.totalFrames - 1, dropFrameTimecode) : ""
 
-    // The hover popup must only ever describe the frame its thumbnail actually shows. Thumbnails
-
-    // are captured at sample-interval frames, so display the nearest sample instead of the raw
-
-    // hover frame; when nothing is cached the popup stays hidden (see PlayerOsc).
-
-    readonly property var previewInfo: thumbnailCache.previewInfoForFrame(timelinePreviewFrame)
     // qmllint disable unqualified
     readonly property var previewThumbnailsModel: typeof previewThumbnails !== "undefined" ? previewThumbnails : null
     // qmllint enable unqualified
-    readonly property int effectivePreviewFrame: timelinePreviewFrame >= 0 ? timelinePreviewFrame : timelinePreviewSampleFrame
+    // Select the image and its caption together. The title and seek position still follow
+    // the pointer while a neighbouring viewport capture stands in for the requested frame.
+    readonly property var previewInfo: {
+        if (timelinePreviewFrame >= 0 && previewThumbnailsModel && previewThumbnailsModel.generation > 0) {
+            const decoded = previewThumbnailsModel.urlForFrame(timelinePreviewFrame);
+            if (decoded && decoded.toString().length > 0) {
+                const slot = canonicalSourceIndex;
+                return {
+                    url: decoded,
+                    sampleFrame: timelinePreviewFrame,
+                    isExact: true,
+                    sourceLabel: sourceCount <= 1 ? "" : (slot >= 0 && slot < 3 ? qsTr("主源 %1").arg(String.fromCharCode(65 + slot)) : qsTr("时间线主源"))
+                };
+            }
+        }
+        const sample = thumbnailCache.previewInfoForFrame(timelinePreviewFrame);
+        return {
+            url: sample.url,
+            sampleFrame: sample.sampleFrame,
+            isExact: sample.isExact,
+            sourceLabel: sourceCount > 1 && sample.sampleFrame >= 0 ? qsTr("视口取样") : ""
+        };
+    }
     onTimelinePreviewFrameChanged: {
         if (root.previewThumbnailsModel && root.timelinePreviewFrame >= 0)
             root.previewThumbnailsModel.request(root.timelinePreviewFrame);
     }
-    readonly property int timelinePreviewSampleFrame: timelinePreviewFrame >= 0 && totalFrames > 0 ? thumbnailCache.nearestSample(timelinePreviewFrame) : -1
-    readonly property string previewTimecode: controller && effectivePreviewFrame >= 0 ? controller.timecodeForFrame(effectivePreviewFrame, dropFrameTimecode) : "00:00:00:00"
+    readonly property string previewTimecode: controller && timelinePreviewFrame >= 0 ? controller.timecodeForFrame(timelinePreviewFrame, dropFrameTimecode) : "00:00:00:00"
     readonly property bool roiEnabled: Boolean(viewportFrame && viewportFrame.roiEnabled)
     // Normalized shared-ROI rect (V04 nearby-frames strip). The surface owns the values; the
     // card only consumes them, so the strip and the canvas can never disagree about the region.
@@ -6671,24 +6685,12 @@ ApplicationWindow {
         rangeExportProgress: root.clipExportService !== null ? Number(root.clipExportService.progress) : 0
         sampleExport: root.sampleExportModel
         sampleExportBusy: root.sampleExportModel !== null && Boolean(root.sampleExportModel.busy)
-        previewFrame: root.effectivePreviewFrame
+        previewFrame: root.timelinePreviewFrame
         previewTimecode: root.previewTimecode
-        previewThumbnailSource: {
-            // `generation` participates so a session switch (decoded-cache reset) and every
-            // finished decode re-evaluate this binding even when the hover frame is unchanged.
-            if (root.previewThumbnailsModel && root.previewThumbnailsModel.generation > 0 && root.timelinePreviewFrame >= 0) {
-                const decoded = root.previewThumbnailsModel.urlForFrame(root.timelinePreviewFrame);
-                if (decoded && decoded.toString().length > 0)
-                    return decoded;
-            }
-            return root.previewInfo ? root.previewInfo.url : "";
-        }
-        previewIsApproximate: {
-            if (root.previewThumbnailsModel && root.previewThumbnailsModel.generation > 0 && root.timelinePreviewFrame >= 0 && root.previewThumbnailsModel.hasThumbnail(root.timelinePreviewFrame))
-                return false;
-            return root.previewInfo ? !root.previewInfo.isExact : false;
-        }
-        previewSampleFrame: root.previewInfo ? root.previewInfo.sampleFrame : -1
+        previewThumbnailSource: root.previewInfo.url
+        previewSourceLabel: root.previewInfo.sourceLabel
+        previewIsApproximate: root.previewInfo.sampleFrame >= 0 && !root.previewInfo.isExact
+        previewSampleFrame: root.previewInfo.sampleFrame
         playbackContinuityPolicy: root.controller ? root.controller.playbackContinuityPolicyEffective : 1
         anchors {
             left: viewportFrame.left
