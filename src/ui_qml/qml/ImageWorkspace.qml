@@ -2155,103 +2155,6 @@ Rectangle {
 
     // Status is plain text; only entries that perform an action have a control surface.
     // This keeps colour facts distinct from buttons while retaining the semantic dot.
-    component StatusBadge: Rectangle {
-        id: badge
-
-        property string text: ""
-        property string glyph: ""
-        property bool actionable: false
-        property string actionObjectName: ""
-        property string actionDescription: ""
-        property alias labelItem: badgeLabel
-        property color dotColor: Theme.mutedText
-        property color glyphColor: Theme.mutedText
-        property bool dotVisible: true
-        // Hollow ring for "no reading yet". A filled dot is a claim; a ring is the absence of
-        // one, so an unprobed/unapplied state stays distinguishable from an applied state at
-        // 6 px without inventing a fourth hue next to the source-identity colours.
-        property bool dotHollow: false
-
-        signal activated
-
-        // Measure the natural label rather than the capped Text width. Otherwise the
-        // compact width feeds back into its own implicit width and cannot expand again.
-        implicitWidth: 20 + (dotVisible && glyph.length === 0 ? 6 : (glyph.length > 0 ? badgeGlyph.implicitWidth : 0)) + ((dotVisible || glyph.length > 0) ? 6 : 0) + badgeLabel.implicitWidth
-        // Compact tier caps the badge so the hints row stays one band (dot + elided label),
-        // and an invisible badge collapses to zero - positioners reserve slots for invisible
-        // children, and the reserved widths wrapped the row into a second line (S3 gate).
-        width: control.compactChrome ? (visible ? Math.min(implicitWidth, 100) : 0) : implicitWidth
-        height: control.compactChrome && !visible ? 0 : Theme.hitAreaMinimum
-        radius: Theme.radiusSubtle
-        color: badge.actionable ? Theme.control : "transparent"
-        border.width: 0
-
-        Button {
-            id: badgeAction
-
-            objectName: badge.actionObjectName
-            property bool blocksGlobalMediaShortcuts: true
-            visible: badge.actionable
-            enabled: badge.actionable
-            anchors.fill: parent
-            activeFocusOnTab: true
-            hoverEnabled: true
-            Accessible.name: badge.text
-            Accessible.description: badge.actionDescription
-            onClicked: badge.activated()
-
-            contentItem: Item {}
-            background: Rectangle {
-                radius: Theme.radiusSubtle
-                color: badgeAction.down ? Theme.controlPressed : (badgeAction.hovered ? Theme.controlHover : "transparent")
-                border.width: badgeAction.visualFocus ? 2 : 0
-                border.color: Theme.focus
-            }
-        }
-
-        Row {
-            id: badgeContent
-
-            anchors.centerIn: parent
-            spacing: 6
-
-            Rectangle {
-                visible: badge.dotVisible && badge.glyph.length === 0
-                width: 6
-                height: 6
-                radius: 3
-                color: badge.dotHollow ? "transparent" : badge.dotColor
-                border.width: badge.dotHollow ? 1 : 0
-                border.color: badge.dotColor
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            Text {
-                id: badgeGlyph
-
-                visible: badge.glyph.length > 0
-                text: badge.glyph
-                color: badge.glyphColor
-                font.pixelSize: Theme.fontSecondary
-                font.weight: Font.Bold
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            Text {
-                id: badgeLabel
-
-                text: badge.text
-                color: Theme.primaryText
-                font.pixelSize: Theme.fontCaption
-                anchors.verticalCenter: parent.verticalCenter
-                // Compact tier: elide against the capped badge (the dot and paddings share
-                // the width); the wide window keeps the natural label.
-                elide: Text.ElideRight
-                width: control.compactChrome ? Math.max(0, badge.width - (badge.implicitWidth - implicitWidth)) : implicitWidth
-            }
-        }
-    }
-
     // The command surface is a flat two-row strip aligned with the video workspace: row 1
     // names the sources and the session commands, row 2 carries the comparison and
     // observation modes and is replaced wholesale by the edit ribbon while editing. The
@@ -3472,81 +3375,6 @@ Rectangle {
 
     // Segment of the image inspector's page row (对比 / 信息): the mode-group language -
     // one shared well, only the selected page tinted.
-    component InspectorTabButton: Rectangle {
-        id: inspectorTab
-
-        property string tabText: ""
-        property bool active: false
-        signal activated
-
-        implicitWidth: inspectorTabLabel.implicitWidth + 24
-        implicitHeight: 30
-        radius: Theme.radiusSubtle
-        color: inspectorTab.active ? Theme.controlChecked : (inspectorTabMouse.containsMouse ? Theme.controlHover : "transparent")
-
-        // A local Motion instance: resolving the id from an enclosing scope works at
-        // runtime but trips qmllint's unqualified-access gate, and it silently couples this
-        // component to whatever happens to declare that id above it.
-        Motion {
-            id: motion
-        }
-
-        Behavior on color {
-            ColorAnimation {
-                easing.type: motion.settle
-                duration: motion.duration(Theme.animationFast)
-            }
-        }
-
-        Accessible.role: Accessible.RadioButton
-        Accessible.name: inspectorTab.tabText
-        Accessible.checkable: true
-        Accessible.checked: inspectorTab.active
-        activeFocusOnTab: true
-        Accessible.focusable: true
-        Accessible.onPressAction: inspectorTab.activated()
-
-        Keys.onPressed: event => {
-            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-                event.accepted = true;
-                inspectorTab.activated();
-            }
-        }
-
-        Rectangle {
-            anchors {
-                fill: parent
-                margins: -2
-            }
-            radius: inspectorTab.radius + 2
-            color: "transparent"
-            border.width: 2
-            border.color: Theme.focus
-            visible: inspectorTab.activeFocus
-        }
-
-        Text {
-            id: inspectorTabLabel
-
-            anchors.centerIn: parent
-            text: inspectorTab.tabText
-            font.pixelSize: Theme.fontCaption
-            font.weight: inspectorTab.active ? Font.DemiBold : Font.Normal
-            color: inspectorTab.active ? Theme.primaryText : (inspectorTabMouse.containsMouse ? Theme.primaryText : Theme.mutedText)
-        }
-
-        MouseArea {
-            id: inspectorTabMouse
-
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: inspectorTab.activated()
-        }
-
-        ToolTip.visible: false
-    }
-
     // Rail button for the 64 px edit tool rail (workspace redesign §7): a compact vertical
     // tool selector - transparent at rest, the shared active ground while checked, so tool
     // selection reads as the same language as a selected mode, one column beside the
@@ -6725,6 +6553,7 @@ Rectangle {
             // of the same state, so the two can never disagree.
             StatusBadge {
                 id: primaryColorStatusBadge
+                compactChrome: control.compactChrome
                 objectName: "imagePrimaryColorStatusBadge"
                 visible: Boolean(control.imageReview && control.hasPrimary)
                 width: control.compactChrome ? (visible ? Math.min(implicitWidth, statusHints.compactColorCap) : 0) : implicitWidth
@@ -6759,6 +6588,7 @@ Rectangle {
 
             StatusBadge {
                 id: secondaryColorStatusBadge
+                compactChrome: control.compactChrome
                 objectName: "imageSecondaryColorStatusBadge"
                 visible: Boolean(control.imageReview && control.hasSecondary)
                 width: control.compactChrome ? (visible ? Math.min(implicitWidth, statusHints.compactColorCap) : 0) : implicitWidth
@@ -6786,6 +6616,7 @@ Rectangle {
             // path is still unverified.
             StatusBadge {
                 id: colorDisplayToggleBadge
+                compactChrome: control.compactChrome
                 objectName: "imageColorDisplayBadge"
                 visible: Boolean(control.imageReview && control.hasPrimary && (control.imageReview.primaryColorProfileStatus === 2 || control.imageReview.secondaryColorProfileStatus === 2))
                 text: control.imageReview && control.imageReview.colorDisplayEnabled ? qsTr("颜色转换：开 · 关闭") : qsTr("颜色转换：关 · 开启")
@@ -6807,6 +6638,7 @@ Rectangle {
 
             StatusBadge {
                 id: displayConversionBadge
+                compactChrome: control.compactChrome
                 objectName: "displayConversionBadge"
                 visible: Boolean(control.imageReview && control.hasPrimary && (control.imageReview.primaryDisplayConverted || control.imageReview.secondaryDisplayConverted))
                 text: qsTr("显示缓冲 RGBA8")
@@ -6826,6 +6658,7 @@ Rectangle {
 
             StatusBadge {
                 id: resampleBadge
+                compactChrome: control.compactChrome
                 objectName: "imageResampleBadge"
                 visible: Boolean(control.imageReview && control.hasPair && (control.imageReview.diffResampled || (control.sizesDiffer && control.imageReview.resampleAllowed)))
                 text: control.imageReview && control.imageReview.diffResampled ? qsTr("已重采样 · 关闭") : qsTr("重采样：开 · 关闭")
@@ -6856,6 +6689,7 @@ Rectangle {
             // applied at all.
             StatusBadge {
                 id: alphaFilterBadge
+                compactChrome: control.compactChrome
                 objectName: "imageAlphaFilterBadge"
                 visible: control.alphaFilterBadgeText.length > 0
                 text: control.alphaFilterBadgeText
@@ -6872,6 +6706,7 @@ Rectangle {
             }
 
             StatusBadge {
+                compactChrome: control.compactChrome
                 visible: Boolean(control.imageReview && control.hasPrimary && (control.imageReview.primaryHasAlpha || control.imageReview.secondaryHasAlpha))
                 // Compact tier tightens this badge further than the component cap, and it
                 // collapses to zero while invisible like the rest of the hints row.

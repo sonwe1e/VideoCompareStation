@@ -290,6 +290,16 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 `src/app/evidence/`）；`ImageWorkspace.qml` 现 6812 行；sccache 已安装并写入 dev 的
 `CMAKE_CXX_COMPILER_LAUNCHER`（实测有编译请求），选择器测试默认 2 个 job 也已生效。
 
+### CQ-01b 切片 3：检查器页签与状态徽标抽离（2026-12-01 第八批）
+
+| 修复 | 证据 |
+|---|---|
+| `InspectorTabButton`（69 行，零 `control` 引用）与 `StatusBadge`（93 行，原 3 处 `control.compactChrome`）移出 `ImageWorkspace.qml`；`StatusBadge` 以显式 `compactChrome` 属性接住紧凑档，7 个实例各传 `control.compactChrome`。 | `ui.ImageWorkspaceManual` 全量通过；受影响的 `ui.MainQmlContractTests` 图像/擦拭子集 12/12；QML format/lint 通过。 |
+
+**选择依据**：按 `control.` 引用数挑选可搬动的组件——`InspectorTabButton` 0 次、`StatusBadge` 3 次；
+`WipePane`（233 次）与 `EditRailButton`（79 次）需要先收敛属性面，暂不搬，避免把“上帝属性”
+从文件搬进组件。`ImageWorkspace.qml` 由 6812 行降到 6674 行。
+
 ## 后续能力与更新规则
 
 未启动的运动/纹理/时间指标、配方批处理、标签变换接线、数据谱系等继续保留在
@@ -335,7 +345,7 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 | UX-IMG-REDO-01 | **已定性并补覆盖（2026-11-27）** | 异步失败路径行为正确；补了空掩膜的异步用例，负向控制可失败。 |
 | UX-JOG-01 | **已修复，待真机走查**（2026-11-27，`24e0d2b`） | 加速期间 **jog HUD 只显示标称速率**（`◀◀ 1.0×`），而实际每个帧间隔走 5 帧。修复：`JogStateMachine::stepFrames()`（1 或 5，由 `poll()` 维护，阈值只此一处）经 `ReviewController.jogStepFrames` 与既有 `jogStateChanged` 投到 QML；加速时追加 ` · 5 帧/步`（`◀◀ 1.0× · 5 帧/步`），无障碍名为 `反向 1.0 倍，每步 5 帧`，未加速与释放后文案不变。验证：`ui.MainQmlContractTests` 179/179（新用例断言加速前/中/后与无障碍名）、`ui.JogStateMachine` 与 `ui.JogKeyHandler` 24/24、`ui.ReviewControllerTests` 107/107、`ui.player_osc` 通过、format / format-check / QML format-check / QML lint 全 0；负向控制把 `stepFrames_` 硬编码回 1 后，新用例在 "after 300 ms of walking the jog HUD must name the effective five-frame step"（Actual: false）失败。仍待真机走查。 |
 | ~~UX-JOG-02~~ | **已撤回（2026-11-27）** | 按下到加速 550 ms（250 按住 + 300 走带）是**有测试钉住的设计**，且与系统键盘重复约 500 ms 同量级；见 D-045。**没有参照点就判"太慢"是我的错**。 |
-| CQ-01b | 进行中（切片 1+2 完成） | `ImageWorkspace.qml` 6812 行（2026-12-01 复核）。切片 1：11 个 `Shortcut` → `ImageWorkspaceShortcuts.qml`。切片 2：淡化带（滚轮/吸附点/读数/滑杆/键盘契约）→ `FadeBlendBand.qml`（183 行，qrc 已登记；`ui.ImageWorkspaceManual` 全量通过，受影响契约子集 13/13）。**下一刀**：`component ImageViewport`（1480 行）搬到独立文件。**搬不动的部分**：根 `Keys` 处理器（焦点附着 + 两个局部 id），需独立切片。 |
+| CQ-01b | 进行中（切片 1+2+3 完成） | `ImageWorkspace.qml` 6674 行（2026-12-01 复核）。切片 1：11 个 `Shortcut` → `ImageWorkspaceShortcuts.qml`。切片 2：淡化带 → `FadeBlendBand.qml`（183 行）。切片 3：`InspectorTabButton.qml`（69 行，零外部引用）与 `StatusBadge.qml`（93 行，紧凑档改为显式 `compactChrome` 属性）。三个新文件均已登记 qrc；`ui.ImageWorkspaceManual` 全量通过，受影响契约子集 12/12。**下一刀候选**：`WipePane`（853 行，但引用 `control` 233 次，需先收敛属性面）与 `EditRailButton`（309 行，79 次引用）。**搬不动的部分**：根 `Keys` 处理器（焦点附着 + 两个局部 id），需独立切片。 |
 | INFRA-COUPLING-01 | **已修（2026-11-28）** | 新增 `EveryImageViewportIsWiredToItsWorkspaceAndCommandHud`：遍历所有带 `workspace`/`commandHud` 的子项并断言非空。负向控制：删掉一个 `workspace: control` → 该用例失败；恢复后通过。 |
 
 | INFRA-NORENDER | **已修（2026-11-28）** | `settleContextMenu()` 现在在测量前循环 `waitForRendering` + `grabImage` 强制渲染一帧。`^ui\.video_file_sidebar\.` 由 24/17 → **全绿**，断言一条未改。 |
