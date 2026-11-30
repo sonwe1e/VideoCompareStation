@@ -196,6 +196,15 @@ worker 降 BELOW_NORMAL；软解 sws 色彩配置按需重设；悬停缩略图�
 - `TabbedInspector.qml` 的 32 px 与 `EmptyReviewView.qml` 的 32 px 经复核不是命中区下限
   （前者是标签行高、后者是应用标记图形），刻意不改成 `hitAreaMinimum`。
 
+**验收（`1e3ba7c`）**：`ui.MainQmlContractTests` + `ui.WipeHandle.*` 串行 199/199；
+`ui.ImageWorkspaceManual`、`ui.timeline_tracks`、`ui.player_osc` 通过；C++ `format-check`
+（477 文件）与 QML `dvs_format_check_qml` / `dvs_lint_qml` 通过；`lint-changed` 报 0 个
+可 lint 的 C++ 改动（本次只改测试与 QML）。未做真实窗口/读屏器/DPI 走查。
+
+**流程教训**：验证 ctest 时不要把输出接 `Select-Object -First N` —— 管道提前结束会杀死
+wrapper 却留下 ctest 继续跑并占住 preset 锁，后续命令报“另一个构建正在使用”；改为整份
+重定向到日志文件、再读尾部与 `Testing/Temporary/LastTest.log`。
+
 ## 后续能力与更新规则
 
 未启动的运动/纹理/时间指标、配方批处理、标签变换接线、数据谱系等继续保留在
