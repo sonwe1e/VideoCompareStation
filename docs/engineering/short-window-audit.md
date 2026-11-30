@@ -17,6 +17,7 @@
 | 滚动容器是否可键盘操作 | 容器 `focus: true`、`activeFocusOnTab: true`，并绑定方向键/PageUp/PageDown/Home/End。 |
 | Esc 是否仍能关闭 | 滚动容器的 `Keys` 处理器不能吞掉 Esc；关闭策略仍由弹层负责。 |
 | 标题是否随内容滚走 | 标题、关闭提示等固定信息放在滚动区外，滚动区只包内容。 |
+| 焦点是否只在首次创建时设置 | `Component.onCompleted` 只执行一次；弹层关闭再打开时，首次设置的焦点不会重来。把焦点交给滚动容器的逻辑同时挂到 `onOpened` 上，并在用例里验证“关闭→重开→方向键仍然滚动”。 |
 | 菜单高度封顶写在哪里 | `QQuickMenu` 打开时用 `implicitHeight` 赋值 `height`（命令式赋值会替换普通 `height` 绑定），所以封顶必须落在 `implicitHeight` 上。 |
 | 封顶是否有下限 | 布局早期 `parent.height == 0` 时，`parent.height - N` 会算出负尺寸并卡死弹窗尺寸协商；加 `Math.max(下限, ...)`。 |
 | 样式的内容列表是否可滚 | Qt Quick Controls 的 Menu 内容项是 `ListView`，只有内容高度大于弹层高度时 `interactive` 才为真；封顶后才生效。 |
