@@ -64,6 +64,20 @@ public:
         samples_.clear();
     }
 
+    [[nodiscard]] PlaybackObservedP95
+    observedP95(const PlaybackLatencyStats& stats) const noexcept {
+        if (samples_.empty()) {
+            return {stats.maxMicroseconds, stats.count >= 20U && stats.maxMicroseconds != 0U};
+        }
+        // ceil(0.95 * n) from the start is floor(n / 20) positions below the maximum.
+        // Counting from the end works for the retained tail and avoids overflow for long runs.
+        const auto fromEnd = stats.count / 20U;
+        if (fromEnd >= samples_.size()) {
+            return {samples_.front(), true};
+        }
+        return {samples_[samples_.size() - 1U - static_cast<std::size_t>(fromEnd)], false};
+    }
+
     [[nodiscard]] std::size_t size() const noexcept {
         return samples_.size();
     }

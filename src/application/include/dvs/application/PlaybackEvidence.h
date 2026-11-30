@@ -81,6 +81,13 @@ struct PlaybackLatencyStats final {
     [[nodiscard]] bool operator==(const PlaybackLatencyStats&) const noexcept = default;
 };
 
+struct PlaybackObservedP95 final {
+    std::uint64_t microseconds = 0U;
+    bool upperBound = false;
+
+    [[nodiscard]] bool operator==(const PlaybackObservedP95&) const noexcept = default;
+};
+
 // Availability of the non-application evidence levels in one summary. The collector never
 // coerces a missing level into a zero measurement.
 enum class PlaybackEvidenceFieldStatus : std::uint8_t {
@@ -106,6 +113,9 @@ struct PlaybackRunEvidence final {
     bool truncated = false;
 
     std::array<PlaybackLatencyStats, kPlaybackEvidenceStageCount> stages{};
+    // Nearest rank over all observed pairs. Once the rank falls below the retained tail,
+    // its smallest retained sample bounds the result. A stage with zero pairs is unmeasured.
+    std::array<PlaybackObservedP95, kPlaybackEvidenceStageCount> observedP95{};
 
     // Complete frame sets the application never published: gaps in the canonical frame ids of
     // consecutive in-run RenderPublished events. Gap-based by definition - a long frame

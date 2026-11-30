@@ -122,6 +122,22 @@ struct PlaybackEvidenceCollector::RunState final {
         reservoirs[static_cast<std::size_t>(stage)].add(
             end - start, evidence.stages[static_cast<std::size_t>(stage)]);
     }
+
+    [[nodiscard]] PlaybackRunEvidence snapshot() const {
+        PlaybackRunEvidence result = evidence;
+        for (std::size_t stage = 0U; stage < reservoirs.size(); ++stage) {
+            reservoirs[stage].finalizeStats(result.stages[stage]);
+            result.observedP95[stage] = reservoirs[stage].observedP95(result.stages[stage]);
+        }
+        result.pendingProviderSubmitCount = providerSubmits.size();
+        result.pendingSourceDecodeCount = decodeStarts.size();
+        result.pendingPublicationCount = publications.size();
+        result.pendingDrawStartCount = static_cast<std::uint64_t>(
+            std::count_if(publications.begin(), publications.end(), [](const auto& publication) {
+                return publication.drawStartedAt.has_value();
+            }));
+        return result;
+    }
 };
 
 PlaybackEvidenceCollector::PlaybackEvidenceCollector() = default;
@@ -358,22 +374,9 @@ PlaybackEvidenceSummary PlaybackEvidenceCollector::summary() const {
     result.droppedRunCount = droppedRunCount_;
     result.cumulativeStaleEventCount = cumulativeStaleEventCount_;
     result.cumulativeNonPlaybackWindowEventCount = cumulativeNonPlaybackWindowEventCount_;
-    if (activeRun_ == nullptr) {
-        return result;
+    if (activeRun_ != nullptr) {
+        result.runs.push_back(activeRun_->snapshot());
     }
-
-    PlaybackRunEvidence live = activeRun_->evidence;
-    for (std::size_t stage = 0U; stage < kPlaybackEvidenceStageCount; ++stage) {
-        activeRun_->reservoirs[stage].finalizeStats(live.stages[stage]);
-    }
-    live.pendingProviderSubmitCount = activeRun_->providerSubmits.size();
-    live.pendingSourceDecodeCount = activeRun_->decodeStarts.size();
-    live.pendingPublicationCount = activeRun_->publications.size();
-    live.pendingDrawStartCount = static_cast<std::uint64_t>(std::count_if(
-        activeRun_->publications.begin(), activeRun_->publications.end(), [](const auto& p) {
-            return p.drawStartedAt.has_value();
-        }));
-    result.runs.push_back(live);
     return result;
 }
 
@@ -390,18 +393,7 @@ void PlaybackEvidenceCollector::reset(const StartAt start) noexcept {
 void PlaybackEvidenceCollector::closeActiveRun() {
     RunState& run = *activeRun_;
     run.evidence.open = false;
-    for (std::size_t stage = 0U; stage < kPlaybackEvidenceStageCount; ++stage) {
-        run.reservoirs[stage].finalizeStats(run.evidence.stages[stage]);
-    }
-    run.evidence.pendingProviderSubmitCount = run.providerSubmits.size();
-    run.evidence.pendingSourceDecodeCount = run.decodeStarts.size();
-    run.evidence.pendingPublicationCount = run.publications.size();
-    run.evidence.pendingDrawStartCount = static_cast<std::uint64_t>(
-        std::count_if(run.publications.begin(), run.publications.end(), [](const auto& p) {
-            return p.drawStartedAt.has_value();
-        }));
-
-    completedRuns_.push_back(run.evidence);
+    completedRuns_.push_back(run.snapshot());
     if (completedRuns_.size() > kMaxRetainedCompletedRuns) {
         completedRuns_.erase(completedRuns_.begin());
         droppedRunCount_ += 1U;

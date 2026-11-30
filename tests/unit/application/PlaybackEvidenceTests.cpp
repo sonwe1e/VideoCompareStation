@@ -596,6 +596,31 @@ TEST(PlaybackEvidenceTests, ConcurrentIngestPairsEverySampleUnderTheMutex) {
     EXPECT_EQ(run.staleEventCount, 0U);
 }
 
+TEST(PlaybackEvidenceTests, ObservedP95UsesEveryCompletedPairBeforeAndAfterStop) {
+    PlaybackEvidenceCollector collector;
+    const auto run = coordinatorScope(1, 1, 1);
+    collector.ingest(traceEvent(TraceEventKind::PlaybackRunStarted, 0U, 0U, run));
+    for (std::uint64_t delay = 1U; delay <= 6000U; ++delay) {
+        const auto start = delay * 10'000U;
+        collector.ingest(
+            traceEvent(TraceEventKind::ProviderSubmitted, start, 0U, providerScope(1, 1)));
+        collector.ingest(traceEvent(
+            TraceEventKind::SourceDecodeCompleted, start + delay, delay, decodeScope(1, 1, 7U)));
+    }
+    constexpr auto stage =
+        static_cast<std::size_t>(PlaybackEvidenceStage::kSubmitToDecodeCompleted);
+    const auto live = collector.summary();
+    ASSERT_EQ(live.runs.size(), 1U);
+    EXPECT_EQ(live.runs.front().observedP95[stage], (PlaybackObservedP95{5700U, false}));
+    EXPECT_EQ(live.runs.front().stages[stage].p95Microseconds, 5796U);
+
+    collector.ingest(traceEvent(TraceEventKind::PlaybackRunStopped, 61'000'000U, 0U, run));
+    const auto stopped = collector.summary();
+    ASSERT_EQ(stopped.runs.size(), 1U);
+    EXPECT_FALSE(stopped.runs.front().open);
+    EXPECT_EQ(stopped.runs.front().observedP95, live.runs.front().observedP95);
+}
+
 // E03: the latency aggregate must expose nearest-rank P50/P95/P99 so one slow hop cannot hide
 // behind an average or a single percentile. 11 samples of 100..1100 us pin all three ranks.
 TEST(PlaybackEvidenceTests, StagePercentilesAreNearestRankP50P95P99) {
