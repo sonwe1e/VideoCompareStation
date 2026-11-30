@@ -170,6 +170,10 @@ Popup {
                     } else if (event.key === Qt.Key_End) {
                         shortcutScroll.contentY = maximum;
                         event.accepted = true;
+                    } else if (event.key === Qt.Key_Question) {
+                        // The same key that opens the help closes it, so "?" is a real toggle.
+                        control.close();
+                        event.accepted = true;
                     }
                 }
 

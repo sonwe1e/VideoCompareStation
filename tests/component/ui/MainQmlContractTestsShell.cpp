@@ -1934,7 +1934,12 @@ TEST(MainQmlContractTests, ShortcutHelpFitsAndScrollsOnAShortWindow) {
     harness.settle();
     EXPECT_NEAR(scroll->property("contentY").toDouble(), beforeReopenScroll + 32.0, 1.0)
         << "the reopened help must still scroll from the keyboard";
-    shortcutHelp->setProperty("visible", false);
+
+    // "?" is a real toggle: the key that opens the help closes it again.
+    sendKey(*harness.window, Qt::Key_Question);
+    harness.settle();
+    EXPECT_FALSE(shortcutHelp->property("visible").toBool())
+        << "pressing ? again must close the help";
 }
 
 // The stage plates and badges all carried a literal 5 px corner, which is not on the theme's
