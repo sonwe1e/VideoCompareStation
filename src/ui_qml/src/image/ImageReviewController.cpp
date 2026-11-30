@@ -347,7 +347,7 @@ qreal ImageReviewController::fadePosition() const noexcept {
 
 void ImageReviewController::setFadePosition(const qreal position) {
     const qreal clamped = std::max(0.0, std::min(1.0, position));
-    if (!qFuzzyCompare(clamped, fadePosition_)) {
+    if (clamped != fadePosition_) {
         fadePosition_ = clamped;
         emit viewChanged();
     }

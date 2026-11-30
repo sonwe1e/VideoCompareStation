@@ -147,6 +147,10 @@ if(DVS_BUILD_ADAPTERS)
 
     qt6_add_resources(dvs_ui_qml_resource_sources dvs_ui_qml_resources.qrc)
     target_sources(dvs_ui_d3d11_bridge PRIVATE ${dvs_ui_qml_resource_sources})
+    qt6_add_shaders(dvs_ui_d3d11_bridge dvs_image_fade_shader
+        PREFIX "/"
+        FILES shaders/ImageFade.frag
+    )
 
     set_target_properties(dvs_ui_d3d11_bridge PROPERTIES AUTOMOC ON)
     dvs_apply_project_warnings(dvs_ui_d3d11_bridge)

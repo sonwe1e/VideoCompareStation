@@ -2112,6 +2112,60 @@ Item {
             }
         }
 
+        function test_fade_endpoint_probes_and_grids_follow_the_visible_original() {
+            verify(fixture.openPair(32, 32, [120, 130, 140, 255], 16, 48, [122, 128, 140, 64]));
+            imageReview.compareMode = 7;
+            workspace.pixelGridEnabled = true;
+            workspace.crosshairVerbose = true;
+            imageReview.zoomBy(3, 0.5, 0.5);
+            const stage = findChild(workspace, "fadeOverlay");
+            const a = findChild(stage, "fadePrimaryImage");
+            const b = findChild(stage, "fadeSecondaryImage");
+            const grid = findChild(stage, "imagePixelGrid-fade");
+            const card = findChild(stage, "imageCrosshairCoordinateText-fade");
+            const ratio = findChild(workspace, "imageFadeRatioText");
+            const snapA = findChild(workspace, "imageFadeSnap0");
+            const snapB = findChild(workspace, "imageFadeSnap100");
+            tryCompare(a, "status", Image.Ready);
+            tryCompare(b, "status", Image.Ready);
+            const x = Math.round(stage.width * 0.48);
+            const y = Math.round(stage.height * 0.37);
+            mouseMove(stage, x, y);
+            const states = [[0, "A 100% / B 0%"], [0.001, "A >99% / B <1%"], [0.5, "A 50% / B 50%"],
+                            [0.999, "A <1% / B >99%"], [1, "A 0% / B 100%"], [0.5, "A 50% / B 50%"], [1, "A 0% / B 100%"]];
+            for (const [amount, caption] of states) {
+                imageReview.fadePosition = amount;
+                const side = amount === 1 ? "B" : "A";
+                const image = amount === 1 ? b : a;
+                const px = Math.floor((x - image.x) * image.sourceSize.width / image.width);
+                const py = Math.floor((y - image.y) * image.sourceSize.height / image.height);
+                tryVerify(() => workspace.probeSample.side === side && workspace.probeSample.x === px
+                                && workspace.probeSample.y === py, 1000, "stationary probe at fade " + amount);
+                verify(card.text.includes(side + " 原图") && card.text.includes("(" + px + ", " + py + ")"), card.text);
+                verify(ratio.text.endsWith(caption), ratio.text);
+                compare(Qt.colorEqual(snapA.color, Theme.controlChecked), amount === 0);
+                compare(Qt.colorEqual(snapB.color, Theme.controlChecked), amount === 1);
+                verify(grid.active);
+                fuzzyCompare(grid.stepX, image.width / image.sourceSize.width, 0.001);
+                fuzzyCompare(grid.stepY, image.height / image.sourceSize.height, 0.001);
+            }
+            // A new tap at B also captures B's original alpha and coordinate.
+            const tapY = Math.round(stage.height * 0.76);
+            mouseClick(stage, x, tapY, Qt.RightButton);
+            const menu = findChild(workspace, "imageProbeCopyMenu");
+            tryCompare(menu, "opened", true);
+            compare(workspace.probeSample.side, "B");
+            compare(workspace.probeSample.y, Math.floor((tapY - b.y) * b.sourceSize.height / b.height));
+            compare(imageReview.probeColorText(2), "#7A808C40");
+            menu.close();
+            tryCompare(menu, "visible", false);
+            imageReview.fadePosition = 0.5;
+            imageReview.fadePosition = 1 - 1e-13;
+            verify(imageReview.fadePosition < 1);
+            mouseClick(snapB, snapB.width / 2, snapB.height / 2);
+            verify(imageReview.fadePosition === 1, "the snap must reach the exact B endpoint");
+        }
+
         function test_copy_colour_button_names_the_frozen_sample_and_its_side() {
             // Establish a hover so a real sample is frozen, then move the pointer away.
             const canvas = hoverImageAt(0.5);

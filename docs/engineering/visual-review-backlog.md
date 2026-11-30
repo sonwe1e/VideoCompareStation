@@ -242,3 +242,5 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 分割视图中的 B 原图为 32×48、A 原图为 64×64 时，`test_overlay_card_coordinates_use_the_sampled_sides_grid` 验证光标落在 B 的 (8,24)，状态栏与冻结样本保留 B 色值，A 标为未对齐。`test_stationary_overlay_probe_tracks_the_picture` 用渐变图验证静止光标下的缩放、平移和分割线换侧取色。
 
 `ImageWipeCompositesEachSideOverTheViewportBackground` 读取实际窗口像素，覆盖左右和上下分割。白底上，B 的全透明区显示白色，半透明蓝色显示浅蓝色。开启网格后，A 的格线也止于分割线。
+
+`ImageFadeSliderInterpolatesBothImagesOnTheSelectedBackground` 实际点击淡化滑杆的 0%、50% 和 100%，在黑白两种背景上读取窗口像素。每张图包含全透明、半透明和不透明区域，九种组合同时覆盖两端的原图显示和中点的混合颜色。

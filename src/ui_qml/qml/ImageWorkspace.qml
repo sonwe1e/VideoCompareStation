@@ -2628,6 +2628,7 @@ Rectangle {
                     ModeChip {
                         objectName: "imageModeFade"
                         text: qsTr("淡化")
+                        helpText: qsTr("淡化时按 A 原图取色；切到全 B 时，取色和像素网格跟随 B 原图。")
                         modeValue: 7
                         visible: control.hasPair
                     }
@@ -4739,14 +4740,12 @@ Rectangle {
                     }
                 }
 
-                // Fade comparison (T-batch 2a): both images stacked in the primary's geometry
-                // box; the secondary's opacity is the fade position. Pure presentation — the
-                // decoded buffers and the difference pipeline are untouched, and zoom/pan/
-                // true-size behave exactly like the wipe layout.
+                // Fade both displayed textures in A's geometry, including their alpha.
                 Item {
                     id: fadeOverlay
 
                     objectName: "fadeOverlay"
+                    readonly property real fraction: control.imageReview ? control.imageReview.fadePosition : 0
                     visible: control.hasPair && control.compareMode === 7
                     anchors.fill: parent
                     clip: true
@@ -4791,6 +4790,7 @@ Rectangle {
                         id: fadePrimaryImage
 
                         objectName: "fadePrimaryImage"
+                        visible: fadeOverlay.fraction === 0
                         x: fadeOverlay.drawX
                         y: fadeOverlay.drawY
                         width: fadeOverlay.drawWidth
@@ -4806,6 +4806,7 @@ Rectangle {
                         id: fadeSecondaryImage
 
                         objectName: "fadeSecondaryImage"
+                        visible: fadeOverlay.fraction === 1
                         x: fadeOverlay.drawX
                         y: fadeOverlay.drawY
                         width: fadeOverlay.drawWidth
@@ -4818,13 +4819,21 @@ Rectangle {
                         asynchronous: false
                         cache: false
                         smooth: control.zoom <= 2
-                        opacity: control.imageReview ? control.imageReview.fadePosition : 0
+                    }
+
+                    ShaderEffect {
+                        anchors.fill: fadePrimaryImage
+                        visible: fadeOverlay.fraction > 0 && fadeOverlay.fraction < 1
+                        readonly property Image primaryImage: fadePrimaryImage
+                        readonly property Image secondaryImage: fadeSecondaryImage
+                        readonly property real fraction: fadeOverlay.fraction
+                        fragmentShader: "qrc:/shaders/ImageFade.frag.qsb"
                     }
 
                     ImagePixelGrid {
                         objectName: "imagePixelGrid-fade"
                         pixelGridEnabled: control.pixelGridEnabled
-                        imageItem: fadePrimaryImage
+                        imageItem: fadeArea.image
                         viewportItem: fadeOverlay
                     }
 
@@ -4861,11 +4870,11 @@ Rectangle {
                     OverlayPanArea {
                         id: fadeArea
 
-                        // A blended pixel has no single-source value. Probe the primary original.
-                        probeSlot: 2
-                        image: fadePrimaryImage
+                        // The blend is measured against A until only B is visible.
+                        probeSlot: fadeOverlay.fraction === 1 ? 3 : 2
+                        image: probeSlot === 3 ? fadeSecondaryImage : fadePrimaryImage
                         onProbeTapped: position => {
-                            control.openProbeMenuAt(fadeArea, fadePrimaryImage, 2, position.x, position.y);
+                            control.openProbeMenuAt(fadeArea, image, probeSlot, position.x, position.y);
                         }
                         onPositionChanged: mouse => {
                             if (fadeOverlay.marqueeActive) {
@@ -4943,10 +4952,8 @@ Rectangle {
                         }
                     }
 
-                    // Linked crosshair over the blend, driven by the same normalized
-                    // coordinate mapping as wipe (the hover samples the primary side).
                     OverlayCrosshair {
-                        imageItem: fadePrimaryImage
+                        imageItem: fadeArea.image
                         key: "fade"
                     }
                 }
@@ -6048,7 +6055,7 @@ Rectangle {
                     width: 36
                     height: Theme.hitAreaMinimum
                     radius: Theme.radiusMicro
-                    color: fadeSnap0Mouse.pressed ? Theme.fluentPressed : (control.imageReview && control.imageReview.fadePosition <= 0.001 ? Theme.controlChecked : (fadeSnap0Mouse.containsMouse ? Theme.fluentHover : "transparent"))
+                    color: fadeSnap0Mouse.pressed ? Theme.fluentPressed : (fadeOverlay.fraction === 0 ? Theme.controlChecked : (fadeSnap0Mouse.containsMouse ? Theme.fluentHover : "transparent"))
                     border.width: 1
                     border.color: fadeSnap0Mouse.containsMouse ? Theme.borderHover : Theme.controlBorder
 
@@ -6104,7 +6111,7 @@ Rectangle {
                     width: 36
                     height: Theme.hitAreaMinimum
                     radius: Theme.radiusMicro
-                    color: fadeSnap100Mouse.pressed ? Theme.fluentPressed : (control.imageReview && control.imageReview.fadePosition >= 0.999 ? Theme.controlChecked : (fadeSnap100Mouse.containsMouse ? Theme.fluentHover : "transparent"))
+                    color: fadeSnap100Mouse.pressed ? Theme.fluentPressed : (fadeOverlay.fraction === 1 ? Theme.controlChecked : (fadeSnap100Mouse.containsMouse ? Theme.fluentHover : "transparent"))
                     border.width: 1
                     border.color: fadeSnap100Mouse.containsMouse ? Theme.borderHover : Theme.controlBorder
 
@@ -6130,10 +6137,19 @@ Rectangle {
                 Text {
                     // Fixed width: a readout that resizes with its own digits would make the whole
                     // chip jitter under the cursor while the slider is being dragged.
+                    objectName: "imageFadeRatioText"
                     width: 156
                     height: 30
                     verticalAlignment: Text.AlignVCenter
-                    text: qsTr("淡化 · A %1% / B %2%").arg(Math.round((1 - (control.imageReview ? control.imageReview.fadePosition : 0.5)) * 100)).arg(Math.round((control.imageReview ? control.imageReview.fadePosition : 0.5) * 100))
+                    text: {
+                        const fractionB = fadeOverlay.fraction;
+                        const percentB = Math.round(fractionB * 100);
+                        if (percentB === 0 && fractionB > 0)
+                            return qsTr("淡化 · A >99% / B <1%");
+                        if (percentB === 100 && fractionB < 1)
+                            return qsTr("淡化 · A <1% / B >99%");
+                        return qsTr("淡化 · A %1% / B %2%").arg(100 - percentB).arg(percentB);
+                    }
                     color: Theme.mutedText
                     font.pixelSize: Theme.fontSecondary
                 }

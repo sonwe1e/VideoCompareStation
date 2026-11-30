@@ -1,5 +1,7 @@
 #include "MainQmlContractHarness.h"
 
+#include <QtTest/qtestmouse.h>
+
 namespace dvs::ui {
 
 // The wipe split handle must be reachable and operable from the keyboard and a screen reader:
@@ -756,6 +758,108 @@ TEST(MainQmlContractTests, ImageWipeCompositesEachSideOverTheViewportBackground)
             }
         }
     }
+}
+
+TEST(MainQmlContractTests, ImageFadeSliderInterpolatesBothImagesOnTheSelectedBackground) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    // A varies across columns, B across rows: the nine tile centres cover every pairing of
+    // transparent, half-transparent and opaque without reopening the workspace.
+    constexpr std::array<int, 3> alpha{0, 128, 255};
+    QImage primary{48, 48, QImage::Format_ARGB32};
+    QImage secondary{primary.size(), QImage::Format_ARGB32};
+    for (int y = 0; y < 48; ++y) {
+        for (int x = 0; x < 48; ++x) {
+            primary.setPixelColor(x, y, QColor{255, 0, 0, alpha.at(x / 16)});
+            secondary.setPixelColor(x, y, QColor{0, 0, 255, alpha.at(y / 16)});
+        }
+    }
+    ASSERT_TRUE(harness.imageReview.openPairImages(std::move(primary),
+                                                   QStringLiteral("A-red"),
+                                                   std::move(secondary),
+                                                   QStringLiteral("B-blue")));
+    ASSERT_TRUE(harness.activateWorkspace(1));
+    harness.imageReview.setCompareMode(ImageReviewController::Fade);
+    harness.settleAnimations();
+    auto* const workspace =
+        harness.root->findChild<QQuickItem*>(QStringLiteral("imageWorkspaceRoot"));
+    auto* const overlay = harness.root->findChild<QQuickItem*>(QStringLiteral("fadeOverlay"));
+    auto* const slider = harness.root->findChild<QQuickItem*>(QStringLiteral("imageFadeSlider"));
+    ASSERT_NE(workspace, nullptr);
+    ASSERT_NE(overlay, nullptr);
+    ASSERT_NE(slider, nullptr);
+    ASSERT_TRUE(overlay->isVisible());
+    ASSERT_TRUE(slider->isVisible());
+    const QString evidence = qEnvironmentVariable("DVS_REVIEW_EVIDENCE_DIR");
+    if (!evidence.isEmpty()) {
+        ASSERT_TRUE(QDir().mkpath(evidence));
+    }
+    const auto atSource = [&](const QImage& picture, const double x, const double y) {
+        const QPointF scene =
+            overlay->mapToScene({overlay->property("drawX").toReal() +
+                                     x * overlay->property("drawWidth").toReal() / 48.0,
+                                 overlay->property("drawY").toReal() +
+                                     y * overlay->property("drawHeight").toReal() / 48.0});
+        return QPoint{qRound(scene.x() * picture.width() / harness.window->width()),
+                      qRound(scene.y() * picture.height() / harness.window->height())};
+    };
+    for (const int bg : {0, 255}) {
+        ASSERT_TRUE(workspace->setProperty("backgroundMode", bg == 0 ? 2 : 3));
+        for (const double mix : {0.0, 0.5, 1.0}) {
+            SCOPED_TRACE(::testing::Message() << "background " << bg << ", B fraction " << mix);
+            const QPointF click{1.0 + mix * (slider->width() - 2.0), slider->height() / 2.0};
+            QTest::mouseClick(harness.window,
+                              Qt::LeftButton,
+                              Qt::NoModifier,
+                              slider->mapToScene(click).toPoint());
+            harness.settle();
+            ASSERT_NEAR(harness.imageReview.fadePosition(), mix, 0.005);
+            const QImage picture = harness.window->grabWindow();
+            ASSERT_FALSE(picture.isNull());
+            if (!evidence.isEmpty()) {
+                EXPECT_TRUE(picture.save(QDir(evidence).filePath(
+                    QStringLiteral("fade-bg%1-b%2.png").arg(bg).arg(qRound(mix * 100)))));
+            }
+            for (int row = 0; row < 3; ++row) {
+                for (int column = 0; column < 3; ++column) {
+                    SCOPED_TRACE(::testing::Message() << "A alpha " << alpha.at(column)
+                                                      << ", B alpha " << alpha.at(row));
+                    const QPoint pixel =
+                        atSource(picture, (column + 0.5) * 16.0, (row + 0.5) * 16.0);
+                    ASSERT_TRUE(picture.rect().contains(pixel));
+                    const QColor actual = picture.pixelColor(pixel);
+                    const double red = (1.0 - mix) * alpha.at(column);
+                    const double blue = mix * alpha.at(row);
+                    const double background = bg * (1.0 - (red + blue) / 255.0);
+                    EXPECT_NEAR(actual.red(), red + background, 2.0);
+                    EXPECT_NEAR(actual.green(), background, 2.0);
+                    EXPECT_NEAR(actual.blue(), blue + background, 2.0);
+                }
+            }
+        }
+    }
+    // A changes between source columns 31/32 and B between rows 31/32. Sample inside
+    // both sides of each edge while they are magnified and safely inside the viewport.
+    ASSERT_TRUE(workspace->setProperty("backgroundMode", 2));
+    harness.imageReview.restoreObservationPosition(3.0, 0.58, 0.58);
+    harness.imageReview.setFadePosition(0.5);
+    harness.settle();
+    const QImage magnified = harness.window->grabWindow();
+    ASSERT_FALSE(magnified.isNull());
+    const auto checkEdge = [&](const double x, const double y, const int red, const int blue) {
+        const auto pixel = atSource(magnified, x, y);
+        ASSERT_TRUE(magnified.rect().contains(pixel));
+        const QColor value = magnified.pixelColor(pixel);
+        SCOPED_TRACE(::testing::Message() << "nearest sample at (" << x << ", " << y << ")");
+        EXPECT_NEAR(value.red(), red, 2);
+        EXPECT_NEAR(value.green(), 0, 2);
+        EXPECT_NEAR(value.blue(), blue, 2);
+    };
+    checkEdge(31.8, 24.0, 64, 64);
+    checkEdge(32.2, 24.0, 128, 64);
+    checkEdge(24.0, 31.8, 64, 64);
+    checkEdge(24.0, 32.2, 64, 128);
 }
 
 TEST(MainQmlContractTests, SameNamedVideoSourcesExposeParentLabels) {
