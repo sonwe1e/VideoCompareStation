@@ -157,6 +157,10 @@ Rectangle {
     property real roiCurrentY: 0
     property real panLastX: 0
     property real panLastY: 0
+    // Right-button press origin: the viewer context menu opens on release at (nearly) the same
+    // point, the Windows convention, so a right-drag never pops a menu under a held button.
+    property real contextPressX: 0
+    property real contextPressY: 0
 
     // Pixel readout (1009 plan C slice 3). The surface's render-thread probes answer
     // asynchronously against the frame set the renderer is presenting. A delivery is accepted
@@ -899,8 +903,17 @@ Rectangle {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         hoverEnabled: true
         // I02: the cursor names the interaction before the first press - cross while the
-        // marquee is armed or being drawn, the standard arrow for pan otherwise.
-        cursorShape: control.roiSelectMode || control.roiSelecting ? Qt.CrossCursor : Qt.ArrowCursor
+        // marquee is armed or being drawn, grab hands while a magnified picture can be dragged
+        // to pan (the same contract the image viewport draws), the standard arrow otherwise.
+        cursorShape: {
+            if (control.roiSelectMode || control.roiSelecting)
+                return Qt.CrossCursor;
+            // viewScale is fit-relative: 1.0 is exactly "fit", so only a scale above it has
+            // content outside the viewport to pan.
+            if (!(dualVideoSurface.viewScale > 1.0001))
+                return Qt.ArrowCursor;
+            return pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor;
+        }
 
         onWheel: wheel => {
             control.oscRevealRequested(true);
@@ -918,7 +931,8 @@ Rectangle {
         onPressed: mouse => {
             control.oscRevealRequested(true);
             if (mouse.button === Qt.RightButton) {
-                control.contextMenuRequested();
+                control.contextPressX = mouse.x;
+                control.contextPressY = mouse.y;
                 return;
             }
             const point = control.panelPoint(mouse.x, mouse.y);
@@ -960,6 +974,13 @@ Rectangle {
         onPositionChanged: mouse => control.handleNavigationMove(mouse.x, mouse.y)
         onExited: control.retirePixelReadout()
         onReleased: mouse => {
+            if (mouse.button === Qt.RightButton) {
+                // A right-drag is not a context click: only a release within a few pixels of
+                // the press opens the menu, so dragging over the picture never pops it.
+                if (Math.hypot(mouse.x - control.contextPressX, mouse.y - control.contextPressY) < 4)
+                    control.contextMenuRequested();
+                return;
+            }
             if (control.roiSelecting) {
                 const start = control.panelPoint(control.roiStartX, control.roiStartY);
                 const end = control.panelPoint(mouse.x, mouse.y);

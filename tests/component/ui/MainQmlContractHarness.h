@@ -106,25 +106,21 @@ sendKey(QWindow& window, const int key, const Qt::KeyboardModifiers modifiers = 
     QCoreApplication::processEvents();
 }
 
-inline void sendMousePress(QWindow& window, const QPointF& localPos) {
+inline void sendMousePress(QWindow& window,
+                           const QPointF& localPos,
+                           const Qt::MouseButton button = Qt::LeftButton) {
     const QPointF globalPos = window.mapToGlobal(localPos.toPoint());
-    QMouseEvent press{QEvent::MouseButtonPress,
-                      localPos,
-                      globalPos,
-                      Qt::LeftButton,
-                      Qt::LeftButton,
-                      Qt::NoModifier};
+    QMouseEvent press{
+        QEvent::MouseButtonPress, localPos, globalPos, button, button, Qt::NoModifier};
     QCoreApplication::sendEvent(&window, &press);
 }
 
-inline void sendMouseRelease(QWindow& window, const QPointF& localPos) {
+inline void sendMouseRelease(QWindow& window,
+                             const QPointF& localPos,
+                             const Qt::MouseButton button = Qt::LeftButton) {
     const QPointF globalPos = window.mapToGlobal(localPos.toPoint());
-    QMouseEvent release{QEvent::MouseButtonRelease,
-                        localPos,
-                        globalPos,
-                        Qt::LeftButton,
-                        Qt::NoButton,
-                        Qt::NoModifier};
+    QMouseEvent release{
+        QEvent::MouseButtonRelease, localPos, globalPos, button, Qt::NoButton, Qt::NoModifier};
     QCoreApplication::sendEvent(&window, &release);
     QCoreApplication::processEvents();
 }

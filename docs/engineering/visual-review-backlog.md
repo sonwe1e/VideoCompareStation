@@ -189,10 +189,9 @@ worker 降 BELOW_NORMAL；软解 sws 色彩配置按需重设；悬停缩略图�
 
 - 空格键双重归属：应用级 Space 与聚焦的走带 chip 自身的 Space 激活冲突；实际派发顺序未实测
   （`ReviewShortcuts.qml` 的 Space Shortcut、`TransportBar.qml` 的 chip Keys）。
-- 画布右键菜单在按下即弹出，Windows 惯例为松开（`ComparisonViewport.qml:918-923`）。
-- 画布平移无抓取光标反馈（`ComparisonViewport.qml:903`）。
 - 阶段覆盖层圆角 5 不在 4/6/8/10/12/18 尺度上（7 处，`ComparisonViewport.qml` 多个面板）；
   组合弹窗行颜色瞬变而菜单行渐变（`ToolbarCombo.qml` 对比 `VcsMenuItem.qml`）。
+- 画布右键菜单与平移光标已在同日的第二批修复，见下节。
 - `TabbedInspector.qml` 的 32 px 与 `EmptyReviewView.qml` 的 32 px 经复核不是命中区下限
   （前者是标签行高、后者是应用标记图形），刻意不改成 `hitAreaMinimum`。
 
@@ -204,6 +203,31 @@ worker 降 BELOW_NORMAL；软解 sws 色彩配置按需重设；悬停缩略图�
 **流程教训**：验证 ctest 时不要把输出接 `Select-Object -First N` —— 管道提前结束会杀死
 wrapper 却留下 ctest 继续跑并占住 preset 锁，后续命令报“另一个构建正在使用”；改为整份
 重定向到日志文件、再读尾部与 `Testing/Temporary/LastTest.log`。
+
+### 图片工作区：观察位置与指针契约（2026-12-01 第二批，已修）
+
+图片工作区只读交互审计（`ImageWorkspace.qml` / `ImageViewport.qml` / `ImageReviewController.cpp`）
+确认后修复；每项均以临时撤回修复的负向控制验证用例转红。
+
+| ID | 状态 | 修复与证据 |
+|---|---|---|
+| IMG-08b | 已修 | `imageMagnified` 只看 `zoom > 1.001`：原大 100%（zoom = 1.0）的大图已经超出视口，方向键却落到目录翻页，按一次就跳到相邻图片。改为按实际绘制尺寸与视口比较（fit 由尺寸判定，不再由倍率推断）；开掌光标与 PageUp/PageDown 的 magnified 语义随之正确。用例 `test_true_size_picture_pans_before_stepping_the_directory`（1920×1080 在 960 宽舞台下）；负向控制还原后该用例在 `imageMagnified` 断言转红。 |
+| IMG-VIEW-01 | 已修 | 单图打开/目录翻页无条件 `resetView()`：放大观察缺陷后按“下一张”回到适应窗口。成对切换与单侧替换早已按 `retainsObservationPosition` 保留。同步与异步两条主图提交路径改为同一规则，首张仍从默认开始。用例 `ui.ImageReviewControllerTests.OpeningTheNextSingleImageKeepsTheObservationPosition`；负向控制还原无条件 reset 后转红。 |
+| IMG-KEY-01 | 已修 | 编辑态隐藏比较视图与模式行，但 `A`/`O`/`P` 仍改通道视图与探针口径，用户返回查看才发现状态被改。三键在编辑态停用，离开编辑恢复。用例 `test_channel_view_keys_are_inert_while_editing`；负向控制移除门控后转红。 |
+| VP-CTX-01 | 已修 | 视频画布右键菜单在按下即弹出（Windows 惯例为松开），右拖也会弹。改为松开且位移 < 4 px 才打开。用例 `ui.MainQmlContractTests.ViewerContextMenuOpensOnReleaseNotOnPress`；负向控制还原按下弹出后转红。 |
+| VP-CUR-01 | 已修 | 放大后的视频画布可左拖平移，但光标始终是箭头；图片视口早已用开掌/抓取手。按 `viewScale > 1`（fit = 1.0）切换开掌/抓取。用例 `ui.MainQmlContractTests.ZoomedCanvasShowsTheGrabCursorBeforeAndDuringPan`；负向控制还原箭头后转红。 |
+
+**验收（第二批）**：`ui.MainQmlContractTests` 串行 **197/197**；`ui.ImageWorkspaceManual`
+通过（含两条新用例）；`ui.ImageReviewControllerTests` **68/68**（1 项既有跳过）；五处
+负向控制分别转红后还原。QML format/lint 通过，`lint-changed` 1/1 clean；C++ format-check
+在 `format` 后复检通过。未做真实窗口/读屏器走查。
+
+**图片工作区仍未处理**（同一审计，`file:line` 已核，下一批候选）：
+
+- 淡化（fade）模式没有键盘路径：三个吸附 chip 是裸 `Rectangle` + `MouseArea`，滑杆不在
+  Tab 链，无焦点环与可访问名（`ImageWorkspace.qml` fade 区）。
+- 文件夹配对侧栏列表不可聚焦、无 Enter 打开、无 `Accessible` 角色与行焦点
+  （`FolderPairSidebar.qml`），与视频侧栏契约不一致。
 
 ## 后续能力与更新规则
 

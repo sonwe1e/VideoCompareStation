@@ -1172,6 +1172,34 @@ Item {
             workspace.imageEdit = null;
         }
 
+        // The channel-view and probe verbs belong to the comparison view; edit mode replaces
+        // that view with the working copy and hides the mode row, so A/O/P used to change state
+        // the user could not see until 返回查看.
+        function test_channel_view_keys_are_inert_while_editing() {
+            workspace.imageEdit = imageEditMock;
+            imageEditMock.beginSession(2, "mock", "mock");
+            workspace.forceActiveFocus();
+            tryCompare(workspace, "editModeActive", true);
+            const modeBefore = workspace.viewMode;
+            const verboseBefore = workspace.crosshairVerbose;
+            keyClick(Qt.Key_A);
+            compare(workspace.viewMode, modeBefore, "A must not switch the hidden view while editing");
+            keyClick(Qt.Key_O);
+            compare(workspace.viewMode, modeBefore, "O must not switch the hidden view while editing");
+            keyClick(Qt.Key_P);
+            compare(workspace.crosshairVerbose, verboseBefore,
+                "P must not toggle the probe behind the working copy");
+
+            // Leaving the editor hands the verbs back: the same A press switches the view.
+            imageEditMock.endSession();
+            workspace.imageEdit = null;
+            workspace.forceActiveFocus();
+            tryCompare(workspace, "editModeActive", false);
+            keyClick(Qt.Key_A);
+            compare(workspace.viewMode, modeBefore === 1 ? 0 : 1,
+                "A switches the view again after editing");
+        }
+
         // IMG-01: the editor-first chord. The controller has owned undo()/redo() and their
         // step labels since day one; only the keyboard path was missing. Ctrl+Z undoes,
         // Ctrl+Shift+Z and Ctrl+Y redo, plain Z keeps its view-size meaning, and a focused
@@ -1711,6 +1739,53 @@ Item {
             keyClick(Qt.Key_PageDown);
             verify(Math.abs(workspace.imageReview.panY - pageBeforeY) < 0.0001,
                 "PageDown steps pairs while magnified; it must not pan");
+        }
+
+        // 原大 100 % of a picture larger than the stage is the most common magnified state in
+        // pixel-exact review. The arrows must pan it there too: the predicate used to read the
+        // zoom multiplier alone (zoom > 1), so 100 % fell through to folder stepping and an
+        // arrow press silently opened the neighbouring picture instead of moving the view.
+        function test_true_size_picture_pans_before_stepping_the_directory() {
+            // 1920 px wide stays past the ~936 px logical stage at 100 % even on a host whose
+            // device pixel ratio makes a source pixel smaller than a logical one.
+            verify(fixture.openPair(1920, 1080, [120, 130, 140, 255], 1920, 1080, [122, 128, 140, 255]));
+            const steps = [];
+            const onStep = delta => steps.push(delta);
+            workspace.folderStepRequested.connect(onStep);
+            try {
+                workspace.trueSize = false;
+                workspace.toggleTrueSize();
+                tryCompare(workspace, "trueSize", true);
+                compare(workspace.imageReview.zoom, 1.0, "原大 is exactly the 100 % scale");
+                tryVerify(() => workspace.imageMagnified, 5000,
+                    "a 1920 px picture inside a 960 px stage is past the viewport at 100 %");
+
+                workspace.folderBrowseActive = true;
+                workspace.folderBrowseText = "2 / 7";
+                workspace.forceActiveFocus();
+                const start = workspace.imageReview.panX;
+                const imageItem = findChild(workspace, "imageViewport-2");
+                verify(imageItem !== null);
+                keyClick(Qt.Key_Right);
+                waitForPolish(workspace);
+                compare(steps.length, 0,
+                    "at 100 % the arrow must pan, not open the neighbouring picture (steps " + steps.join(",") +
+                    ", magnified " + workspace.imageMagnified +
+                    ", slackX " + workspace.imagePanHasSlack("x") +
+                    ", drawW " + imageItem.drawWidth +
+                    ", viewportW " + imageItem.parent.width +
+                    ", drawH " + imageItem.drawHeight +
+                    ", viewportH " + imageItem.parent.height +
+                    ", zoom " + workspace.imageReview.zoom +
+                    ", trueSize " + workspace.trueSize + ")");
+                verify(Math.abs(workspace.imageReview.panX - start) > 0.0001,
+                    "the arrow must pan the 100 % view (start " + start + ", now " + workspace.imageReview.panX + ")");
+            } finally {
+                workspace.folderStepRequested.disconnect(onStep);
+                workspace.folderBrowseActive = false;
+                workspace.folderBrowseText = "";
+                workspace.trueSize = false;
+            }
         }
 
         // ---- Crop ratio chips and direct size entry ------------------------------------------

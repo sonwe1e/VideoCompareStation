@@ -822,6 +822,9 @@ bool ImageReviewController::openPrimaryImage(QImage image,
         setError(dimensionError);
         return false;
     }
+    // Same observation contract as the pair path: only the very first image starts at the
+    // default view; a folder walk or a replacement keeps the region under the pointer.
+    const bool hadPrimary = hasPrimary();
     cancelPendingOpen();
     cancelDifferenceRequest();
     // New content: the previous pair's analysis field (and the buffers it pins) must not be
@@ -846,7 +849,9 @@ bool ImageReviewController::openPrimaryImage(QImage image,
     if (compareMode_ != PrimaryOnly && compareMode_ != SideBySide && !hasPair()) {
         compareMode_ = PrimaryOnly;
     }
-    resetView();
+    if (!retainsObservationPosition(hadPrimary)) {
+        resetView();
+    }
     bumpGeneration();
     return true;
 }
@@ -2115,6 +2120,11 @@ void ImageReviewController::commitLoadedPrimary(QImage image,
                                                 QString label,
                                                 QString identity,
                                                 StillImageSourceInfo info) {
+    // Folder paging and opening the next picture are the same observation walk as switching
+    // pairs: a reviewer zoomed into a defect expects the region under the pointer to stay put.
+    // The pair commit already honours retainsObservationPosition(); this path reset on every
+    // load, so the position was lost exactly where it is most useful.
+    const bool hadPrimary = !primary_.isNull();
     primary_ = std::move(image);
     primaryPath_ = std::move(label);
     secondary_ = QImage();
@@ -2132,7 +2142,9 @@ void ImageReviewController::commitLoadedPrimary(QImage image,
     committedPairId_ = -1;
     compareMode_ = PrimaryOnly;
     resetDifferenceState();
-    resetView();
+    if (!retainsObservationPosition(hadPrimary)) {
+        resetView();
+    }
     bumpGeneration();
 }
 

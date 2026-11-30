@@ -278,6 +278,37 @@ TEST(ImageReviewControllerTests, ZoomClampsAndResetRestoresDefaults) {
     EXPECT_DOUBLE_EQ(controller.panX(), 0.5);
 }
 
+// Folder paging is the same observation walk as pair switching: a reviewer zoomed into a
+// defect and pressing next expects the region under the pointer to stay put. The pair commit
+// already honours retainsObservationPosition(); the single-image commit reset the view on
+// every load, so the position was lost exactly where it is most useful.
+TEST(ImageReviewControllerTests, OpeningTheNextSingleImageKeepsTheObservationPosition) {
+    ImageReviewController controller;
+    ASSERT_TRUE(
+        controller.openPrimaryImage(solidImage(QColor(20, 40, 60)), QStringLiteral("first")));
+    controller.setZoom(3.0);
+    controller.panBy(-0.2, 0.1);
+    const qreal zoom = controller.zoom();
+    const qreal panX = controller.panX();
+    const qreal panY = controller.panY();
+    ASSERT_DOUBLE_EQ(zoom, 3.0);
+    ASSERT_NE(panX, 0.5);
+    ASSERT_NE(panY, 0.5);
+
+    ASSERT_TRUE(
+        controller.openPrimaryImage(solidImage(QColor(20, 40, 80)), QStringLiteral("next")));
+    EXPECT_DOUBLE_EQ(controller.zoom(), zoom);
+    EXPECT_DOUBLE_EQ(controller.panX(), panX);
+    EXPECT_DOUBLE_EQ(controller.panY(), panY);
+
+    // The very first image still starts at the default observation position.
+    ImageReviewController fresh;
+    ASSERT_TRUE(fresh.openPrimaryImage(solidImage(QColor(20, 40, 60)), QStringLiteral("only")));
+    EXPECT_DOUBLE_EQ(fresh.zoom(), 1.0);
+    EXPECT_DOUBLE_EQ(fresh.panX(), 0.5);
+    EXPECT_DOUBLE_EQ(fresh.panY(), 0.5);
+}
+
 TEST(ImageReviewControllerTests, RejectsMissingFile) {
     ImageReviewController controller;
     EXPECT_FALSE(

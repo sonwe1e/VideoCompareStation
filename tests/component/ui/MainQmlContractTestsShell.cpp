@@ -1599,4 +1599,119 @@ TEST(MainQmlContractTests, MainWindowRequiredPilotServicesAreEnforced) {
     }
 }
 
+// Windows convention: a context menu opens on right-button release at the press point, not on
+// the press. Opening on press puts the menu under a held button and pops it while the user is
+// still deciding, and a right-drag over the picture should never pop it at all.
+TEST(MainQmlContractTests, ViewerContextMenuOpensOnReleaseNotOnPress) {
+    QTemporaryDir temporaryDirectory;
+    ASSERT_TRUE(temporaryDirectory.isValid());
+    const QString pathA = temporaryDirectory.filePath(QStringLiteral("menu-a.mp4"));
+    const QString pathB = temporaryDirectory.filePath(QStringLiteral("menu-b.mp4"));
+    for (const QString& path : {pathA, pathB}) {
+        QFile file{path};
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_GT(file.write("key-source", 10), 0);
+    }
+
+    WorkspaceHarness harness;
+    const auto rate = domain::RationalRate::create(30, 1);
+    ASSERT_TRUE(rate);
+    ASSERT_TRUE(installValidatedVideoSet(
+        harness.snapshot,
+        {std::filesystem::path{pathA.toStdWString()}, std::filesystem::path{pathB.toStdWString()}},
+        rate.value(),
+        120,
+        400'000));
+    harness.snapshot->displayedFrame = domain::FrameId{41};
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    harness.settle();
+
+    auto* const menu = harness.root->findChild<QObject*>(QStringLiteral("reviewContextMenu"));
+    auto* const navigation =
+        harness.root->findChild<QQuickItem*>(QStringLiteral("viewportNavigation"));
+    ASSERT_NE(menu, nullptr);
+    ASSERT_NE(navigation, nullptr);
+    ASSERT_TRUE(navigation->isVisible());
+    const QPointF center =
+        navigation->mapToScene(QPointF{navigation->width() / 2.0, navigation->height() / 2.0});
+
+    sendMousePress(*harness.window, center, Qt::RightButton);
+    harness.settle();
+    EXPECT_FALSE(menu->property("anyMenuOpen").toBool())
+        << "the menu must not open while the right button is still held";
+    sendMouseRelease(*harness.window, center, Qt::RightButton);
+    harness.settle();
+    EXPECT_TRUE(menu->property("anyMenuOpen").toBool())
+        << "a right click opens the menu on release";
+    ASSERT_TRUE(QMetaObject::invokeMethod(menu, "close"));
+    harness.settle();
+    EXPECT_FALSE(menu->property("anyMenuOpen").toBool());
+
+    // A right-drag over the picture is not a context click.
+    const QPointF dragEnd{center.x() + 24.0, center.y()};
+    sendMousePress(*harness.window, center, Qt::RightButton);
+    sendMouseMove(*harness.window, dragEnd);
+    sendMouseRelease(*harness.window, dragEnd, Qt::RightButton);
+    harness.settle();
+    EXPECT_FALSE(menu->property("anyMenuOpen").toBool())
+        << "dragging with the right button must not pop the context menu";
+}
+
+// A magnified comparison is pannable by dragging, so the canvas must say so before the grab:
+// open hand while hovering a zoomed picture, closed hand during the drag, arrow at fit. The
+// image viewport has always drawn this contract; the video canvas kept the plain arrow.
+TEST(MainQmlContractTests, ZoomedCanvasShowsTheGrabCursorBeforeAndDuringPan) {
+    QTemporaryDir temporaryDirectory;
+    ASSERT_TRUE(temporaryDirectory.isValid());
+    const QString pathA = temporaryDirectory.filePath(QStringLiteral("pan-a.mp4"));
+    const QString pathB = temporaryDirectory.filePath(QStringLiteral("pan-b.mp4"));
+    for (const QString& path : {pathA, pathB}) {
+        QFile file{path};
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_GT(file.write("key-source", 10), 0);
+    }
+
+    WorkspaceHarness harness;
+    const auto rate = domain::RationalRate::create(30, 1);
+    ASSERT_TRUE(rate);
+    ASSERT_TRUE(installValidatedVideoSet(
+        harness.snapshot,
+        {std::filesystem::path{pathA.toStdWString()}, std::filesystem::path{pathB.toStdWString()}},
+        rate.value(),
+        120,
+        400'000));
+    harness.snapshot->displayedFrame = domain::FrameId{41};
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    harness.settle();
+
+    auto* const navigation =
+        harness.root->findChild<QQuickItem*>(QStringLiteral("viewportNavigation"));
+    auto* const surface = harness.root->findChild<QQuickItem*>(QStringLiteral("dualVideoSurface"));
+    ASSERT_NE(navigation, nullptr);
+    ASSERT_NE(surface, nullptr);
+    ASSERT_TRUE(navigation->isVisible());
+    const QPointF center =
+        navigation->mapToScene(QPointF{navigation->width() / 2.0, navigation->height() / 2.0});
+
+    EXPECT_EQ(navigation->property("cursorShape").toInt(), static_cast<int>(Qt::ArrowCursor))
+        << "a fit-scaled picture has nothing to pan";
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+        surface, "zoomAt", Q_ARG(qreal, 0.5), Q_ARG(qreal, 0.5), Q_ARG(qreal, 2.0)));
+    harness.settle();
+    EXPECT_EQ(navigation->property("cursorShape").toInt(), static_cast<int>(Qt::OpenHandCursor))
+        << "a zoomed picture must announce that it can be dragged";
+
+    sendMousePress(*harness.window, center);
+    harness.settle();
+    EXPECT_EQ(navigation->property("cursorShape").toInt(), static_cast<int>(Qt::ClosedHandCursor))
+        << "the live grab must read as a closed hand";
+    sendMouseRelease(*harness.window, center);
+    harness.settle();
+    EXPECT_EQ(navigation->property("cursorShape").toInt(), static_cast<int>(Qt::OpenHandCursor))
+        << "releasing the drag returns to the open hand";
+}
+
 } // namespace dvs::ui

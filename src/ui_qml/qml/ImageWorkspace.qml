@@ -3626,7 +3626,17 @@ Rectangle {
     // panBy takes a normalised delta and divides it by the zoom internally, so a fixed
     // normalised step is what keeps one keypress moving a comparable distance on screen at
     // every zoom level; Shift doubles it for a long traverse.
-    readonly property bool imageMagnified: Boolean(control.imageReview) && control.imageReview.zoom > 1.001
+    // "Magnified" is a geometric fact, not a zoom multiplier: 原大 100 % of a picture larger
+    // than the stage is the most common way to be past the viewport, and the old zoom > 1
+    // test sent its arrow keys to the folder instead of panning the picture they describe.
+    readonly property bool imageMagnified: {
+        if (!control.imageReview)
+            return false;
+        const image = primaryViewport.image;
+        if (!image || image.sourceSize.width <= 0 || primaryViewport.width <= 0)
+            return control.imageReview.zoom > 1.001;
+        return image.drawWidth > primaryViewport.width + 0.5 || image.drawHeight > primaryViewport.height + 0.5;
+    }
 
     // Panning needs visual slack, not merely zoom > 1. panX/panY can always move inside
     // 0..1, but imageDrawEdge keeps a picture that still fits the viewport centred - so a
@@ -3787,17 +3797,20 @@ Rectangle {
                 event.accepted = true;
             }
         } else if ((event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier) && event.key === Qt.Key_A) {
-            if (control.hasPrimary) {
+            // The channel-view and probe verbs belong to the comparison view; edit mode
+            // replaces that view with the working copy and hides the mode row, so they used
+            // to change state the user could not see until 返回查看. Off while editing.
+            if (control.hasPrimary && !control.editModeActive) {
                 control.toggleAlphaView();
                 event.accepted = true;
             }
         } else if ((event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier) && event.key === Qt.Key_O) {
-            if (control.hasPrimary) {
+            if (control.hasPrimary && !control.editModeActive) {
                 control.toggleRgbOpaqueView();
                 event.accepted = true;
             }
         } else if ((event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier) && event.key === Qt.Key_P) {
-            if (control.hasPrimary && !event.isAutoRepeat) {
+            if (control.hasPrimary && !control.editModeActive && !event.isAutoRepeat) {
                 control.crosshairVerbose = !control.crosshairVerbose;
                 event.accepted = true;
             }
