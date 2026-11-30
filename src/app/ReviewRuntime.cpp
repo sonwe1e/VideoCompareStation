@@ -480,7 +480,7 @@ public:
             // counter so QML can show live drop telemetry without touching the relay object.
             auto relayProbe = [relay = std::weak_ptr{acknowledgementRelay_}]() -> std::uint64_t {
                 const std::shared_ptr<ui::RenderAckRelay> locked = relay.lock();
-                return locked ? locked->statistics().canonicalFrameGaps : 0U;
+                return locked ? locked->canonicalFrameGaps() : 0U;
             };
             if (!surface.attachRendererServices(deviceBroker_,
                                                 frameMailbox_,

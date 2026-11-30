@@ -72,6 +72,8 @@ public:
     // Control-thread only. Closing is immediate; waiting is bounded and queued entries are drained.
     [[nodiscard]] bool shutdown(std::chrono::milliseconds timeout) noexcept;
     [[nodiscard]] bool isClosed() const noexcept;
+    // The scene-graph sync path reads only this counter while the GUI thread is waiting.
+    [[nodiscard]] std::uint64_t canonicalFrameGaps() const noexcept;
     [[nodiscard]] RenderAckRelayStatistics statistics() const noexcept;
 
 private:

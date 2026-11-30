@@ -174,6 +174,7 @@ void runRelay(const std::shared_ptr<RelayState>& state) noexcept {
 
     std::optional<application::PlaybackRequestContext> sequenceScope;
     std::optional<domain::FrameId> lastCanonicalFrame;
+    bool postThreadRecorded = false;
     std::uint64_t observedWake = state->wakeSequence.load(std::memory_order_acquire);
     for (;;) {
         while (std::optional<application::FrameSetPresented> acknowledgement =
@@ -211,9 +212,11 @@ void runRelay(const std::shared_ptr<RelayState>& state) noexcept {
 
             if (const std::shared_ptr<application::IApplicationEventSink> events =
                     state->events.lock()) {
-                {
+                // All posts in this worker loop use the same thread.
+                if (!postThreadRecorded) {
                     const std::lock_guard lock{state->threadMutex};
                     state->lastCriticalPostThread = std::this_thread::get_id();
+                    postThreadRecorded = true;
                 }
                 if (events->postCritical(application::ApplicationEvent{*acknowledgement}) ==
                     application::EventPostResult::Accepted) {
@@ -400,6 +403,10 @@ public:
         return state_->closing.load(std::memory_order_acquire);
     }
 
+    [[nodiscard]] std::uint64_t canonicalFrameGaps() const noexcept {
+        return state_->canonicalFrameGaps.load(std::memory_order_relaxed);
+    }
+
     [[nodiscard]] RenderAckRelayStatistics statistics() const noexcept {
         RenderAckRelayStatistics result{
             .frameNotifications = state_->frameNotifications.load(std::memory_order_relaxed),
@@ -408,7 +415,7 @@ public:
                 state_->ackBackpressureNotifications.load(std::memory_order_relaxed),
             .acknowledgementsPopped =
                 state_->acknowledgementsPopped.load(std::memory_order_relaxed),
-            .canonicalFrameGaps = state_->canonicalFrameGaps.load(std::memory_order_relaxed),
+            .canonicalFrameGaps = canonicalFrameGaps(),
             .canonicalFrameRegressions =
                 state_->canonicalFrameRegressions.load(std::memory_order_relaxed),
             .criticalPostsAccepted = state_->criticalPostsAccepted.load(std::memory_order_relaxed),
@@ -488,6 +495,10 @@ bool RenderAckRelay::isClosed() const noexcept {
 
 RenderAckRelayStatistics RenderAckRelay::statistics() const noexcept {
     return impl_->statistics();
+}
+
+std::uint64_t RenderAckRelay::canonicalFrameGaps() const noexcept {
+    return impl_->canonicalFrameGaps();
 }
 
 } // namespace dvs::ui

@@ -222,6 +222,7 @@ TEST(RenderAckRelayTests, CountsCanonicalGapsOnlyWithinOnePlaybackScope) {
     const RenderAckRelayStatistics statistics = relay.statistics();
     EXPECT_EQ(statistics.acknowledgementsPopped, 2U);
     EXPECT_EQ(statistics.canonicalFrameGaps, 1U);
+    EXPECT_EQ(relay.canonicalFrameGaps(), 1U);
     EXPECT_EQ(statistics.canonicalFrameRegressions, 0U);
     EXPECT_TRUE(relay.shutdown(2s));
 }
@@ -244,6 +245,7 @@ TEST(RenderAckRelayTests, CountsRegressionButResetsSequenceForAnotherPlaybackGen
 
     const RenderAckRelayStatistics statistics = relay.statistics();
     EXPECT_EQ(statistics.canonicalFrameGaps, 0U);
+    EXPECT_EQ(relay.canonicalFrameGaps(), 0U);
     EXPECT_EQ(statistics.canonicalFrameRegressions, 1U);
     EXPECT_TRUE(relay.shutdown(2s));
 }
