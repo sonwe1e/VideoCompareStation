@@ -58,6 +58,11 @@
   阻碍：`alignmentBar` 的 id 被布局数学引用（改成 `alignmentBar.item` 会在加载前变 null），
   且合同用例按 objectName 直接寻址检查器条目，需要先加载再断言。收益要先量化，改动需要完整
   视觉回归，因此留给独立线程。
+- 精确清单（第七十八批）：`Main.qml` 里 `alignmentBar` 共 7 处引用——132/133 行的
+  `inspectorDocked`/`drawerMode` 读 `alignmentBar.visible`（装载前必须仍可知，应由会话状态或
+  Loader 的 visible 提供），5970–5973 的锚点、6063 的右侧锚点、6560 的抽屉锚点、6723 的
+  `stageRight` 读 `left`/`top`/`bottom`/`x`。改成 `Loader` 时这些目标换成 Loader 本身即可，
+  Loader 始终存在，不会出现 null。
 - 风险：中；验证：同一测量脚本三次取中位数，且不回归 `ui`/`Playback` 组。
 
 ## 8. 其他已记录、暂不行动的事项
