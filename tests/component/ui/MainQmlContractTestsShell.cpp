@@ -1884,11 +1884,19 @@ TEST(MainQmlContractTests, ShortcutHelpFitsAndScrollsOnAShortWindow) {
     EXPECT_LE(shortcutHelp->property("height").toDouble(), harness.window->height() - 20.0)
         << "the help popup must fit inside the window";
 
+    // The title row is outside the scroll area, so "Esc 关闭" stays readable while the rows move.
+    auto* const helpTitle = qobject_cast<QQuickItem*>(
+        harness.root->findChild<QObject*>(QStringLiteral("shortcutHelpTitle")));
+    ASSERT_NE(helpTitle, nullptr);
+    const qreal titleY = helpTitle->mapToScene(QPointF(0, 0)).y();
+
     // End reaches the last row; Home returns to the title; Down is one step, not a page.
     sendKey(*harness.window, Qt::Key_End);
     harness.settle();
     EXPECT_NEAR(scroll->property("contentY").toDouble(), contentHeight - viewHeight, 2.0)
         << "End must reach the bottom of the table";
+    EXPECT_NEAR(helpTitle->mapToScene(QPointF(0, 0)).y(), titleY, 0.5)
+        << "the title row must not scroll with the rows";
     sendKey(*harness.window, Qt::Key_Home);
     harness.settle();
     EXPECT_NEAR(scroll->property("contentY").toDouble(), 0.0, 1.0);

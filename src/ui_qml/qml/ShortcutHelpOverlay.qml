@@ -75,128 +75,146 @@ Popup {
         id: shortcutTable
 
         // The table used to be a bare Column, so a window shorter than the table pushed the
-        // last rows past the screen edge with no way to reach them. The table now scrolls
-        // inside the overlay's height: the wheel, the scrollbar and the keyboard all work.
-        Flickable {
-            id: shortcutScroll
+        // last rows past the screen edge with no way to reach them. The rows now scroll inside
+        // the overlay's height while the title row stays put, so "Esc 关闭" is always readable.
+        Column {
+            id: shortcutShell
 
-            objectName: "shortcutHelpScroll"
-            implicitHeight: shortcutColumn.implicitHeight
-            contentWidth: width
-            contentHeight: shortcutColumn.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            focus: true
-            activeFocusOnTab: true
-            ScrollBar.vertical: VcsScrollBar {}
+            spacing: 14
 
-            Component.onCompleted: shortcutScroll.forceActiveFocus()
-
-            Keys.onPressed: event => {
-                const page = Math.max(40, shortcutScroll.height - 40);
-                const maximum = Math.max(0, shortcutScroll.contentHeight - shortcutScroll.height);
-                if (event.key === Qt.Key_Down) {
-                    shortcutScroll.contentY = Math.min(maximum, shortcutScroll.contentY + 32);
-                    event.accepted = true;
-                } else if (event.key === Qt.Key_Up) {
-                    shortcutScroll.contentY = Math.max(0, shortcutScroll.contentY - 32);
-                    event.accepted = true;
-                } else if (event.key === Qt.Key_PageDown) {
-                    shortcutScroll.contentY = Math.min(maximum, shortcutScroll.contentY + page);
-                    event.accepted = true;
-                } else if (event.key === Qt.Key_PageUp) {
-                    shortcutScroll.contentY = Math.max(0, shortcutScroll.contentY - page);
-                    event.accepted = true;
-                } else if (event.key === Qt.Key_Home) {
-                    shortcutScroll.contentY = 0;
-                    event.accepted = true;
-                } else if (event.key === Qt.Key_End) {
-                    shortcutScroll.contentY = maximum;
-                    event.accepted = true;
-                }
-            }
-
-            Column {
-                id: shortcutColumn
+            Item {
+                id: shortcutHeader
 
                 width: parent.width
-                spacing: 14
+                height: shortcutTitle.implicitHeight
 
-                Item {
-                    width: parent.width
-                    height: helpTitle.implicitHeight
-
-                    Label {
-                        id: helpTitle
-
-                        text: qsTr("键盘快捷键")
-                        color: Theme.primaryText
-                        font.pixelSize: Theme.fontOverlayTitle
-                        font.weight: Font.DemiBold
-                    }
-                    Label {
-                        text: qsTr("Esc 关闭")
-                        color: Theme.mutedText
-                        font.pixelSize: Theme.fontSecondary
-                        anchors {
-                            right: parent.right
-                            verticalCenter: parent.verticalCenter
-                        }
-                    }
-                }
                 Label {
-                    text: control.imagePreset ? qsTr("图像与透明度检查快捷键") : (control.playerPreset ? qsTr("播放器快捷键") : qsTr("逐帧检查快捷键"))
-                    color: Theme.accentText
-                    font.pixelSize: Theme.fontSecondary
+                    id: shortcutTitle
+
+                    objectName: "shortcutHelpTitle"
+                    text: qsTr("键盘快捷键")
+                    color: Theme.primaryText
+                    font.pixelSize: Theme.fontOverlayTitle
                     font.weight: Font.DemiBold
                 }
-                GridLayout {
+                Label {
+                    text: qsTr("Esc 关闭")
+                    color: Theme.mutedText
+                    font.pixelSize: Theme.fontSecondary
+                    anchors {
+                        right: parent.right
+                        verticalCenter: parent.verticalCenter
+                    }
+                }
+            }
+            Label {
+                id: shortcutSubtitle
+
+                text: control.imagePreset ? qsTr("图像与透明度检查快捷键") : (control.playerPreset ? qsTr("播放器快捷键") : qsTr("逐帧检查快捷键"))
+                color: Theme.accentText
+                font.pixelSize: Theme.fontSecondary
+                font.weight: Font.DemiBold
+            }
+            Flickable {
+                id: shortcutScroll
+
+                objectName: "shortcutHelpScroll"
+                width: parent.width
+                // The rows get whatever the overlay leaves after the fixed header; the popup's
+                // own height cap then matches this implicit height.
+                implicitHeight: {
+                    const available = control.parent ? control.parent.height - 24 - control.topPadding - control.bottomPadding : shortcutColumn.implicitHeight;
+                    const header = shortcutHeader.height + shortcutSubtitle.height + shortcutShell.spacing * 2;
+                    return Math.min(shortcutColumn.implicitHeight, Math.max(120, available - header));
+                }
+                contentWidth: width
+                contentHeight: shortcutColumn.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                focus: true
+                activeFocusOnTab: true
+                ScrollBar.vertical: VcsScrollBar {}
+
+                Component.onCompleted: shortcutScroll.forceActiveFocus()
+
+                Keys.onPressed: event => {
+                    const page = Math.max(40, shortcutScroll.height - 40);
+                    const maximum = Math.max(0, shortcutScroll.contentHeight - shortcutScroll.height);
+                    if (event.key === Qt.Key_Down) {
+                        shortcutScroll.contentY = Math.min(maximum, shortcutScroll.contentY + 32);
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_Up) {
+                        shortcutScroll.contentY = Math.max(0, shortcutScroll.contentY - 32);
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_PageDown) {
+                        shortcutScroll.contentY = Math.min(maximum, shortcutScroll.contentY + page);
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_PageUp) {
+                        shortcutScroll.contentY = Math.max(0, shortcutScroll.contentY - page);
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_Home) {
+                        shortcutScroll.contentY = 0;
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_End) {
+                        shortcutScroll.contentY = maximum;
+                        event.accepted = true;
+                    }
+                }
+
+                Column {
+                    id: shortcutColumn
+
                     width: parent.width
-                    columns: 2
-                    columnSpacing: 22
-                    rowSpacing: 8
+                    spacing: 8
 
-                    Repeater {
-                        model: control.shortcutModel
+                    GridLayout {
+                        width: parent.width
+                        columns: 2
+                        columnSpacing: 22
+                        rowSpacing: 8
 
-                        delegate: RowLayout {
-                            id: shortcutRow
-                            required property var modelData
-                            Layout.columnSpan: 2
-                            Layout.fillWidth: true
-                            spacing: 12
+                        Repeater {
+                            model: control.shortcutModel
 
-                            // Keys sit left-aligned in a fixed column as keycaps sized to their
-                            // text, so descriptions start on one edge and short keys stay compact.
-                            Item {
-                                Layout.preferredWidth: 150
-                                implicitHeight: 24
+                            delegate: RowLayout {
+                                id: shortcutRow
+                                required property var modelData
+                                Layout.columnSpan: 2
+                                Layout.fillWidth: true
+                                spacing: 12
 
-                                Rectangle {
-                                    width: Math.min(parent.width, keyLabel.implicitWidth + 16)
-                                    height: parent.height
-                                    radius: Theme.radiusSmall
-                                    color: Theme.keycap
-                                    border.width: 1
-                                    border.color: Theme.keycapBorder
+                                // Keys sit left-aligned in a fixed column as keycaps sized to their
+                                // text, so descriptions start on one edge and short keys stay compact.
+                                Item {
+                                    Layout.preferredWidth: 150
+                                    implicitHeight: 24
 
-                                    Label {
-                                        id: keyLabel
+                                    Rectangle {
+                                        width: Math.min(parent.width, keyLabel.implicitWidth + 16)
+                                        height: parent.height
+                                        radius: Theme.radiusSmall
+                                        color: Theme.keycap
+                                        border.width: 1
+                                        border.color: Theme.keycapBorder
 
-                                        anchors.centerIn: parent
-                                        text: String(shortcutRow.modelData[0])
-                                        color: Theme.primaryText
-                                        font.pixelSize: Theme.fontSecondary
-                                        font.weight: Font.DemiBold
+                                        Label {
+                                            id: keyLabel
+
+                                            anchors.centerIn: parent
+                                            text: String(shortcutRow.modelData[0])
+                                            color: Theme.primaryText
+                                            font.pixelSize: Theme.fontSecondary
+                                            font.weight: Font.DemiBold
+                                        }
                                     }
                                 }
-                            }
 
-                            Label {
-                                Layout.fillWidth: true
-                                text: String(shortcutRow.modelData[1])
-                                color: Theme.secondaryText
-                                font.pixelSize: Theme.fontCompact
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: String(shortcutRow.modelData[1])
+                                    color: Theme.secondaryText
+                                    font.pixelSize: Theme.fontCompact
+                                }
                             }
                         }
                     }

@@ -334,6 +334,15 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 （另有 7 处父作用域 `wipeOverlay` 引用）。233 这个数字来自按行号区间统计时把实例区与相邻组件一起算进去。
 教训同前：先确认组件体边界，再统计耦合。
 
+### 帮助标题固定（2026-12-01 第十七批，已改）
+
+第十批把表格放进滚动容器后，标题行（“键盘快捷键 / Esc 关闭”和预设副标题）也跟着滚动：向下翻到最后几行时
+看不到关闭提示。现在标题行与副标题留在滚动区外，只有条目滚动，行高由“overlay 高度 − 标题 − 内边距”计算。
+
+| 修复 | 证据 |
+|---|---|
+| `ShortcutHelpOverlay` 的 `Component` 根从 `Flickable` 改为 `Column`：标题/副标题固定，`Flickable` 只包住 `GridLayout`；`implicitHeight` 用 overlay 高度减去固定头部，弹窗原有的高度封顶继续生效。 | 合同用例新增断言：滚动到 `End` 后 `shortcutHelpTitle` 的 scene y 不变（差 < 0.5 px），`contentY` 到底；`ShortcutHelpFitsAndScrollsOnAShortWindow`、两个帮助模型用例 3/3 通过。 |
+
 ### 重构后全量复验（2026-12-01 第十五批）
 
 切片 5–7（十字线、A/B 芯片、擦拭半屏）连续改动了 `ImageWorkspace.qml` 的组件边界，因此在
