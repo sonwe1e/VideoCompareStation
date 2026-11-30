@@ -355,6 +355,10 @@ TEST(MainQmlContractTests, TimingDiagnosticsCardRendersInReviewTabWhenProvided) 
                       QUrl{});
     const std::unique_ptr<QObject> mockDiag{mockProbe.create()};
     ASSERT_NE(mockDiag, nullptr) << componentErrors(mockProbe);
+    QQmlComponent catalogComponent{&engine,
+                                   QUrl{QStringLiteral("qrc:/qml/ReviewMessageCatalog.qml")}};
+    const std::unique_ptr<QObject> catalog{catalogComponent.create()};
+    ASSERT_NE(catalog, nullptr) << componentErrors(catalogComponent);
 
     const QVariantMap properties{
         {QStringLiteral("controller"),
@@ -376,6 +380,7 @@ TEST(MainQmlContractTests, TimingDiagnosticsCardRendersInReviewTabWhenProvided) 
         {QStringLiteral("session"), QVariantMap{}},
         {QStringLiteral("metrics"), QVariantMap{}},
         {QStringLiteral("timingDiagnostics"), QVariant::fromValue(mockDiag.get())},
+        {QStringLiteral("messageCatalog"), QVariant::fromValue(catalog.get())},
         {QStringLiteral("borderColor"), QColor{Qt::gray}},
         {QStringLiteral("primaryTextColor"), QColor{Qt::white}},
         {QStringLiteral("mutedTextColor"), QColor{Qt::gray}},
@@ -442,16 +447,94 @@ TEST(MainQmlContractTests, TimingDiagnosticsCardRendersInReviewTabWhenProvided) 
 
     ASSERT_TRUE(mockDiag->setProperty("hasDecodeSamples", true));
     ASSERT_TRUE(mockDiag->setProperty("hasDrawToAckSamples", true));
-    EXPECT_EQ(decode->property("text").toString(), QStringLiteral("12.5 / 25.0 ms"));
-    EXPECT_EQ(draw->property("text").toString(), QStringLiteral("0.0 / 0.0 ms"));
+    auto* const decodeMax =
+        card->findChild<QQuickItem*>(QStringLiteral("timingDecodeLatencyMaxText"));
+    auto* const scheduleMax =
+        card->findChild<QQuickItem*>(QStringLiteral("timingRenderScheduleLatencyMaxText"));
+    auto* const drawMax =
+        card->findChild<QQuickItem*>(QStringLiteral("timingDrawToAckLatencyMaxText"));
+    auto* const unitHeader = card->findChild<QQuickItem*>(QStringLiteral("timingUnitHeader"));
+    auto* const p95Header = card->findChild<QQuickItem*>(QStringLiteral("timingP95Header"));
+    auto* const maxHeader = card->findChild<QQuickItem*>(QStringLiteral("timingMaxHeader"));
+    auto* const drawLabel = card->findChild<QQuickItem*>(QStringLiteral("timingDrawLabel"));
+    ASSERT_NE(decodeMax, nullptr);
+    ASSERT_NE(scheduleMax, nullptr);
+    ASSERT_NE(drawMax, nullptr);
+    ASSERT_NE(unitHeader, nullptr);
+    ASSERT_NE(p95Header, nullptr);
+    ASSERT_NE(maxHeader, nullptr);
+    ASSERT_NE(drawLabel, nullptr);
+    EXPECT_EQ(unitHeader->property("text").toString(), QStringLiteral("耗时（ms）"));
+    EXPECT_EQ(p95Header->property("text").toString(), QStringLiteral("P95"));
+    EXPECT_EQ(maxHeader->property("text").toString(), QStringLiteral("最大值"));
+    EXPECT_EQ(decode->property("text").toString(), QStringLiteral("12.5"));
+    EXPECT_EQ(decodeMax->property("text").toString(), QStringLiteral("25.0"));
+    EXPECT_EQ(draw->property("text").toString(), QStringLiteral("0.0"));
+    EXPECT_EQ(drawMax->property("text").toString(), QStringLiteral("0.0"));
     EXPECT_EQ(schedule->property("text").toString(), QStringLiteral("—"));
+    EXPECT_EQ(scheduleMax->property("text").toString(), QStringLiteral("—"));
+
+    auto* const inspector = qobject_cast<QQuickItem*>(root.get());
+    ASSERT_NE(inspector, nullptr);
+    const auto directory = qEnvironmentVariable("DVS_REVIEW_EVIDENCE_DIR");
+    QQuickWindow window;
+    inspector->setParentItem(window.contentItem());
+    if (!directory.isEmpty()) {
+        ASSERT_TRUE(QDir().mkpath(directory));
+        window.resize(320, 800);
+        window.show();
+    }
+    auto* const grid = decode->parentItem();
+    ASSERT_NE(grid, nullptr);
+    for (const int width : {260, 288, 320}) {
+        SCOPED_TRACE(::testing::Message() << "inspector width " << width);
+        inspector->setWidth(width);
+        ASSERT_TRUE(mockDiag->setProperty("hasRenderScheduleSamples", false));
+        QCoreApplication::processEvents();
+        grid->ensurePolished();
+        const qreal p95Right = p95Header->x() + p95Header->width();
+        const qreal maxRight = maxHeader->x() + maxHeader->width();
+        ASSERT_TRUE(mockDiag->setProperty("renderScheduleP95Ms", 1234.5));
+        ASSERT_TRUE(mockDiag->setProperty("renderScheduleMaxMs", 15000.0));
+        ASSERT_TRUE(mockDiag->setProperty("hasRenderScheduleSamples", true));
+        grid->ensurePolished();
+        EXPECT_EQ(schedule->property("text").toString(), QStringLiteral("1234.5"));
+        EXPECT_EQ(scheduleMax->property("text").toString(), QStringLiteral("15000.0"));
+        EXPECT_GT(p95Header->x(), drawLabel->x() + drawLabel->width());
+        EXPECT_GT(maxHeader->x(), p95Right);
+        EXPECT_LE(maxRight, grid->width());
+        for (auto* value : {decode, schedule, draw, decodeMax, scheduleMax, drawMax}) {
+            const bool maximum = value == decodeMax || value == scheduleMax || value == drawMax;
+            EXPECT_NEAR(value->x() + value->width(), maximum ? maxRight : p95Right, 0.5);
+            EXPECT_EQ(value->property("horizontalAlignment").toInt(), Qt::AlignRight);
+            EXPECT_GE(value->width(), value->property("contentWidth").toReal());
+            EXPECT_EQ(value->property("lineCount").toInt(), 1);
+        }
+        if (!directory.isEmpty()) {
+            static_cast<void>(window.grabWindow());
+            const auto capture = window.grabWindow();
+            ASSERT_FALSE(capture.isNull());
+            const auto rect = card->mapRectToScene(card->boundingRect());
+            const auto pixels =
+                QTransform::fromScale(capture.width() / static_cast<qreal>(window.width()),
+                                      capture.height() / static_cast<qreal>(window.height()))
+                    .mapRect(rect)
+                    .toAlignedRect();
+            ASSERT_TRUE(capture.rect().contains(pixels));
+            ASSERT_TRUE(capture.copy(pixels).save(
+                QDir(directory).filePath(QStringLiteral("playback-health-%1.png").arg(width))));
+        }
+    }
     playback[QStringLiteral("sessionEpoch")] = 2;
     ASSERT_TRUE(root->setProperty("controller", playback));
     EXPECT_EQ(decode->property("text").toString(), QStringLiteral("—"));
     EXPECT_EQ(draw->property("text").toString(), QStringLiteral("—"));
+    EXPECT_EQ(drawMax->property("text").toString(), QStringLiteral("—"));
+    EXPECT_EQ(decodeMax->property("text").toString(), QStringLiteral("—"));
     auto* const liveBadge = root->findChild<QQuickItem*>(QStringLiteral("timingLiveBadge"));
     ASSERT_NE(liveBadge, nullptr);
     EXPECT_TRUE(liveBadge->isVisible());
+    inspector->setParentItem(nullptr);
 }
 
 TEST(MainQmlContractTests, MapsEveryCurrentMediaErrorAndExcludesDeletedUiDomains) {

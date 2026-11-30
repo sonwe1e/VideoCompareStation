@@ -1076,50 +1076,60 @@ Rectangle {
                                     }
                                 }
 
-                                // 耗时指标网格 (解码、调度、绘制至 ACK)
                                 GridLayout {
                                     width: parent.width
-                                    columns: 2
-                                    columnSpacing: 10
-                                    rowSpacing: 6
+                                    columns: 3
+                                    columnSpacing: Theme.spaceMain
+                                    rowSpacing: Theme.spaceMicro
 
-                                    Text {
-                                        text: qsTr("解码耗时 P95 / Max:")
-                                        color: control.mutedTextColor
-                                        font.pixelSize: Theme.fontCaption
+                                    TimingLabel {
+                                        objectName: "timingUnitHeader"
+                                        text: qsTr("耗时（ms）")
                                     }
-                                    Text {
-                                        Layout.alignment: Qt.AlignRight
+                                    TimingColumn {
+                                        objectName: "timingP95Header"
+                                        text: qsTr("P95")
+                                    }
+                                    TimingColumn {
+                                        objectName: "timingMaxHeader"
+                                        text: qsTr("最大值")
+                                    }
+
+                                    TimingLabel {
+                                        text: qsTr("解码")
+                                    }
+                                    TimingNumber {
                                         objectName: "timingDecodeLatencyText"
-                                        text: timingCard.sessionTiming && timingCard.sessionTiming.hasDecodeSamples ? qsTr("%1 / %2 ms").arg(timingCard.sessionTiming.decodeLatencyP95Ms.toFixed(1)).arg(timingCard.sessionTiming.decodeLatencyMaxMs.toFixed(1)) : "—"
-                                        color: control.primaryTextColor
-                                        font.pixelSize: Theme.fontCaption
+                                        text: timingCard.sessionTiming?.hasDecodeSamples ? timingCard.sessionTiming.decodeLatencyP95Ms.toFixed(1) : "—"
+                                    }
+                                    TimingNumber {
+                                        objectName: "timingDecodeLatencyMaxText"
+                                        text: timingCard.sessionTiming?.hasDecodeSamples ? timingCard.sessionTiming.decodeLatencyMaxMs.toFixed(1) : "—"
                                     }
 
-                                    Text {
-                                        text: qsTr("渲染调度 P95 / Max:")
-                                        color: control.mutedTextColor
-                                        font.pixelSize: Theme.fontCaption
+                                    TimingLabel {
+                                        text: qsTr("渲染调度")
                                     }
-                                    Text {
-                                        Layout.alignment: Qt.AlignRight
+                                    TimingNumber {
                                         objectName: "timingRenderScheduleLatencyText"
-                                        text: timingCard.sessionTiming && timingCard.sessionTiming.hasRenderScheduleSamples ? qsTr("%1 / %2 ms").arg(timingCard.sessionTiming.renderScheduleP95Ms.toFixed(1)).arg(timingCard.sessionTiming.renderScheduleMaxMs.toFixed(1)) : "—"
-                                        color: control.primaryTextColor
-                                        font.pixelSize: Theme.fontCaption
+                                        text: timingCard.sessionTiming?.hasRenderScheduleSamples ? timingCard.sessionTiming.renderScheduleP95Ms.toFixed(1) : "—"
+                                    }
+                                    TimingNumber {
+                                        objectName: "timingRenderScheduleLatencyMaxText"
+                                        text: timingCard.sessionTiming?.hasRenderScheduleSamples ? timingCard.sessionTiming.renderScheduleMaxMs.toFixed(1) : "—"
                                     }
 
-                                    Text {
-                                        text: qsTr("绘制提交至确认:")
-                                        color: control.mutedTextColor
-                                        font.pixelSize: Theme.fontCaption
+                                    TimingLabel {
+                                        objectName: "timingDrawLabel"
+                                        text: qsTr("绘制至确认")
                                     }
-                                    Text {
-                                        Layout.alignment: Qt.AlignRight
+                                    TimingNumber {
                                         objectName: "timingDrawToAckLatencyText"
-                                        text: timingCard.sessionTiming && timingCard.sessionTiming.hasDrawToAckSamples ? qsTr("%1 / %2 ms").arg(timingCard.sessionTiming.drawToAckP95Ms.toFixed(1)).arg(timingCard.sessionTiming.drawToAckMaxMs.toFixed(1)) : "—"
-                                        color: control.primaryTextColor
-                                        font.pixelSize: Theme.fontCaption
+                                        text: timingCard.sessionTiming?.hasDrawToAckSamples ? timingCard.sessionTiming.drawToAckP95Ms.toFixed(1) : "—"
+                                    }
+                                    TimingNumber {
+                                        objectName: "timingDrawToAckLatencyMaxText"
+                                        text: timingCard.sessionTiming?.hasDrawToAckSamples ? timingCard.sessionTiming.drawToAckMaxMs.toFixed(1) : "—"
                                     }
                                 }
 
@@ -1251,5 +1261,26 @@ Rectangle {
                 }
             }
         }
+    }
+
+    component TimingLabel: Text {
+        color: control.mutedTextColor
+        font.pixelSize: Theme.fontCaption
+    }
+
+    component TimingColumn: TimingLabel {
+        // Both numeric columns share the available width independently
+        // of the current sample, so live changes keep the same right edges.
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        Layout.preferredWidth: 1
+        horizontalAlignment: Text.AlignRight
+        wrapMode: Text.WrapAnywhere
+    }
+
+    component TimingNumber: TimingColumn {
+        color: control.primaryTextColor
+        font.pixelSize: Theme.fontSecondary
+        font.family: Theme.fontFamilyMono
     }
 }
