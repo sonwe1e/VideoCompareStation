@@ -38,7 +38,7 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestJobs 2
 pwsh tools/build/build.ps1 -Preset release -Target dvs_media_component_tests -Test -TestPreset hardware-d3d11 -TestRegex '^media[.]SoftwareDecoderHardwareTests[.]'
 pwsh tools/build/build.ps1 -Preset dev -Target format-check
 pwsh tools/build/build.ps1 -Preset dev -Target format-check-changed
-pwsh tools/build/build.ps1 -Preset dev -Target @('dvs_format_check_qml', 'dvs_lint_qml')
+& ./tools/build/build.ps1 -Preset dev -Target @('dvs_format_check_qml', 'dvs_lint_qml')
 pwsh tools/build/build.ps1 -Preset dev -Target lint
 pwsh tools/quality/check-build-scripts.ps1
 pwsh tools/quality/check-script-integrity.ps1
