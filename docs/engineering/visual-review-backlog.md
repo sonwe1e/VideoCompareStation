@@ -346,6 +346,9 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 |---|---|
 | `ShortcutHelpOverlay` 的 `Component` 根从 `Flickable` 改为 `Column`：标题/副标题固定，`Flickable` 只包住 `GridLayout`；`implicitHeight` 用 overlay 高度减去固定头部，弹窗原有的高度封顶继续生效。 | 合同用例新增断言：滚动到 `End` 后 `shortcutHelpTitle` 的 scene y 不变（差 < 0.5 px），`contentY` 到底；`ShortcutHelpFitsAndScrollsOnAShortWindow`、两个帮助模型用例 3/3 通过。 |
 
+> 键盘与焦点规则集中记录在 [键盘与焦点契约](keyboard-contract.md)；改共享输入行为前先读它，
+> 并按文末要求跑 `-TestGroup Ui`。
+
 **全仓 Space 审计（第五十四批）**：grep 全部 `Key_Space` 处理器（10 处）逐个对照规则——视频侧只有
 RangeChip（转发播放）、连续分段（第五十三批已修）和 `VideoTaskTabs`（标签导航，Space 激活符合
 ARIA 标签惯例，不是播放动词）；图片侧没有播放动词，FadeBlendBand/FolderPairSidebar/ImageTaskTabs/
