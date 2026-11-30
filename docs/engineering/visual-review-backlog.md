@@ -349,9 +349,10 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 > 键盘与焦点规则集中记录在 [键盘与焦点契约](keyboard-contract.md)；改共享输入行为前先读它，
 > 并按文末要求跑 `-TestGroup Ui`。
 
-**分组验证（第六十至六十三批）**：在 `bd7f677` 上按组跑完整验收路径——`Ui` 747/747、`Core` 312/312、
-`Playback` 443/443、`Media` 405/405、`Sidebar` 52/52、`Shell` 87/87 全绿（Ui 组含两个新组件用例；
-4 个环境相关用例按设计 skip）。仅 `Build` 组尚未在本轮验证。
+**分组验证（第六十至六十四批）**：在 `bd7f677` 上按组跑完整验收路径，**全部 7 组全绿**——
+`Ui` 747/747、`Core` 312/312、`Playback` 443/443、`Media` 405/405、`Sidebar` 52/52、
+`Shell` 87/87、`Build` 20/20（含 architecture/e2e/quality 标签；Ui 组 4 个环境相关用例按设计 skip）。
+合计约 2066 项，这是本会话第一次按组覆盖全部验收路径，而不是只跑 `ui.MainQmlContractTests`。
 
 **全仓 Space 审计（第五十四批）**：grep 全部 `Key_Space` 处理器（10 处）逐个对照规则——视频侧只有
 RangeChip（转发播放）、连续分段（第五十三批已修）和 `VideoTaskTabs`（标签导航，Space 激活符合
