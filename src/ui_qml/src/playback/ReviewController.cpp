@@ -353,6 +353,7 @@ struct ReviewView final {
     QStringList sourceParentLabels;
     QStringList sourceFullPaths;
     int sourceCount = 0;
+    bool anySourceChangedOnDisk = false;
     int canonicalSourceIndex = -1;
     int referenceSourceIndex = -1;
     // True only when the validated comparison actually identifies a reference (GT) source.
@@ -2057,6 +2058,8 @@ private:
                         const auto changedOnDisk = changedOnDiskByPath_.constFind(frozenKey);
                         if (changedOnDisk != changedOnDiskByPath_.cend()) {
                             row.changedOnDisk = *changedOnDisk;
+                            next.anySourceChangedOnDisk =
+                                next.anySourceChangedOnDisk || row.changedOnDisk;
                         }
                     }
                     const QString displayName = QString::fromStdString(source.displayName);
@@ -2741,6 +2744,10 @@ QAbstractItemModel* ReviewController::sources() const noexcept {
 
 int ReviewController::sourceCount() const noexcept {
     return impl_->sources()->rowCount();
+}
+
+bool ReviewController::anySourceChangedOnDisk() const noexcept {
+    return impl_->view().anySourceChangedOnDisk;
 }
 
 int ReviewController::canonicalSourceIndex() const noexcept {

@@ -2,6 +2,71 @@
 
 namespace dvs::ui {
 
+TEST(MainQmlContractTests, DiskChangeNoticeWaitsForTheVideoWorkspaceAndItsRealSourceChange) {
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    QFile video{directory.filePath(QStringLiteral("take.mp4"))};
+    ASSERT_TRUE(video.open(QIODevice::WriteOnly));
+    ASSERT_EQ(video.write("original"), 8);
+    video.close();
+
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    ASSERT_NE(harness.shell->openVideo(QUrl::fromLocalFile(video.fileName())), 0U);
+    ASSERT_TRUE(succeedPendingVideoOpen(harness, {video.filesystemFileName()}));
+    const auto* const model = harness.controller->sources();
+    ASSERT_EQ(model->rowCount(), 1);
+    const auto changed = [&] {
+        return model->data(model->index(0, 0), SourceListModel::ChangedOnDiskRole).toBool();
+    };
+    const auto notice = [&] { return harness.root->property("intentMessage").toString(); };
+    const QString diskNotice = QStringLiteral("磁盘上的视频文件已变化");
+    EXPECT_FALSE(changed());
+    EXPECT_FALSE(harness.controller->anySourceChangedOnDisk());
+    EXPECT_FALSE(notice().contains(diskNotice));
+
+    QImage image{16, 16, QImage::Format_ARGB32};
+    image.fill(Qt::green);
+    ASSERT_TRUE(harness.imageReview.openPairImages(
+        image, QStringLiteral("a.png"), image, QStringLiteral("b.png")));
+    ASSERT_TRUE(harness.activateWorkspace(1));
+    const QString imageNotice = QStringLiteral("已复制颜色");
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+        harness.root.get(), "showIntentMessage", Q_ARG(QVariant, QVariant{imageNotice})));
+    ASSERT_TRUE(video.open(QIODevice::Append));
+    ASSERT_EQ(video.write("-changed"), 8);
+    video.close();
+    ASSERT_TRUE(harness.waitUntil([&] {
+        harness.controller->refreshProjection();
+        return changed();
+    }));
+    EXPECT_TRUE(harness.controller->anySourceChangedOnDisk());
+    EXPECT_EQ(notice(), imageNotice);
+
+    ASSERT_TRUE(harness.activateWorkspace(0));
+    EXPECT_TRUE(notice().contains(diskNotice));
+    ASSERT_TRUE(harness.activateWorkspace(1));
+    EXPECT_FALSE(notice().contains(diskNotice));
+    ASSERT_TRUE(harness.activateWorkspace(0));
+    EXPECT_FALSE(notice().contains(diskNotice)) << "already seen in this video generation";
+
+    QFile replacement{directory.filePath(QStringLiteral("next.mp4"))};
+    ASSERT_TRUE(video.copy(replacement.fileName()));
+    const auto generation = harness.shell->activeGeneration();
+    ASSERT_NE(harness.shell->openVideo(QUrl::fromLocalFile(replacement.fileName())), 0U);
+    ASSERT_TRUE(succeedPendingVideoOpen(harness, {replacement.filesystemFileName()}));
+    ASSERT_GT(harness.shell->activeGeneration(), generation);
+    ASSERT_FALSE(changed());
+    EXPECT_FALSE(harness.controller->anySourceChangedOnDisk());
+    ASSERT_TRUE(replacement.remove());
+    ASSERT_TRUE(harness.waitUntil([&] {
+        harness.controller->refreshProjection();
+        return changed();
+    }));
+    EXPECT_TRUE(harness.controller->anySourceChangedOnDisk());
+    EXPECT_TRUE(notice().contains(diskNotice)) << "a new visible video changed on disk";
+}
+
 // C1. Resume must restore the recorded position and say so, but only for the exact
 // path|size|mtime identity it was recorded under, and never past the end of a timeline that changed
 // underneath the stored entry. A stale or foreign entry must leave the playhead at frame 0.

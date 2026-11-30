@@ -4400,8 +4400,18 @@ ApplicationWindow {
             if (videoActionToast)
                 intentMessage = "";
             immersiveHudVisible = false;
+        } else {
+            announceChangedVideoSource();
         }
     }
+
+    function announceChangedVideoSource() {
+        if (imageWorkspaceActive || !controller || !shell || !controller.anySourceChangedOnDisk || shell.activeGeneration === changedOnDiskAnnouncedGeneration)
+            return;
+        changedOnDiskAnnouncedGeneration = shell.activeGeneration;
+        showVideoActionFeedback(qsTr("磁盘上的视频文件已变化，本次会话仍保留其原始标识。"));
+    }
+
     function showVideoActionFeedback(message) {
         if (imageWorkspaceActive)
             return;
@@ -5284,30 +5294,7 @@ ApplicationWindow {
         target: root.controller
 
         function onStateChanged() {
-            if (!root.controller || !root.shell)
-                return;
-
-            const generation = root.shell.activeGeneration;
-
-            if (generation === root.changedOnDiskAnnouncedGeneration)
-                return;
-
-            const model = root.controller.sources;
-
-            if (!model)
-                return;
-
-            for (let i = 0; i < model.rowCount(); ++i) {
-                const idx = model.index(i, 0);
-
-                if (model.data(idx, 0x010C)) {
-                    root.changedOnDiskAnnouncedGeneration = generation;
-
-                    root.showIntentMessage(qsTr("磁盘上的视频文件已变化，本次会话仍保留其原始标识。"));
-
-                    return;
-                }
-            }
+            root.announceChangedVideoSource();
         }
     }
 

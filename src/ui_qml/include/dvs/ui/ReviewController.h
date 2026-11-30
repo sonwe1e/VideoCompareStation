@@ -38,6 +38,7 @@ class ReviewController final : public QObject {
     Q_PROPERTY(QVariantList activeSources READ activeSources NOTIFY stateChanged)
     Q_PROPERTY(QAbstractItemModel* sources READ sources CONSTANT)
     Q_PROPERTY(int sourceCount READ sourceCount NOTIFY stateChanged)
+    Q_PROPERTY(bool anySourceChangedOnDisk READ anySourceChangedOnDisk NOTIFY stateChanged)
     Q_PROPERTY(int canonicalSourceIndex READ canonicalSourceIndex NOTIFY stateChanged)
     Q_PROPERTY(int referenceSourceIndex READ referenceSourceIndex NOTIFY stateChanged)
     // True only when the validated comparison identifies a reference (GT) source. Without it,
@@ -203,6 +204,7 @@ public:
     [[nodiscard]] QVariantList activeSources() const;
     [[nodiscard]] QAbstractItemModel* sources() const noexcept;
     [[nodiscard]] int sourceCount() const noexcept;
+    [[nodiscard]] bool anySourceChangedOnDisk() const noexcept;
     [[nodiscard]] int canonicalSourceIndex() const noexcept;
     [[nodiscard]] int referenceSourceIndex() const noexcept;
     [[nodiscard]] bool hasExplicitReference() const noexcept;
