@@ -375,6 +375,10 @@ double TimingDiagnosticsController::decodeLatencyP95Ms() const noexcept {
         stage(application::PlaybackEvidenceStage::kSubmitToDecodeCompleted).p95Microseconds);
 }
 
+QString TimingDiagnosticsController::decodeLatencyP95Text() const {
+    return observedP95Text(application::PlaybackEvidenceStage::kSubmitToDecodeCompleted);
+}
+
 double TimingDiagnosticsController::decodeLatencyMaxMs() const noexcept {
     return milliseconds(
         stage(application::PlaybackEvidenceStage::kSubmitToDecodeCompleted).maxMicroseconds);
@@ -388,6 +392,10 @@ double TimingDiagnosticsController::renderScheduleP95Ms() const noexcept {
     return milliseconds(stage(application::PlaybackEvidenceStage::kRenderSchedule).p95Microseconds);
 }
 
+QString TimingDiagnosticsController::renderScheduleP95Text() const {
+    return observedP95Text(application::PlaybackEvidenceStage::kRenderSchedule);
+}
+
 double TimingDiagnosticsController::renderScheduleMaxMs() const noexcept {
     return milliseconds(stage(application::PlaybackEvidenceStage::kRenderSchedule).maxMicroseconds);
 }
@@ -399,6 +407,10 @@ bool TimingDiagnosticsController::hasDrawToAckSamples() const noexcept {
 double TimingDiagnosticsController::drawToAckP95Ms() const noexcept {
     return milliseconds(
         stage(application::PlaybackEvidenceStage::kDrawToAckPublished).p95Microseconds);
+}
+
+QString TimingDiagnosticsController::drawToAckP95Text() const {
+    return observedP95Text(application::PlaybackEvidenceStage::kDrawToAckPublished);
 }
 
 double TimingDiagnosticsController::drawToAckMaxMs() const noexcept {
@@ -550,6 +562,20 @@ void TimingDiagnosticsController::applyProbeCapability(
 const application::PlaybackLatencyStats&
 TimingDiagnosticsController::stage(const application::PlaybackEvidenceStage which) const noexcept {
     return latestRun_.stages[static_cast<std::size_t>(which)];
+}
+
+QString
+TimingDiagnosticsController::observedP95Text(const application::PlaybackEvidenceStage which) const {
+    if (stage(which).count == 0U) {
+        return QStringLiteral("—");
+    }
+    const auto& observation = latestRun_.observedP95[static_cast<std::size_t>(which)];
+    // Keep the upper bound valid at the displayed precision, including sub-millisecond values.
+    const auto micros = observation.microseconds;
+    const bool roundUp = micros % 100U >= (observation.upperBound ? 1U : 50U);
+    const auto tenths = micros / 100U + static_cast<std::uint64_t>(roundUp);
+    const auto value = QStringLiteral("%1.%2").arg(tenths / 10U).arg(tenths % 10U);
+    return observation.upperBound ? QStringLiteral("≤") + value : value;
 }
 
 } // namespace dvs::ui

@@ -149,6 +149,48 @@ TEST(TimingDiagnosticsControllerTests, IngestingPlaybackTraceEventsUpdatesLatenc
     EXPECT_DOUBLE_EQ(controller.decodeLatencyP95Ms(), 0.0);
 }
 
+TEST(TimingDiagnosticsControllerTests, PanelP95UsesWholeObservationAndRoundsOnlyItsBoundUpward) {
+    using Kind = application::TraceEventKind;
+    TimingDiagnosticsController controller;
+    controller.setMonitoring(true);
+    controller.onTraceEvent(makeEvent(Kind::PlaybackRunStarted, 0U));
+
+    controller.onTraceEvent(makeEvent(Kind::RenderPublished, 100U, 1U));
+    controller.onTraceEvent(makeEvent(Kind::RenderDrawStarted, 448U, 1U));
+    controller.refresh();
+    EXPECT_EQ(controller.decodeLatencyP95Text(), QStringLiteral("—"));
+    EXPECT_EQ(controller.renderScheduleP95Text(), QStringLiteral("0.3"));
+    EXPECT_EQ(controller.drawToAckP95Text(), QStringLiteral("—"));
+    controller.onTraceEvent(makeEvent(Kind::RenderAckPublished, 448U, 1U));
+
+    // Just before 20 * capacity, the last retained rank still includes the true P95.
+    // The next slow sample displaces it. Only the decode stage crosses this boundary.
+    constexpr std::uint64_t capacity =
+        application::PlaybackEvidenceCollector::kMaxStageSamplesPerRun;
+    constexpr std::uint64_t boundary = 20U * capacity;
+    const auto recordDecode = [&](const std::uint64_t frame, const std::uint64_t duration) {
+        const auto submitted = frame * 20'000U;
+        controller.onTraceEvent(makeEvent(Kind::ProviderSubmitted, submitted, frame));
+        controller.onTraceEvent(
+            makeEvent(Kind::SourceDecodeCompleted, submitted + duration, frame));
+    };
+    for (std::uint64_t frame = 1U; frame < boundary; ++frame) {
+        recordDecode(frame, frame <= boundary - capacity ? 1'234U : 2'401U);
+    }
+    controller.refresh();
+    EXPECT_EQ(controller.decodeLatencyP95Text(), QStringLiteral("1.2"));
+
+    recordDecode(boundary, 12'345U);
+    controller.refresh();
+    EXPECT_EQ(controller.decodeLatencyP95Text(), QStringLiteral("≤2.5"));
+    EXPECT_DOUBLE_EQ(controller.decodeLatencyMaxMs(), 12.345);
+    EXPECT_EQ(controller.renderScheduleP95Text(), QStringLiteral("0.3"));
+    EXPECT_EQ(controller.drawToAckP95Text(), QStringLiteral("0.0"));
+
+    controller.reset();
+    EXPECT_EQ(controller.decodeLatencyP95Text(), QStringLiteral("—"));
+}
+
 TEST(TimingDiagnosticsControllerTests, PassiveObserverReceivesEventsFromPlaybackTraceSingleton) {
     application::PlaybackTrace& trace = application::PlaybackTrace::instance();
     trace.reset();

@@ -1100,7 +1100,7 @@ Rectangle {
                                     }
                                     TimingNumber {
                                         objectName: "timingDecodeLatencyText"
-                                        text: timingCard.sessionTiming?.hasDecodeSamples ? timingCard.sessionTiming.decodeLatencyP95Ms.toFixed(1) : "—"
+                                        text: timingCard.sessionTiming?.decodeLatencyP95Text ?? "—"
                                     }
                                     TimingNumber {
                                         objectName: "timingDecodeLatencyMaxText"
@@ -1112,7 +1112,7 @@ Rectangle {
                                     }
                                     TimingNumber {
                                         objectName: "timingRenderScheduleLatencyText"
-                                        text: timingCard.sessionTiming?.hasRenderScheduleSamples ? timingCard.sessionTiming.renderScheduleP95Ms.toFixed(1) : "—"
+                                        text: timingCard.sessionTiming?.renderScheduleP95Text ?? "—"
                                     }
                                     TimingNumber {
                                         objectName: "timingRenderScheduleLatencyMaxText"
@@ -1125,7 +1125,7 @@ Rectangle {
                                     }
                                     TimingNumber {
                                         objectName: "timingDrawToAckLatencyText"
-                                        text: timingCard.sessionTiming?.hasDrawToAckSamples ? timingCard.sessionTiming.drawToAckP95Ms.toFixed(1) : "—"
+                                        text: timingCard.sessionTiming?.drawToAckP95Text ?? "—"
                                     }
                                     TimingNumber {
                                         objectName: "timingDrawToAckLatencyMaxText"

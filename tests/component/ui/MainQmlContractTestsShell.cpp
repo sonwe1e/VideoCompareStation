@@ -341,11 +341,11 @@ TEST(MainQmlContractTests, TimingDiagnosticsCardRendersInReviewTabWhenProvided) 
             property bool hasDecodeSamples: false
             property bool hasRenderScheduleSamples: false
             property bool hasDrawToAckSamples: false
-            property double decodeLatencyP95Ms: 12.5
+            property string decodeLatencyP95Text: hasDecodeSamples ? "12.5" : "—"
             property double decodeLatencyMaxMs: 25.0
-            property double renderScheduleP95Ms: 1.2
+            property string renderScheduleP95Text: hasRenderScheduleSamples ? "≤1234.6" : "—"
             property double renderScheduleMaxMs: 3.4
-            property double drawToAckP95Ms: 0.0
+            property string drawToAckP95Text: hasDrawToAckSamples ? "0.0" : "—"
             property double drawToAckMaxMs: 0.0
             property string systemPresentationStatus: "可用 (Flip Model)"
             property string driverKind: "Hardware"
@@ -494,11 +494,10 @@ TEST(MainQmlContractTests, TimingDiagnosticsCardRendersInReviewTabWhenProvided) 
         grid->ensurePolished();
         const qreal p95Right = p95Header->x() + p95Header->width();
         const qreal maxRight = maxHeader->x() + maxHeader->width();
-        ASSERT_TRUE(mockDiag->setProperty("renderScheduleP95Ms", 1234.5));
         ASSERT_TRUE(mockDiag->setProperty("renderScheduleMaxMs", 15000.0));
         ASSERT_TRUE(mockDiag->setProperty("hasRenderScheduleSamples", true));
         grid->ensurePolished();
-        EXPECT_EQ(schedule->property("text").toString(), QStringLiteral("1234.5"));
+        EXPECT_EQ(schedule->property("text").toString(), QStringLiteral("≤1234.6"));
         EXPECT_EQ(scheduleMax->property("text").toString(), QStringLiteral("15000.0"));
         EXPECT_GT(p95Header->x(), drawLabel->x() + drawLabel->width());
         EXPECT_GT(maxHeader->x(), p95Right);
@@ -511,6 +510,8 @@ TEST(MainQmlContractTests, TimingDiagnosticsCardRendersInReviewTabWhenProvided) 
             EXPECT_EQ(value->property("lineCount").toInt(), 1);
         }
         if (!directory.isEmpty()) {
+            ASSERT_TRUE(mockDiag->setProperty("hasDrawToAckSamples", false));
+            EXPECT_EQ(draw->property("text").toString(), QStringLiteral("—"));
             static_cast<void>(window.grabWindow());
             const auto capture = window.grabWindow();
             ASSERT_FALSE(capture.isNull());
@@ -523,6 +524,7 @@ TEST(MainQmlContractTests, TimingDiagnosticsCardRendersInReviewTabWhenProvided) 
             ASSERT_TRUE(capture.rect().contains(pixels));
             ASSERT_TRUE(capture.copy(pixels).save(
                 QDir(directory).filePath(QStringLiteral("playback-health-%1.png").arg(width))));
+            ASSERT_TRUE(mockDiag->setProperty("hasDrawToAckSamples", true));
         }
     }
     playback[QStringLiteral("sessionEpoch")] = 2;

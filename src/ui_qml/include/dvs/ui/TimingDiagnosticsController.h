@@ -29,13 +29,16 @@ class TimingDiagnosticsController final : public QObject, public application::IT
     Q_PROPERTY(quint64 skippedFrameSetCount READ skippedFrameSetCount NOTIFY diagnosticsUpdated)
     Q_PROPERTY(bool hasDecodeSamples READ hasDecodeSamples NOTIFY diagnosticsUpdated)
     Q_PROPERTY(double decodeLatencyP95Ms READ decodeLatencyP95Ms NOTIFY diagnosticsUpdated)
+    Q_PROPERTY(QString decodeLatencyP95Text READ decodeLatencyP95Text NOTIFY diagnosticsUpdated)
     Q_PROPERTY(double decodeLatencyMaxMs READ decodeLatencyMaxMs NOTIFY diagnosticsUpdated)
     Q_PROPERTY(
         bool hasRenderScheduleSamples READ hasRenderScheduleSamples NOTIFY diagnosticsUpdated)
     Q_PROPERTY(double renderScheduleP95Ms READ renderScheduleP95Ms NOTIFY diagnosticsUpdated)
+    Q_PROPERTY(QString renderScheduleP95Text READ renderScheduleP95Text NOTIFY diagnosticsUpdated)
     Q_PROPERTY(double renderScheduleMaxMs READ renderScheduleMaxMs NOTIFY diagnosticsUpdated)
     Q_PROPERTY(bool hasDrawToAckSamples READ hasDrawToAckSamples NOTIFY diagnosticsUpdated)
     Q_PROPERTY(double drawToAckP95Ms READ drawToAckP95Ms NOTIFY diagnosticsUpdated)
+    Q_PROPERTY(QString drawToAckP95Text READ drawToAckP95Text NOTIFY diagnosticsUpdated)
     Q_PROPERTY(double drawToAckMaxMs READ drawToAckMaxMs NOTIFY diagnosticsUpdated)
     Q_PROPERTY(double renderToAckP95Ms READ renderToAckP95Ms NOTIFY diagnosticsUpdated)
     Q_PROPERTY(
@@ -89,14 +92,19 @@ public:
     [[nodiscard]] quint64 sessionEpoch() const noexcept;
     [[nodiscard]] quint64 runId() const noexcept;
     [[nodiscard]] quint64 skippedFrameSetCount() const noexcept;
+    // Numeric P95 getters expose the retained-sample statistic. Panel text uses the
+    // whole observation and marks an upper bound if the requested rank was discarded.
     [[nodiscard]] bool hasDecodeSamples() const noexcept;
     [[nodiscard]] double decodeLatencyP95Ms() const noexcept;
+    [[nodiscard]] QString decodeLatencyP95Text() const;
     [[nodiscard]] double decodeLatencyMaxMs() const noexcept;
     [[nodiscard]] bool hasRenderScheduleSamples() const noexcept;
     [[nodiscard]] double renderScheduleP95Ms() const noexcept;
+    [[nodiscard]] QString renderScheduleP95Text() const;
     [[nodiscard]] double renderScheduleMaxMs() const noexcept;
     [[nodiscard]] bool hasDrawToAckSamples() const noexcept;
     [[nodiscard]] double drawToAckP95Ms() const noexcept;
+    [[nodiscard]] QString drawToAckP95Text() const;
     [[nodiscard]] double drawToAckMaxMs() const noexcept;
     [[nodiscard]] double renderToAckP95Ms() const noexcept;
     [[nodiscard]] QString systemPresentationStatus() const;
@@ -129,6 +137,7 @@ private:
     void applyProbeCapability(const platform::PresentationStatisticsCapability& capability);
     [[nodiscard]] const application::PlaybackLatencyStats&
     stage(application::PlaybackEvidenceStage which) const noexcept;
+    [[nodiscard]] QString observedP95Text(application::PlaybackEvidenceStage which) const;
     // E02: if this controller's observer installation enabled the process-global trace clock and
     // no file sink shares it, restores the default-off clock so "monitoring off" really removes
     // the per-event work this controller added.
