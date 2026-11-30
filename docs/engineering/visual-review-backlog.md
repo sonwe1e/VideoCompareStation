@@ -346,6 +346,14 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 |---|---|
 | `ShortcutHelpOverlay` 的 `Component` 根从 `Flickable` 改为 `Column`：标题/副标题固定，`Flickable` 只包住 `GridLayout`；`implicitHeight` 用 overlay 高度减去固定头部，弹窗原有的高度封顶继续生效。 | 合同用例新增断言：滚动到 `End` 后 `shortcutHelpTitle` 的 scene y 不变（差 < 0.5 px），`contentY` 到底；`ShortcutHelpFitsAndScrollsOnAShortWindow`、两个帮助模型用例 3/3 通过。 |
 
+**验证缺口（第五十一批发现）**：第五批把 Space 定为全局播放/暂停、图标传输按钮移出 Tab 链时，
+只更新了 `ui.MainQmlContractTests`；`ui.player_osc` 里两条旧契约（Space 触发 RangeChip、传输按钮在
+Tab 链）一直红着，因为后续的“全量”只跑 `ui.MainQmlContractTests`。第五十一批按 `-TestGroup Ui`
+跑 747 项时暴露，已按现行契约更新这两条断言并通过。**教训**：改共享输入契约时，`-TestRegex` 的
+“全量”不等于全仓；要么跑 `-TestGroup Ui`，要么显式列出受影响的 QML 套件。
+另：同一批 group 运行（`-j 2`）里 `ui.ImageWorkspaceManual` 的笔刷光标用例失败，串行重跑通过——
+属并行执行干扰，不是回归。
+
 **后续（第四十二/四十三批）**：`?` 现在是真正的开关（同一按键打开/关闭），头部提示改为 “Esc / ? 关闭”
 并带 objectName；合同用例分别验证“重开后按 ? 关闭”和“提示文本同时含 Esc 与 ?”。
 两次都做了负向控制：去掉 QML 分支/对象名时用例分别报 “pressing ? again must close the help” 和

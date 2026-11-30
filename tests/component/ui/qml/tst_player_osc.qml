@@ -1463,7 +1463,8 @@ Item {
                 keyClick(Qt.Key_Return);
                 compare(markInSpy.count, marksBefore + 1, "Return presses the focused chip");
                 keyClick(Qt.Key_Space);
-                compare(markInSpy.count, marksBefore + 2, "Space presses it too");
+                compare(markInSpy.count, marksBefore + 1,
+                    "Space must not press the chip: it is the global play/pause verb");
 
                 // The ring belongs to focus alone.
                 root.forceActiveFocus();
@@ -1913,7 +1914,7 @@ Item {
         // A mouse-only control is invisible to keyboard users and no other case would notice:
         // forceActiveFocus() skips the Tab chain, so a chip that lost activeFocusOnTab would still
         // pass every existing focus test. This audits the property itself across the transport.
-        function test_transport_chips_stay_in_the_tab_chain() {
+        function test_transport_buttons_are_out_of_the_tab_chain() {
             osc.revealActive = true;
             osc.playing = false;
             osc.rangeExportVisible = true;
@@ -1924,23 +1925,33 @@ Item {
             osc.outFrame = 5;
             wait(0);
             try {
-                const names = ["transportExpandToggle", "firstButton", "previousSecondButton",
-                    "previousFiveButton", "previousButton", "playbackButton", "nextButton",
-                    "nextFiveButton", "nextSecondButton", "lastButton",
-                    "transportClearRangeButton", "transportExportRangeButton"];
+                // Space is the global play/pause verb, so the icon transport buttons are
+                // pointer/accelerator targets, not Tab stops. The chips that carry the range
+                // verbs stay in the chain.
+                const buttons = ["firstButton", "previousSecondButton", "previousFiveButton",
+                    "previousButton", "playbackButton", "nextButton", "nextFiveButton",
+                    "nextSecondButton", "lastButton"];
+                const chipNames = ["transportExpandToggle", "transportClearRangeButton",
+                    "transportExportRangeButton"];
                 const offenders = [];
-                let visibleChips = 0;
-                for (let i = 0; i < names.length; ++i) {
-                    const chip = findChild(osc, names[i]);
+                let visibleButtons = 0;
+                for (let i = 0; i < buttons.length; ++i) {
+                    const button = findChild(osc, buttons[i]);
+                    if (button === null || !button.visible)
+                        continue;
+                    ++visibleButtons;
+                    if (button.activeFocusOnTab)
+                        offenders.push(buttons[i]);
+                }
+                verify(visibleButtons >= 8, "the audit must see the transport buttons, saw " + visibleButtons);
+                compare(offenders.length, 0,
+                    "these transport buttons must stay out of the Tab chain: " + offenders.join(", "));
+                for (let i = 0; i < chipNames.length; ++i) {
+                    const chip = findChild(osc, chipNames[i]);
                     if (chip === null || !chip.visible)
                         continue;
-                    ++visibleChips;
-                    if (!chip.activeFocusOnTab)
-                        offenders.push(names[i]);
+                    verify(chip.activeFocusOnTab, chipNames[i] + " must stay reachable with Tab");
                 }
-                verify(visibleChips >= 8, "the audit must see the transport chips, saw " + visibleChips);
-                compare(offenders.length, 0,
-                    "these visible transport chips left the Tab chain: " + offenders.join(", "));
             } finally {
                 osc.revealActive = false;
                 osc.rangeExportVisible = false;
