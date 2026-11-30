@@ -195,6 +195,20 @@ Present / display-side sampling when the software stage split cannot explain a s
 
 ### Long runs and identity (D06)
 
+The timing inspector computes P95 over all completed pairs observed in a stage. Of `n`
+samples, its nearest-rank P95 lies `floor(n / 20)` places below the largest. Each stage
+retains the largest 4,096 samples in sorted order, so the inspector can recover exact P95
+through 81,919 pairs. At 81,920 or more, it shows the smallest retained sample as an upper
+bound, rounded upward to 0.1 ms. The maximum remains exact. The exported stage
+`PlaybackLatencyStats` fields keep their existing nearest-rank definition over retained
+samples, so historical performance reports remain comparable.
+
+Release microbenchmarks replayed 18,004 source-A decode durations from the three-source
+1080p60 trace. Moving only the sorted prefix lowered the cost per sample after capacity
+4,096 was reached from 153.93 ns to 67.46 ns (median of ten alternating trials, `03898bb`).
+At capacity 1,024 the same input took 23.95 ns before and 13.16 ns after. Raw timings,
+input extraction and the benchmark runner are in `out/verification/20261130-reservoir/`.
+
 - The in-process buffer is 65,536 events. Long-running captures must use segmented
   `DVS_PLAYBACK_TRACE` paths (restart the process or rotate the env path per segment) or accept
   overflow markers as an explicit incomplete capture. There is no unbounded export.
