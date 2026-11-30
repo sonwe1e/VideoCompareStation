@@ -1,5 +1,11 @@
 #include "MainQmlContractHarness.h"
 
+#include <QtCore/qtestsupport_core.h>
+
+#include <latch>
+#include <ole2.h>
+#include <thread>
+
 namespace dvs::ui {
 
 // P05: the canvas-focus request codes the QML bar emits must mirror the shell's (and thereby
@@ -1244,27 +1250,66 @@ TEST(MainQmlContractTests, CopyComparisonButtonPutsBarePictureOnClipboard) {
     ASSERT_NE(picture, nullptr);
     EXPECT_EQ(picture->parentItem()->parentItem(), viewport);
 
-    // A sentinel makes the clipboard state deterministic before the copy. The Windows
-    // OLE clipboard completes asynchronously, so pump events between writes and retry
-    // the copy when another process briefly holds the clipboard.
+    auto* const clipboard = QGuiApplication::clipboard();
+    ASSERT_NE(clipboard, nullptr);
     QImage sentinel(3, 3, QImage::Format_RGBA8888);
     sentinel.fill(Qt::black);
-    QGuiApplication::clipboard()->setImage(sentinel);
-    for (int iteration = 0; iteration < 10; ++iteration) {
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
-        QThread::msleep(10U);
+    if (QGuiApplication::platformName() == QStringLiteral("windows")) {
+        // Materialize the tiny sentinel before giving up OLE ownership. This models the
+        // existing native clipboard contents independently of Qt's deferred image object.
+        bool seeded = false;
+        for (int attempt = 0; attempt < 3 && !seeded; ++attempt) {
+            clipboard->setImage(sentinel);
+            seeded = clipboard->ownsClipboard() && OleFlushClipboard() == S_OK;
+            if (!seeded) {
+                QTest::qWait(50);
+            }
+        }
+        ASSERT_TRUE(seeded);
+        ASSERT_EQ(clipboard->image().size(), sentinel.size());
+
+        // Hold OpenClipboard on another thread for the entire real capture and write.
+        // Releasing the latch before assertions lets the worker close it on every outcome.
+        std::latch ready{1};
+        std::latch release{1};
+        bool locked = false;
+        std::jthread holder{[&] {
+            locked = OpenClipboard(nullptr) != FALSE;
+            ready.count_down();
+            release.wait();
+            if (locked) {
+                CloseClipboard();
+            }
+        }};
+        ready.wait();
+        QVariant accepted;
+        const bool invoked = QMetaObject::invokeMethod(
+            root.get(), "copyComparisonImage", Q_RETURN_ARG(QVariant, accepted));
+        release.count_down();
+        holder.join();
+        ASSERT_TRUE(locked);
+        ASSERT_TRUE(invoked);
+        if (exportController.lastStatus().contains(QStringLiteral("无法抓取当前画面"))) {
+            GTEST_SKIP() << "window capture unavailable on this desktop";
+        }
+        EXPECT_FALSE(accepted.toBool());
+        EXPECT_TRUE(exportController.lastStatus().contains(QStringLiteral("剪贴板")));
+        EXPECT_TRUE(
+            root->property("intentMessage").toString().contains(QStringLiteral("复制失败")));
+        const QImage kept = clipboard->image();
+        ASSERT_EQ(kept.size(), sentinel.size());
+        EXPECT_EQ(kept.pixelColor(0, 0), sentinel.pixelColor(0, 0));
+    } else {
+        clipboard->setImage(sentinel);
     }
 
-    QImage pasted;
-    for (int attempt = 0; attempt < 3 && pasted.isNull(); ++attempt) {
+    for (int attempt = 0; attempt < 3; ++attempt) {
         ASSERT_TRUE(QMetaObject::invokeMethod(copyButton, "clicked"));
-        for (int iteration = 0; iteration < 10; ++iteration) {
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
-            QThread::msleep(10U);
+        if (!exportController.lastStatus().contains(QStringLiteral("剪贴板"))) {
+            break;
         }
-        pasted = QGuiApplication::clipboard()->image();
+        QTest::qWait(50);
     }
-    ASSERT_FALSE(pasted.isNull());
     // grabWindow() yields nothing on a desktop that cannot render, and the production
     // path reports exactly that instead of copying: the self-hosted runner hit this
     // between attached sessions (run 37719185877) while the same test passed whenever
@@ -1274,13 +1319,15 @@ TEST(MainQmlContractTests, CopyComparisonButtonPutsBarePictureOnClipboard) {
         GTEST_SKIP() << "window capture unavailable on this desktop: "
                      << exportController.lastStatus().toStdString();
     }
-    EXPECT_NE(pasted.size(), QSize(3, 3));
+    ASSERT_TRUE(exportController.lastStatus().contains(QStringLiteral("已复制")))
+        << exportController.lastStatus().toStdString();
+    const QImage pasted = clipboard->image();
+    ASSERT_FALSE(pasted.isNull());
+    EXPECT_NE(pasted.size(), sentinel.size());
     // The capture is the picture's device-pixel rect with no annotation bar appended.
     const qreal devicePixelRatio = window->devicePixelRatio();
     EXPECT_NEAR(pasted.width(), picture->width() * devicePixelRatio, 3.0);
     EXPECT_NEAR(pasted.height(), picture->height() * devicePixelRatio, 3.0);
-    EXPECT_TRUE(exportController.lastStatus().contains(QStringLiteral("已复制")))
-        << exportController.lastStatus().toStdString();
 
     // The same capture saves transactionally as a PNG file.
     QTemporaryDir directory;
