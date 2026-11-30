@@ -334,6 +334,22 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 （另有 7 处父作用域 `wipeOverlay` 引用）。233 这个数字来自按行号区间统计时把实例区与相邻组件一起算进去。
 教训同前：先确认组件体边界，再统计耦合。
 
+### 重构后全量复验（2026-12-01 第十五批）
+
+切片 5–7（十字线、A/B 芯片、擦拭半屏）连续改动了 `ImageWorkspace.qml` 的组件边界，因此在
+`d4f662d` 上做一次全量复验，而不是只跑受影响子集：
+
+| 检查 | 结果 |
+|---|---|
+| `ui.MainQmlContractTests` 全量串行 | **202/202 通过**（578.85 s，preset 默认串行） |
+| `ui.ImageWorkspaceManual` | 通过（26 s 级） |
+| QML format/lint（各切片提交前） | 通过 |
+
+结论：三次抽离没有改变合同可观察的行为（对象名、几何、键盘、拖放、关闭菜单均仍由原用例覆盖）。
+下一步若要继续 CQ-01b，只剩 `CompactMoreMenu`（319 行、37 个成员、1 个实例）这一处大组件；
+读表族（`ReadoutGroup/ReadoutField/SourceReadout/DeltaField`）依赖同文件内的 `pairReadoutFlow`
+与 `pairPixelReadout` id，且 `ReadoutField` 有 8 个实例，抽离成本高于收益，暂缓。
+
 ### 快捷键帮助在小窗口不可达（2026-12-01 第十批，已修）
 
 | 修复 | 证据 |
