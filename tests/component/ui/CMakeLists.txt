@@ -374,6 +374,27 @@ foreach(dvs_qml_style IN ITEMS Basic Windows)
     )
 endforeach()
 
+# Component-level contract for the extracted compact menu: a stub context proves the menu
+# depends only on its declared surface, with no workspace behind it.
+set(
+    dvs_compact_menu_qml_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_compact_more_menu.qml"
+)
+add_test(
+    NAME "ui.CompactMoreMenu"
+    COMMAND
+        "$<TARGET_FILE:Qt6::qmltestrunner>"
+        -input "${dvs_compact_menu_qml_test}"
+)
+set_tests_properties(
+    "ui.CompactMoreMenu"
+    PROPERTIES
+        LABELS "component;ui_qml"
+        TIMEOUT 15
+        RUN_SERIAL TRUE
+        ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Windows"
+)
+
 set(
     dvs_drop_confirmation_qml_test
     "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_drop_confirmation_dialog.qml"
