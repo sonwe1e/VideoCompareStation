@@ -122,6 +122,8 @@ ApplicationWindow {
         immersiveOscRevealed = false;
         if (!chromeVisible)
             fileSidebarDrawerOpen = false;
+        else if (manualFrameHud)
+            immersiveHudVisible = false;
     }
     onInspectorOpenChanged: if (inspectorOpen)
         fileSidebarDrawerOpen = false
@@ -270,9 +272,18 @@ ApplicationWindow {
     // qmllint enable unqualified
 
     property string immersiveActionText: ""
-    readonly property string immersiveHudText: immersiveHudVisible && !chromeVisible ? (immersiveActionText || immersivePlaybackHudText()) : ""
+    readonly property string immersiveHudText: immersiveHudVisible && !chromeVisible ? (immersiveActionText || (manualFrameHud ? displayedFrameText : immersivePlaybackHudText())) : ""
     property bool immersiveHudVisible: false
-    property bool manualHudPending: false
+    property bool manualFrameHud: false
+    property var manualFrameCommandId: 0
+    readonly property bool manualNavigationActive: framePending || reviewShortcuts.actions.jogActive
+    onImmersiveHudVisibleChanged: if (!immersiveHudVisible)
+        manualFrameHud = false
+    onManualNavigationActiveChanged: {
+        // A held walk may submit several commands before its accepted tail finishes.
+        if (!manualNavigationActive && manualFrameHud && manualFrameCommandId === 0 && !immersiveActionText)
+            finishManualFrameHud();
+    }
     property bool showFramePending: false
     property real wipePosition: 0.5
     // Hold-to-peek ("按住看原图"): while the toolbar button is held, the difference pass
@@ -479,6 +490,8 @@ ApplicationWindow {
     onVideoSessionEpochChanged: {
         root.differencePeekActive = false;
         root.differencePeekLocked = false;
+        if (manualFrameHud)
+            immersiveHudVisible = false;
     }
     readonly property bool singleMode: sourceCount === 1
     readonly property bool imageHasContent: Boolean(root.activeImageController && (root.activeImageController.hasPrimary || root.activeImageController.hasSecondary))
@@ -739,7 +752,11 @@ ApplicationWindow {
     // the "release to seek" hint) could never fire while the pointer was down.
     readonly property bool timelineDragging: transport.scrubbing
     property int timelinePreviewFrame: -1
-    readonly property string frameText: timelineDragging && timelinePreviewFrame >= 0 ? qsTr("第 %1 / %2 帧（松开跳转）").arg(timelinePreviewFrame + 1).arg(totalFrames) : (currentFrame >= 0 && totalFrames > 0 ? qsTr("第 %1 / %2 帧").arg(currentFrame + 1).arg(totalFrames) : qsTr("当前无帧"))
+    function formatDisplayedFrame(frame, count) {
+        return frame >= 0 && count > 0 ? qsTr("第 %1 / %2 帧").arg(frame + 1).arg(count) : qsTr("当前无帧");
+    }
+    readonly property string displayedFrameText: formatDisplayedFrame(currentFrame, totalFrames)
+    readonly property string frameText: timelineDragging && timelinePreviewFrame >= 0 ? qsTr("第 %1 / %2 帧（松开跳转）").arg(timelinePreviewFrame + 1).arg(totalFrames) : displayedFrameText
 
     // Live drop telemetry from the render-ack relay, surfaced beside the frame counter. The
 
@@ -876,12 +893,6 @@ ApplicationWindow {
     }
 
     onCurrentFrameChanged: {
-        if (!chromeVisible && manualHudPending && currentFrame >= 0) {
-            manualHudPending = false;
-
-            showImmersiveHud(frameText);
-        }
-
         // C1 resume: record the position the user actually reached, keyed by the identity of the
         // file that produced it. Debounced through a timer rather than written per frame, because
         // the settings save is already debounced and a per-frame write would turn scrubbing into
@@ -910,7 +921,8 @@ ApplicationWindow {
     onPlayingChanged: {
         revealOsc();
 
-        if (!chromeVisible && currentFrame >= 0)
+        // Stepping out of playback pauses the player as part of the same navigation.
+        if (!chromeVisible && currentFrame >= 0 && (playing || !manualFrameHud))
             showImmersiveHud();
     }
 
@@ -4396,10 +4408,17 @@ ApplicationWindow {
     }
 
     function showImmersiveHud(message = "") {
+        manualFrameHud = false;
         immersiveActionText = message;
 
         immersiveHudVisible = true;
 
+        immersiveHudTimer.restart();
+    }
+
+    function finishManualFrameHud() {
+        // Read the controller directly when the terminal and frame arrive in one projection.
+        immersiveActionText = formatDisplayedFrame(controller.currentFrame, controller.totalFrames);
         immersiveHudTimer.restart();
     }
 
@@ -4647,6 +4666,12 @@ ApplicationWindow {
         }
 
         function onCommandFinished(commandId, sessionEpoch, outcome, errorKey) {
+            if (root.manualFrameHud && sessionEpoch === root.videoSessionEpoch && commandId === root.manualFrameCommandId) {
+                if (outcome === 0)
+                    root.finishManualFrameHud();
+                else
+                    root.immersiveHudVisible = false;
+            }
             root.acceptIssueRestoreCommand(commandId, sessionEpoch, outcome);
             root.acceptVideoTaskSwitchCommand(commandId, sessionEpoch, outcome);
         }
@@ -4900,9 +4925,6 @@ ApplicationWindow {
             root.cancelPendingIssueRestore();
             root.cancelPendingVideoTaskSwitch();
             root.revealOsc();
-
-            if (!root.chromeVisible)
-                root.manualHudPending = true;
         }
         onChromeToggleRequested: root.toggleChrome()
         onFullScreenToggleRequested: root.toggleFullScreen()
@@ -5124,6 +5146,20 @@ ApplicationWindow {
         interval: 800
         repeat: false
         onTriggered: root.immersiveHudVisible = false
+    }
+
+    Connections {
+        target: reviewShortcuts.actions
+
+        function onManualNavigationAccepted() {
+            if (root.chromeVisible || root.imageWorkspaceActive)
+                return;
+            root.showImmersiveHud();
+            root.manualFrameHud = true;
+            root.manualFrameCommandId = root.controller.jogActive ? 0 : root.controller.lastSubmittedCommandId;
+            if (root.manualNavigationActive)
+                immersiveHudTimer.stop();
+        }
     }
 
     Connections {

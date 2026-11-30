@@ -78,6 +78,124 @@ TEST(MainQmlContractTests, ImmersivePlaybackReportsOnlyMeasuredRunTelemetryWhile
     EXPECT_TRUE(hudText().contains(QStringLiteral("播放器跳过 0 组")));
 }
 
+TEST(MainQmlContractTests, ImmersiveHeldStepTracksEachPresentedFrameUntilRelease) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.shell->setChromeVisible(false);
+    harness.snapshot->playbackState = domain::PlaybackState::kPlaying;
+    harness.controller->refreshProjection();
+    harness.settle();
+    auto* const shortcuts = harness.root->findChild<QObject*>(QStringLiteral("reviewShortcuts"));
+    ASSERT_NE(shortcuts, nullptr);
+    auto* const actions = shortcuts->property("actions").value<QObject*>();
+    ASSERT_NE(actions, nullptr);
+    ASSERT_TRUE(QMetaObject::invokeMethod(actions, "jogPress", Q_ARG(QVariant, QVariant{1})));
+    ASSERT_TRUE(harness.controller->jogActive());
+    harness.snapshot->playbackState = domain::PlaybackState::kPaused;
+    harness.controller->refreshProjection();
+    harness.settle();
+    const auto hudText = [&] { return harness.root->property("immersiveHudText").toString(); };
+    for (const int frame : {42, 43}) {
+        harness.snapshot->displayedFrame = domain::FrameId{frame};
+        harness.controller->refreshProjection();
+        harness.settle();
+        EXPECT_TRUE(hudText().contains(QStringLiteral("第 %1 /").arg(frame + 1)));
+    }
+    harness.settleAnimations(900);
+    EXPECT_TRUE(hudText().contains(QStringLiteral("第 44 /"))) << "still holding the key";
+    ASSERT_TRUE(QMetaObject::invokeMethod(actions, "jogRelease"));
+    ASSERT_FALSE(harness.submitted.empty());
+    harness.terminals.push_back({.context = application::commandContext(harness.submitted.back()),
+                                 .outcome = application::CommandOutcome::Succeeded});
+    harness.controller->refreshProjection();
+    harness.settle();
+    EXPECT_TRUE(hudText().contains(QStringLiteral("第 44 /")))
+        << "allow time to read the last frame";
+    ASSERT_TRUE(harness.waitUntil([&] { return hudText().isEmpty(); }, 2000));
+}
+
+TEST(MainQmlContractTests, ImmersiveSlowStepConfirmsTheCommittedFrameAndDropsFailedRequests) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.shell->setChromeVisible(false);
+    auto* const shortcuts = harness.root->findChild<QObject*>(QStringLiteral("reviewShortcuts"));
+    ASSERT_NE(shortcuts, nullptr);
+    auto* const actions = shortcuts->property("actions").value<QObject*>();
+    ASSERT_NE(actions, nullptr);
+    const auto hudText = [&] { return harness.root->property("immersiveHudText").toString(); };
+    ASSERT_TRUE(QMetaObject::invokeMethod(actions, "nextFrame"));
+    ASSERT_FALSE(harness.submitted.empty());
+    const auto first = application::commandContext(harness.submitted.back());
+    harness.snapshot->requestedFrame = domain::FrameId{42};
+    harness.controller->refreshProjection();
+    harness.settleAnimations(900);
+    EXPECT_TRUE(hudText().contains(QStringLiteral("第 42 /"))) << "the old frame is still visible";
+    harness.snapshot->displayedFrame = domain::FrameId{42};
+    harness.snapshot->requestedFrame.reset();
+    harness.terminals.push_back(
+        {.context = first, .outcome = application::CommandOutcome::Succeeded});
+    harness.controller->refreshProjection();
+    harness.settle();
+    EXPECT_TRUE(hudText().contains(QStringLiteral("第 43 /")));
+    ASSERT_TRUE(harness.waitUntil([&] { return hudText().isEmpty(); }, 2000));
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(actions, "nextFrame"));
+    const auto second = application::commandContext(harness.submitted.back());
+    ASSERT_TRUE(harness.controller->seekFrame(55));
+    const auto seek = application::commandContext(harness.submitted.back());
+    harness.snapshot->requestedFrame = domain::FrameId{55};
+    harness.terminals.push_back(
+        {.context = second, .outcome = application::CommandOutcome::Failed});
+    harness.controller->refreshProjection();
+    harness.settle();
+    ASSERT_TRUE(harness.controller->framePending());
+    EXPECT_TRUE(hudText().isEmpty());
+    harness.snapshot->displayedFrame = domain::FrameId{55};
+    harness.snapshot->requestedFrame.reset();
+    harness.terminals.push_back(
+        {.context = seek, .outcome = application::CommandOutcome::Succeeded});
+    harness.controller->refreshProjection();
+    harness.settle();
+    EXPECT_FALSE(hudText().contains(QStringLiteral("第 56 /")));
+    harness.settleAnimations(900);
+    harness.snapshot->displayedFrame = domain::FrameId{56};
+    harness.controller->refreshProjection();
+    harness.settle();
+    EXPECT_TRUE(hudText().isEmpty()) << "a failed step must not reveal a later unrelated frame";
+    ASSERT_TRUE(QMetaObject::invokeMethod(actions, "stepFrames", Q_ARG(QVariant, QVariant{0})));
+    harness.settle();
+    EXPECT_TRUE(hudText().isEmpty()) << "a rejected step must not open a confirmation";
+}
+
+TEST(MainQmlContractTests, ImmersiveStepDoesNotCarryAcrossAnOpenOrPlaybackStart) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.shell->setChromeVisible(false);
+    auto* const shortcuts = harness.root->findChild<QObject*>(QStringLiteral("reviewShortcuts"));
+    ASSERT_NE(shortcuts, nullptr);
+    auto* const actions = shortcuts->property("actions").value<QObject*>();
+    ASSERT_NE(actions, nullptr);
+    const auto hudText = [&] { return harness.root->property("immersiveHudText").toString(); };
+    ASSERT_TRUE(QMetaObject::invokeMethod(actions, "nextFrame"));
+    ASSERT_TRUE(harness.controller->framePending());
+    harness.snapshot->sessionEpoch = domain::SessionEpoch{1};
+    harness.snapshot->displayedFrame = domain::FrameId{0};
+    harness.controller->refreshProjection();
+    harness.settle();
+    EXPECT_TRUE(hudText().isEmpty());
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(actions, "nextFrame"));
+    ASSERT_TRUE(harness.controller->framePending());
+    harness.snapshot->playbackState = domain::PlaybackState::kPlaying;
+    harness.controller->refreshProjection();
+    harness.settle();
+    harness.snapshot->displayedFrame = domain::FrameId{3};
+    harness.controller->refreshProjection();
+    harness.settle();
+    EXPECT_TRUE(hudText().contains(QStringLiteral("播放中")));
+    EXPECT_TRUE(hudText().contains(QStringLiteral("第 4 /")));
+}
+
 TEST(MainQmlContractTests, VideoRangeFeedbackExpiresOnWorkspaceSwitchButSharedMessagesSurvive) {
     WorkspaceHarness harness;
     ASSERT_TRUE(harness.create()) << harness.error;

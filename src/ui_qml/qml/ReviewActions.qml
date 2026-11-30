@@ -29,67 +29,69 @@ QtObject {
 
     signal wipePositionRequested(real position)
     signal manualNavigationRequested
+    signal manualNavigationAccepted
+
+    function confirmNavigation(accepted) {
+        if (accepted)
+            manualNavigationAccepted();
+        return accepted;
+    }
 
     function firstFrame() {
         if (canFirst) {
             manualNavigationRequested();
-            controller.first();
+            confirmNavigation(controller.first());
         }
     }
 
     function previousFrame() {
         if (canPrevious) {
             manualNavigationRequested();
-            controller.previous();
+            confirmNavigation(controller.previous());
         }
     }
 
     function nextFrame() {
         if (canNext) {
             manualNavigationRequested();
-            controller.next();
+            confirmNavigation(controller.next());
         }
     }
 
     function lastFrame() {
         if (canLast) {
             manualNavigationRequested();
-            controller.last();
+            confirmNavigation(controller.last());
         }
     }
 
     function stepBackwardFive() {
         if (canPrevious) {
-            manualNavigationRequested();
-            controller.stepFrames(-5);
+            stepFrames(-5);
         }
     }
 
     function stepForwardFive() {
         if (canNext) {
-            manualNavigationRequested();
-            controller.stepFrames(5);
+            stepFrames(5);
         }
     }
 
     function stepBackwardSecond() {
         if (canPrevious) {
-            manualNavigationRequested();
-            controller.stepFrames(-Math.max(1, oneSecondStepFrames));
+            stepFrames(-Math.max(1, oneSecondStepFrames));
         }
     }
 
     function stepForwardSecond() {
         if (canNext) {
-            manualNavigationRequested();
-            controller.stepFrames(Math.max(1, oneSecondStepFrames));
+            stepFrames(Math.max(1, oneSecondStepFrames));
         }
     }
 
     function stepSeconds(seconds) {
         if ((seconds < 0 && canPrevious) || (seconds > 0 && canNext)) {
-            manualNavigationRequested();
-            controller.stepFrames(seconds * Math.max(1, oneSecondStepFrames));
+            stepFrames(seconds * Math.max(1, oneSecondStepFrames));
         }
     }
 
@@ -134,7 +136,7 @@ QtObject {
     function stepFrames(delta) {
         if (controller && typeof controller.stepFrames === "function") {
             manualNavigationRequested();
-            controller.stepFrames(delta);
+            confirmNavigation(controller.stepFrames(delta));
         }
     }
 
@@ -150,7 +152,7 @@ QtObject {
         if (!allowed)
             return false;
         manualNavigationRequested();
-        return controller.jogPress(direction);
+        return confirmNavigation(controller.jogPress(direction));
     }
 
     function jogRelease() {
