@@ -346,6 +346,11 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 |---|---|
 | `ShortcutHelpOverlay` 的 `Component` 根从 `Flickable` 改为 `Column`：标题/副标题固定，`Flickable` 只包住 `GridLayout`；`implicitHeight` 用 overlay 高度减去固定头部，弹窗原有的高度封顶继续生效。 | 合同用例新增断言：滚动到 `End` 后 `shortcutHelpTitle` 的 scene y 不变（差 < 0.5 px），`contentY` 到底；`ShortcutHelpFitsAndScrollsOnAShortWindow`、两个帮助模型用例 3/3 通过。 |
 
+**全仓 Space 审计（第五十四批）**：grep 全部 `Key_Space` 处理器（10 处）逐个对照规则——视频侧只有
+RangeChip（转发播放）、连续分段（第五十三批已修）和 `VideoTaskTabs`（标签导航，Space 激活符合
+ARIA 标签惯例，不是播放动词）；图片侧没有播放动词，FadeBlendBand/FolderPairSidebar/ImageTaskTabs/
+ImageViewport/InspectorTabButton/MetricTimelineLane 的 Space 激活属于正确语义。**无需再改**。
+
 **Space 一致性补漏（第五十三批）**：`TransportBar` 的连续播放分段（流畅优先/逐帧完整）仍把 Space 当作
 自身激活键，与“Space 恒为全局播放/暂停”的规则冲突（注释还写着“与 RangeChip 同规则”，而 RangeChip
 早已只认 Enter/Return）。已改为 Enter/Return 激活、Space 转 `playbackRequested()`；OSC 用例改为断言
