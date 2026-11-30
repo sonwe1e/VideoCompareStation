@@ -225,9 +225,10 @@ if (-not $env:DVS_DISABLE_SCCACHE) {
         Select-Object -First 1
     # winget installs without a PATH refresh and without the Links alias for this package;
     # the versioned package directory is globbed so detection survives version bumps.
+    # WinGet's store is optional and can be absent or unreadable for the current account.
     $sccacheWingetPackages = Get-ChildItem -LiteralPath (
-            Join-Path $env:LOCALAPPDATA 'Microsoft/WinGet/Packages') -Directory -Filter 'Mozilla.sccache_*' |
-        ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -Filter sccache.exe |
+            Join-Path $env:LOCALAPPDATA 'Microsoft/WinGet/Packages') -Directory -Filter 'Mozilla.sccache_*' -ErrorAction SilentlyContinue |
+        ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -Filter sccache.exe -ErrorAction SilentlyContinue |
             Select-Object -ExpandProperty FullName -First 1 }
     $sccacheCandidates = @(
         $env:DVS_SCCACHE
@@ -237,7 +238,7 @@ if (-not $env:DVS_DISABLE_SCCACHE) {
         (Join-Path $env:USERPROFILE '.cargo/bin/sccache.exe')
     )
     foreach ($candidate in ($sccacheCandidates | Where-Object { $_ } | Select-Object -Unique)) {
-        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf -ErrorAction SilentlyContinue)) { continue }
         $versionOutput = (& $candidate --version 2>&1 | Out-String)
         if ($LASTEXITCODE -eq 0 -and $versionOutput -match 'sccache\s+(\d+\.\d+(?:\.\d+)?)') {
             $env:SCCACHE_BIN = (Resolve-Path -LiteralPath $candidate).Path
