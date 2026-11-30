@@ -63,6 +63,11 @@
   Loader 的 visible 提供），5970–5973 的锚点、6063 的右侧锚点、6560 的抽屉锚点、6723 的
   `stageRight` 读 `left`/`top`/`bottom`/`x`。改成 `Loader` 时这些目标换成 Loader 本身即可，
   Loader 始终存在，不会出现 null。
+- 收益前提已确认（第七十九批）：`ReviewShellController.h` 的 `inspectorVisible_ = false`，
+  检查器默认隐藏，所以它那 1286 行在启动时是纯成本。
+- 仍未做：`TabbedInspector` 根节点的锚点与 `width: root.clampedInspectorWidth` 需要随 Loader
+  一起搬移，否则几何会错；这类布局改动必须配视觉回归，而本会话没有图像审查能力，因此留给
+  有截图/真机验证的线程。
 - 风险：中；验证：同一测量脚本三次取中位数，且不回归 `ui`/`Playback` 组。
 
 ## 8. 其他已记录、暂不行动的事项
