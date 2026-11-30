@@ -19,6 +19,11 @@
 - 代码缺陷 backlog：**空**。
 - 需要外部条件才能推进：DS-03 真机高对比走查、A11Y-01 读屏器走查、BP-01 套件时长（结构性）。
 - 下一步：等业主对 DS-03 的 A/B 决策，或明确开一个新改进线程；不要为了“有事做”加功能。
+- 文件规模（第六十七批盘点，总行数）：`Main.qml` 7215、`ImageWorkspace.qml` 6623、
+  `ComparisonViewport.qml` 2170、`ImageViewport.qml` 1522、`TabbedInspector.qml` 1286、
+  `TransportBar.qml` 1181、`PlayerOsc.qml` 1086、`CompareModeBar.qml` 1040。
+  下一个拆分候选是 `Main.qml`（外壳、菜单与快捷键都在里面），但它需要独立线程和完整回归，
+  不适合在收尾轮里顺手做。
 
 ## 当前缺口
 
