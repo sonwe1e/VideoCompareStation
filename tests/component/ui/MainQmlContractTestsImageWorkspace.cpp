@@ -635,6 +635,129 @@ TEST(MainQmlContractTests, ImageWorkspaceWipeHandleMovesSplitPosition) {
     EXPECT_EQ(clip->width(), qRound(overlay->width() * imageReview.wipePosition()));
 }
 
+TEST(MainQmlContractTests, ImageWipeCompositesEachSideOverTheViewportBackground) {
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    QImage primary{64, 64, QImage::Format_ARGB32};
+    primary.fill(Qt::red);
+    // B's top-left quadrant is transparent. Every other quadrant is half-transparent blue.
+    // Different source dimensions put every fourth A grid line on a B grid line.
+    QImage secondary{16, 16, QImage::Format_ARGB32};
+    secondary.fill(QColor{0, 0, 255, 128});
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            secondary.setPixelColor(x, y, Qt::transparent);
+        }
+    }
+    ASSERT_TRUE(harness.imageReview.openPairImages(std::move(primary),
+                                                   QStringLiteral("A-red"),
+                                                   std::move(secondary),
+                                                   QStringLiteral("B-alpha")));
+    ASSERT_TRUE(harness.activateWorkspace(1));
+    harness.imageReview.setCompareMode(ImageReviewController::Wipe);
+    harness.imageReview.setWipePosition(0.5);
+    harness.imageReview.setZoom(3.0);
+    harness.settle();
+    auto* const workspace =
+        harness.root->findChild<QQuickItem*>(QStringLiteral("imageWorkspaceRoot"));
+    auto* const overlay = harness.root->findChild<QQuickItem*>(QStringLiteral("wipeOverlay"));
+    ASSERT_NE(workspace, nullptr);
+    ASSERT_NE(overlay, nullptr);
+    ASSERT_TRUE(workspace->setProperty("backgroundMode", 3));
+    ASSERT_TRUE(overlay->isVisible());
+    const QString evidence = qEnvironmentVariable("DVS_REVIEW_EVIDENCE_DIR");
+    if (!evidence.isEmpty()) {
+        ASSERT_TRUE(QDir().mkpath(evidence));
+    }
+    for (const int orientation : {0, 1}) {
+        harness.imageReview.setWipeOrientation(orientation);
+        for (const bool grid : {false, true}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "wipe orientation " << orientation << " grid " << grid);
+            ASSERT_TRUE(workspace->setProperty("pixelGridEnabled", grid));
+            harness.settleAnimations();
+            const QImage picture = harness.window->grabWindow();
+            ASSERT_FALSE(picture.isNull());
+            if (!evidence.isEmpty()) {
+                EXPECT_TRUE(picture.save(
+                    QDir(evidence).filePath(QStringLiteral("image-wipe-alpha-%1-grid%2.png")
+                                                .arg(orientation)
+                                                .arg(grid ? 1 : 0))));
+            }
+            const qreal step = overlay->property("drawWidth").toReal() / 64.0;
+            const QPointF origin{overlay->property("drawX").toReal(),
+                                 overlay->property("drawY").toReal()};
+            const auto at = [&](const qreal sourceX, const qreal sourceY) {
+                const auto point =
+                    overlay->mapToScene(origin + QPointF{sourceX * step, sourceY * step});
+                return QPoint{qRound(point.x() * picture.width() / harness.window->width()),
+                              qRound(point.y() * picture.height() / harness.window->height())};
+            };
+            const auto check = [&](const QPoint& pixel, const QColor expected) {
+                ASSERT_TRUE(picture.rect().contains(pixel));
+                const auto actual = picture.pixelColor(pixel);
+                EXPECT_NEAR(actual.red(), expected.red(), 1);
+                EXPECT_NEAR(actual.green(), expected.green(), 1);
+                EXPECT_NEAR(actual.blue(), expected.blue(), 1);
+            };
+            const QColor blueOnWhite{127, 127, 255};
+            check(at(26.5, 26.5), Qt::white);
+            check(at(37.5, 26.5), orientation == 0 ? QColor(Qt::red) : blueOnWhite);
+            check(at(26.5, 37.5), orientation == 0 ? blueOnWhite : QColor(Qt::red));
+            check(at(37.5, 37.5), Qt::red);
+            if (grid) {
+                const QRectF drawn{origin,
+                                   QSizeF{overlay->property("drawWidth").toReal(),
+                                          overlay->property("drawHeight").toReal()}};
+                for (const bool secondarySide : {false, true}) {
+                    const auto name = secondarySide ? QStringLiteral("imagePixelGrid-wipeB")
+                                                    : QStringLiteral("imagePixelGrid-wipeA");
+                    auto* const gridItem = overlay->findChild<QQuickItem*>(name);
+                    ASSERT_NE(gridItem, nullptr);
+                    ASSERT_TRUE(gridItem->isVisible());
+                    QRectF half = overlay->boundingRect();
+                    if (orientation == 0) {
+                        const qreal split = overlay->property("splitX").toReal();
+                        if (secondarySide) {
+                            half.setRight(split);
+                        } else {
+                            half.setLeft(split);
+                        }
+                    } else {
+                        const qreal split = overlay->property("splitY").toReal();
+                        if (secondarySide) {
+                            half.setBottom(split);
+                        } else {
+                            half.setTop(split);
+                        }
+                    }
+                    const QRectF expected = half.intersected(drawn);
+                    const QRectF actual =
+                        gridItem->mapRectToItem(overlay, gridItem->boundingRect());
+                    EXPECT_NEAR(actual.x(), expected.x(), 0.5);
+                    EXPECT_NEAR(actual.y(), expected.y(), 0.5);
+                    EXPECT_NEAR(actual.width(), expected.width(), 0.5);
+                    EXPECT_NEAR(actual.height(), expected.height(), 0.5);
+                }
+                // On the B side, a line at A x=27 would be foreign. B's own x=6 (A x=24)
+                // must still draw. Scan the physical neighbours around each fractional line.
+                const auto darkestRed = [&](const QPoint& center) {
+                    int darkest = 255;
+                    for (int dx = -2; dx <= 2; ++dx) {
+                        darkest =
+                            std::min(darkest, picture.pixelColor(center + QPoint{dx, 0}).red());
+                    }
+                    return darkest;
+                };
+                EXPECT_GE(darkestRed(at(27, 26.5)), 254);
+                EXPECT_LT(darkestRed(at(24, 26.5)), 230);
+                EXPECT_LT(darkestRed(at(37, 37.5)), 230);
+            }
+        }
+    }
+}
+
 TEST(MainQmlContractTests, SameNamedVideoSourcesExposeParentLabels) {
     // Two sources with identical filenames from different folders must project a
     // parent-folder label per slot so the viewport/strip can disambiguate them, while the

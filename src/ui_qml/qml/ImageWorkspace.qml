@@ -4496,8 +4496,7 @@ Rectangle {
                     }
                 }
 
-                // Split-line comparison: the secondary image is clipped at the split position and stacked
-                // over the primary, both drawn in the primary's geometry box so zoom/pan stay aligned.
+                // Both sources use A's geometry. Each side composites against the selected background.
                 Item {
                     id: wipeOverlay
 
@@ -4532,14 +4531,14 @@ Rectangle {
                     readonly property real drawHeight: control.imageReview ? control.imageReview.primaryHeight * effectiveBaseScale * control.zoom : 0
                     readonly property real drawX: control.imageDrawEdge(width, drawWidth, control.imageReview ? control.imageReview.panX : 0.5)
                     readonly property real drawY: control.imageDrawEdge(height, drawHeight, control.imageReview ? control.imageReview.panY : 0.5)
-                    readonly property real splitX: width * control.wipePosition
+                    readonly property real splitX: Math.round(width * control.wipePosition)
                     // E1: wipe split axis. 0 = Vertical (left/right), 1 = Horizontal
                     // (top/bottom). Owned by ImageReviewController like wipePosition; the
                     // clip rect, identity plates, hover side selection and the handle all
                     // read this same value.
                     readonly property int wipeOrientation: control.imageReview ? control.imageReview.wipeOrientation : 0
                     readonly property bool wipeHorizontal: wipeOrientation === 1
-                    readonly property real splitY: height * control.wipePosition
+                    readonly property real splitY: Math.round(height * control.wipePosition)
                     function showsSecondaryAt(x, y) {
                         return wipeHorizontal ? y < splitY : x < splitX;
                     }
@@ -4553,56 +4552,22 @@ Rectangle {
                         current: wipeOverlay.marqueeCurrent
                     }
 
-                    Image {
-                        id: wipePrimaryImage
+                    WipePane {
+                        id: primaryPane
 
-                        objectName: "wipePrimaryImage"
-                        x: wipeOverlay.drawX
-                        y: wipeOverlay.drawY
-                        width: wipeOverlay.drawWidth
-                        height: wipeOverlay.drawHeight
-                        source: control.imageReview && control.imageReview.contentGeneration >= 0 && wipeOverlay.visible ? control.imageReview.imageUrl(2) : ""
-                        fillMode: Image.Stretch
-                        asynchronous: false
-                        cache: false
-                        smooth: control.zoom <= 2
+                        secondary: false
+                        x: wipeOverlay.wipeHorizontal ? 0 : wipeOverlay.splitX
+                        y: wipeOverlay.wipeHorizontal ? wipeOverlay.splitY : 0
+                        width: wipeOverlay.width - x
+                        height: wipeOverlay.height - y
                     }
-
-                    ImagePixelGrid {
-                        objectName: "imagePixelGrid-wipeA"
-                        pixelGridEnabled: control.pixelGridEnabled
-                        imageItem: wipePrimaryImage
-                        viewportItem: wipeOverlay
-                    }
-
-                    Item {
-                        id: wipeClip
+                    WipePane {
+                        id: secondaryPane
 
                         objectName: "wipeClip"
-                        width: wipeOverlay.wipeHorizontal ? wipeOverlay.width : Math.round(wipeOverlay.splitX)
-                        height: wipeOverlay.wipeHorizontal ? Math.round(wipeOverlay.splitY) : wipeOverlay.height
-                        clip: true
-
-                        Image {
-                            id: wipeSecondaryImage
-
-                            objectName: "wipeSecondaryImage"
-                            x: wipeOverlay.drawX
-                            y: wipeOverlay.drawY
-                            width: wipeOverlay.drawWidth
-                            height: wipeOverlay.drawHeight
-                            source: control.imageReview && control.imageReview.contentGeneration >= 0 && wipeOverlay.visible ? control.imageReview.imageUrl(3) : ""
-                            fillMode: Image.Stretch
-                            asynchronous: false
-                            cache: false
-                            smooth: control.zoom <= 2
-                        }
-                        ImagePixelGrid {
-                            objectName: "imagePixelGrid-wipeB"
-                            pixelGridEnabled: control.pixelGridEnabled
-                            imageItem: wipeSecondaryImage
-                            viewportItem: wipeClip
-                        }
+                        secondary: true
+                        width: wipeOverlay.wipeHorizontal ? wipeOverlay.width : wipeOverlay.splitX
+                        height: wipeOverlay.wipeHorizontal ? wipeOverlay.splitY : wipeOverlay.height
                     }
 
                     // T6: persistent A/B identity for the wipe halves. The first side of the
@@ -4669,10 +4634,10 @@ Rectangle {
                         id: wipeArea
 
                         probeSlot: wipeOverlay.showsSecondaryAt(mouseX, mouseY) ? 3 : 2
-                        image: probeSlot === 3 ? wipeSecondaryImage : wipePrimaryImage
+                        image: probeSlot === 3 ? secondaryPane.imageItem : primaryPane.imageItem
                         onProbeTapped: position => {
                             const firstSide = wipeOverlay.showsSecondaryAt(position.x, position.y);
-                            control.openProbeMenuAt(wipeArea, firstSide ? wipeSecondaryImage : wipePrimaryImage, firstSide ? 3 : 2, position.x, position.y);
+                            control.openProbeMenuAt(wipeArea, firstSide ? secondaryPane.imageItem : primaryPane.imageItem, firstSide ? 3 : 2, position.x, position.y);
                         }
                         onPositionChanged: mouse => {
                             if (wipeOverlay.marqueeActive) {
@@ -4709,16 +4674,16 @@ Rectangle {
                                 const right = Math.max(wipeOverlay.marqueeStart.x, wipeOverlay.marqueeCurrent.x);
                                 const top = Math.min(wipeOverlay.marqueeStart.y, wipeOverlay.marqueeCurrent.y);
                                 const bottom = Math.max(wipeOverlay.marqueeStart.y, wipeOverlay.marqueeCurrent.y);
-                                if (Math.abs(right - left) >= 8 && Math.abs(bottom - top) >= 8 && wipePrimaryImage.sourceSize.width > 0 && wipePrimaryImage.sourceSize.height > 0) {
+                                if (Math.abs(right - left) >= 8 && Math.abs(bottom - top) >= 8 && primaryPane.imageItem.sourceSize.width > 0 && primaryPane.imageItem.sourceSize.height > 0) {
                                     const m0 = control.mapToImage({
-                                        "image": wipePrimaryImage
+                                        "image": primaryPane.imageItem
                                     }, left, top);
                                     const m1 = control.mapToImage({
-                                        "image": wipePrimaryImage
+                                        "image": primaryPane.imageItem
                                     }, right, bottom);
-                                    if (m0 && m1 && !(m0.x >= wipePrimaryImage.sourceSize.width || m0.y >= wipePrimaryImage.sourceSize.height || m1.x <= 0 || m1.y <= 0)) {
-                                        const sw = wipePrimaryImage.sourceSize.width;
-                                        const sh = wipePrimaryImage.sourceSize.height;
+                                    if (m0 && m1 && !(m0.x >= primaryPane.imageItem.sourceSize.width || m0.y >= primaryPane.imageItem.sourceSize.height || m1.x <= 0 || m1.y <= 0)) {
+                                        const sw = primaryPane.imageItem.sourceSize.width;
+                                        const sh = primaryPane.imageItem.sourceSize.height;
                                         const normX0 = Math.max(0, Math.min(1, m0.x / sw));
                                         const normY0 = Math.max(0, Math.min(1, m0.y / sh));
                                         const normX1 = Math.max(0, Math.min(1, m1.x / sw));
@@ -4745,7 +4710,7 @@ Rectangle {
                             // wrong axis anchors the zoom to the other half's pixel when the
                             // two sides differ in size.
                             const firstSide = wipeOverlay.showsSecondaryAt(wheel.x, wheel.y);
-                            const img = firstSide ? wipeSecondaryImage : wipePrimaryImage;
+                            const img = firstSide ? secondaryPane.imageItem : primaryPane.imageItem;
                             const mapped = control.mapToImage({
                                 "image": img
                             }, wheel.x, wheel.y);
@@ -4769,7 +4734,7 @@ Rectangle {
                     // primary-geometry box drives the probe lines, so wipe mode keeps the
                     // pixel-accurate coordinates of the other modes.
                     OverlayCrosshair {
-                        imageItem: wipePrimaryImage
+                        imageItem: primaryPane.imageItem
                         key: "wipe"
                     }
                 }
@@ -6217,6 +6182,46 @@ Rectangle {
                     }
                 }
             }
+        }
+    }
+
+    // Keep the shared image geometry in stage coordinates for input and
+    // crosshairs. Only the clip and its grid use pane-local coordinates.
+    component WipePane: Item {
+        id: pane
+
+        required property bool secondary
+        readonly property Image imageItem: planeImage
+        clip: true
+
+        Item {
+            x: -pane.x
+            y: -pane.y
+            width: wipeOverlay.width
+            height: wipeOverlay.height
+
+            Image {
+                id: planeImage
+
+                objectName: pane.secondary ? "wipeSecondaryImage" : "wipePrimaryImage"
+                x: wipeOverlay.drawX
+                y: wipeOverlay.drawY
+                width: wipeOverlay.drawWidth
+                height: wipeOverlay.drawHeight
+                source: control.imageReview && control.imageReview.contentGeneration >= 0 && wipeOverlay.visible ? control.imageReview.imageUrl(pane.secondary ? 3 : 2) : ""
+                fillMode: Image.Stretch
+                asynchronous: false
+                cache: false
+                smooth: control.zoom <= 2
+            }
+        }
+        ImagePixelGrid {
+            objectName: pane.secondary ? "imagePixelGrid-wipeB" : "imagePixelGrid-wipeA"
+            pixelGridEnabled: control.pixelGridEnabled
+            imageItem: planeImage
+            imageX: planeImage.x - pane.x
+            imageY: planeImage.y - pane.y
+            viewportItem: pane
         }
     }
 

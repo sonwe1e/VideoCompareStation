@@ -240,3 +240,5 @@ SAM2 发布方式等取舍以决策登记册为准，不能由文档清理擅自
 **INFRA-CLICKTAP / INFRA-CLICKTAP-01（2026-11-30 已验证）**。Windows 实窗用例 `ImageCopyColorButtonCopiesTheVerifiedFrozenSample` 经 QtTest 的窗口鼠标入口右击 A 图像素 (16,16)，原生菜单出现在点击点，左击 Hex 后系统剪贴板读回 `#7B2D43FF`。设置 `DVS_REVIEW_EVIDENCE_DIR` 可导出 `image-pixel-copy-960.png`。QML 渐变图用例另在 (4,5) 验证 `#4F6911FF`，同时覆盖右拖返回起点、分割线两侧取样和素材替换后的菜单关闭。
 
 分割视图中的 B 原图为 32×48、A 原图为 64×64 时，`test_overlay_card_coordinates_use_the_sampled_sides_grid` 验证光标落在 B 的 (8,24)，状态栏与冻结样本保留 B 色值，A 标为未对齐。`test_stationary_overlay_probe_tracks_the_picture` 用渐变图验证静止光标下的缩放、平移和分割线换侧取色。
+
+`ImageWipeCompositesEachSideOverTheViewportBackground` 读取实际窗口像素，覆盖左右和上下分割。白底上，B 的全透明区显示白色，半透明蓝色显示浅蓝色。开启网格后，A 的格线也止于分割线。
