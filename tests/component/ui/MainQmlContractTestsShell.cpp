@@ -1854,6 +1854,18 @@ TEST(MainQmlContractTests, LongMenuFitsAndScrollsOnAShortWindow) {
         << "the capped menu must leave its rows scrollable";
     EXPECT_TRUE(content->property("interactive").toBool())
         << "the style's content list must scroll once the menu is capped";
+
+    // At the production minimum height (640) the same menu must not be capped at all: the
+    // window-height cap only bites when the menu is actually taller than the window.
+    fileMenu->setProperty("visible", false);
+    harness.settle();
+    harness.window->resize(900, 640);
+    harness.settle();
+    fileMenu->setProperty("visible", true);
+    harness.settle();
+    ASSERT_TRUE(fileMenu->property("opened").toBool());
+    EXPECT_GT(fileMenu->property("height").toDouble(), 400.0)
+        << "a 640 px window must not clamp a ~465 px menu";
     fileMenu->setProperty("visible", false);
 }
 
