@@ -4069,6 +4069,10 @@ Rectangle {
                         y: wipeOverlay.wipeHorizontal ? wipeOverlay.splitY : 0
                         width: wipeOverlay.width - x
                         height: wipeOverlay.height - y
+                        overlayItem: wipeOverlay
+                        imageReview: control.imageReview
+                        pixelGridEnabled: control.pixelGridEnabled
+                        smoothSampling: control.imageUsesSmoothSampling
                     }
                     WipePane {
                         id: secondaryPane
@@ -4077,6 +4081,10 @@ Rectangle {
                         secondary: true
                         width: wipeOverlay.wipeHorizontal ? wipeOverlay.width : wipeOverlay.splitX
                         height: wipeOverlay.wipeHorizontal ? wipeOverlay.splitY : wipeOverlay.height
+                        overlayItem: wipeOverlay
+                        imageReview: control.imageReview
+                        pixelGridEnabled: control.pixelGridEnabled
+                        smoothSampling: control.imageUsesSmoothSampling
                     }
 
                     // T6: persistent A/B identity for the wipe halves. The first side of the
@@ -5570,43 +5578,6 @@ Rectangle {
 
     // Keep the shared image geometry in stage coordinates for input and
     // crosshairs. Only the clip and its grid use pane-local coordinates.
-    component WipePane: Item {
-        id: pane
-
-        required property bool secondary
-        readonly property Image imageItem: planeImage
-        clip: true
-
-        Item {
-            x: -pane.x
-            y: -pane.y
-            width: wipeOverlay.width
-            height: wipeOverlay.height
-
-            Image {
-                id: planeImage
-
-                objectName: pane.secondary ? "wipeSecondaryImage" : "wipePrimaryImage"
-                x: wipeOverlay.drawX
-                y: wipeOverlay.drawY
-                width: wipeOverlay.drawWidth
-                height: wipeOverlay.drawHeight
-                source: control.imageReview && control.imageReview.contentGeneration >= 0 && wipeOverlay.visible ? control.imageReview.imageUrl(pane.secondary ? 3 : 2) : ""
-                fillMode: Image.Stretch
-                asynchronous: false
-                cache: false
-                smooth: control.imageUsesSmoothSampling(planeImage)
-            }
-        }
-        ImagePixelGrid {
-            objectName: pane.secondary ? "imagePixelGrid-wipeB" : "imagePixelGrid-wipeA"
-            pixelGridEnabled: control.pixelGridEnabled
-            imageItem: planeImage
-            imageX: planeImage.x - pane.x
-            imageY: planeImage.y - pane.y
-            viewportItem: pane
-        }
-    }
 
     Rectangle {
         id: statusBar

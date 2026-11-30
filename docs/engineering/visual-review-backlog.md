@@ -324,6 +324,16 @@ Space 的表单语义（焦点在表单控件内时由控件消费），这是�
 |---|---|
 | `ImageSourceChip`（224 行：徽标、文件名、直看点击、单侧关闭菜单、拖放替换面）移入独立文件。工作区传入 10 个显式属性（`hasPair/hasPrimary/hasSecondary/compareMode/singleViewShowSecondary/compactChrome/editModeActive/closeSideBlockedReason/isImageFileUrl/focusTarget`），关闭菜单后的焦点归还走 `focusTarget` 而不是 `control.forceActiveFocus()`。芯片仍用 `directLookRequested/replaceDropped/closeRequested` 三个信号表达意图，两个实例各自绑定，因此不会把一侧的关闭落到另一侧。`ImageWorkspace.qml` 总行数 7066 → 6884。 | `ui.ImageWorkspaceManual` 通过；受影响的图像/拖放/芯片合同用例 52/52；QML format/lint 通过。 |
 
+### CQ-01b 切片 7：擦拭半屏抽离（2026-12-01 第十四批）
+
+| 修复 | 证据 |
+|---|---|
+| `WipePane`（37 行）移入独立文件。它原本直接读父作用域的 `wipeOverlay` 几何（`drawX/drawY/drawWidth/drawHeight/width/height/visible`），所以改成 `required property Item overlayItem` 加 `imageReview/pixelGridEnabled/smoothSampling` 三个显式依赖；两个实例（A/B 半屏）各自传入。`ImageWorkspace.qml` 总行数 6884 → 6847。 | `ui.ImageWorkspaceManual` 通过；受影响的擦拭/图像/拖放/芯片合同用例 56/56；QML format/lint 通过。 |
+
+**更正**：此前台账写 `WipePane` 组件体引用 `control` 233 次，实测组件体 37 行、只有 3 处 `control.*`
+（另有 7 处父作用域 `wipeOverlay` 引用）。233 这个数字来自按行号区间统计时把实例区与相邻组件一起算进去。
+教训同前：先确认组件体边界，再统计耦合。
+
 ### 快捷键帮助在小窗口不可达（2026-12-01 第十批，已修）
 
 | 修复 | 证据 |
