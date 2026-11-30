@@ -1171,11 +1171,17 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
 
     // Only a sample started after warm-up can describe the configured playback session.
     // Reuse the peak sampler so collecting the baseline cannot stall a measured GUI frame.
+    const bool traceToFile = dvs::application::PlaybackTrace::instance().sinkInstalled();
     dvs::platform::ProcessTelemetrySampler telemetrySampler{[&] {
         const bool captureBaseline = warmThreadCountRequested.exchange(false);
         const auto sample = dvs::platform::sampleCurrentProcessTelemetry();
         if (captureBaseline) {
             warmThreadCount.store(sample.threadCount);
+        }
+        // A five-minute multi-source run exceeds the ring. Drain on the existing worker
+        // while playback is active so the trace retains the frames nearest a late failure.
+        if (traceToFile) {
+            static_cast<void>(dvs::application::PlaybackTrace::instance().drainToSink());
         }
         return sample;
     }};
