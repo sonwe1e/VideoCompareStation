@@ -65,9 +65,14 @@
   Loader 始终存在，不会出现 null。
 - 收益前提已确认（第七十九批）：`ReviewShellController.h` 的 `inspectorVisible_ = false`，
   检查器默认隐藏，所以它那 1286 行在启动时是纯成本。
-- 仍未做：`TabbedInspector` 根节点的锚点与 `width: root.clampedInspectorWidth` 需要随 Loader
-  一起搬移，否则几何会错；这类布局改动必须配视觉回归，而本会话没有图像审查能力，因此留给
-  有截图/真机验证的线程。
+- 仍未做：`TabbedInspector` 根节点没有锚点，几何全部在 `Main.qml` 的实例上（anchors 顶/右/底、
+  `width: root.clampedInspectorWidth`、`visible: !imageWorkspaceActive && chromeVisible &&
+  inspectorOpen && sourceCount > 0`、`z: 20`）。改成 Loader 时这些必须整体搬到 Loader，item 只
+  `anchors.fill: parent`，否则 topMargin 会叠加；这类布局改动必须配数值几何回归，而本会话没有
+  图像审查能力，因此留给有截图/真机验证的线程。
+- 收益存疑（第八十批）：1286 行大约只创建几百个 item，按 Qt Quick 的对象创建成本估算可能只有
+  几十毫秒；1.7 s 更可能来自 QML 引擎/样式/字体初始化与首帧。**先用 profiler 确认占比，再决定
+  是否值得改布局**——否则就是为未证实的收益承担布局风险。
 - 风险：中；验证：同一测量脚本三次取中位数，且不回归 `ui`/`Playback` 组。
 
 ## 8. 其他已记录、暂不行动的事项
