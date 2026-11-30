@@ -46,7 +46,15 @@
   还慢。时长由 `RUN_SERIAL` 用例主导，提高并行度没有收益，默认 2 是正确的。
 - 可做（收益有限）：只在有人抱怨等待时再缩短单个 UI 用例；不要调并行度。
 
-## 7. 启动延迟剖析（第六十二/七十三批实测）
+## 7. 启动延迟剖析（已结案，第八十二批）
+
+- 结论：**检查器不是启动成本**，不要为它改布局。实测把 `TabbedInspector` 整个换成同几何的
+  `Item`（保留 id、visible=false）后，warm 启动 1840 / 1844 ms，与带检查器的 1745 / 1732 ms
+  相同（差异在噪声内）。1286 行的构建成本可以忽略，1.7 s 在别处（QML 引擎/样式/字体初始化与首帧）。
+- 已排除：外壳注册（`DVS_DISABLE_SHELL_REGISTRATION=1` 无变化）、GPU 后端
+  （`QSG_RHI_BACKEND=software` 无变化）、检查器构建（本批）。
+- 现状记录：`--startup-check` 14–52 ms；GUI 首帧 warm ≈ 1.74 s（冷启动 ≈ 4.1 s）。
+- 下一步只应在有 profiler 的环境里做；在没有证据前不要再尝试懒加载布局。
 
 - 现状：`CompareStationCli --startup-check` 14–52 ms（核心服务很快），但 GUI 进程从启动到
   `MainWindowHandle` 非零 warm ≈ 1.74 s（三次：4123 / 1745 / 1732 ms，首次含冷缓存）。
