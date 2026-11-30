@@ -1,5 +1,6 @@
 #include "dvs/platform/FrameMailbox.h"
 
+#include "FrameMailboxTestAccess.h"
 #include "GpuFrameResource.h"
 #include "GpuFrameSet.h"
 
@@ -214,6 +215,8 @@ public:
     }
 
 private:
+    friend class FrameMailboxTestAccess;
+
     [[nodiscard]] bool acceptSession(const domain::SessionId sessionId) noexcept {
         if (!sessionId_.has_value()) {
             sessionId_ = sessionId;
@@ -231,6 +234,10 @@ private:
     std::shared_ptr<const GpuFrameSet> set_;
     std::atomic<bool> closed_{false};
 };
+
+std::unique_lock<std::mutex> FrameMailboxTestAccess::lock(FrameMailbox& mailbox) {
+    return std::unique_lock{mailbox.impl_->mutex_};
+}
 
 FrameMailbox::FrameMailbox(const domain::DeviceGeneration activeDeviceGeneration)
     : impl_(std::make_unique<Impl>(activeDeviceGeneration)) {}

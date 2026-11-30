@@ -1,4 +1,5 @@
 #include "dvs/application/FrameSet.h"
+#include "dvs/application/Ports.h"
 #include "dvs/platform/D3d11ComparisonRenderer.h"
 #include "dvs/platform/FrameBudget.h"
 #include "dvs/platform/FrameMailbox.h"
@@ -8,8 +9,9 @@
 #include "dvs/platform/PresentationAckMailbox.h"
 #include "dvs/platform/RenderActivitySink.h"
 #include "dvs/ui/ComparisonSurface.h"
+#include "dvs/ui/RenderAckRelay.h"
 
-#include "RenderRetry.h"
+#include "FrameMailboxTestAccess.h"
 
 #include <QColor>
 #include <QCoreApplication>
@@ -25,6 +27,7 @@
 #include <QQuickWindow>
 #include <QScreen>
 #include <QThread>
+#include <QTimer>
 
 #include <algorithm>
 #include <array>
@@ -41,6 +44,7 @@
 #include <span>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 #include <wrl/client.h>
 
@@ -2337,27 +2341,83 @@ makeDummyAcknowledgement(const std::uint64_t requestId) {
     };
 }
 
+class PresentedEventSink final : public application::IApplicationEventSink {
+public:
+    application::EventPostResult
+    postCritical(application::ApplicationEvent event) noexcept override {
+        const auto* presented = std::get_if<application::FrameSetPresented>(&event);
+        return presented && acknowledgements.tryPush(*presented) ==
+                                platform::PresentationAckPushResult::Accepted
+                   ? application::EventPostResult::Accepted
+                   : application::EventPostResult::Closed;
+    }
+
+    application::EventPostResult postRealtime(application::ApplicationEvent) noexcept override {
+        return application::EventPostResult::Closed;
+    }
+    void closeRealtimeIngress() noexcept override {}
+    void closeCriticalIngress() noexcept override {}
+
+    platform::PresentationAckMailbox acknowledgements;
+};
+
 TEST(ComparisonSurfaceWarpTests, RetriesContendedRenderWithoutAnotherPublication) {
     SurfaceWarpHarness harness;
+    auto events = std::make_shared<PresentedEventSink>();
+    auto relay = std::make_shared<RenderAckRelay>(harness.acknowledgementMailbox, events);
+    relay->attach(&harness.surface);
+    ASSERT_TRUE(harness.surface.attachRendererServices(
+        harness.broker, harness.mailbox, harness.acknowledgementMailbox, relay));
     ASSERT_TRUE(harness.start());
     static_cast<void>(harness.window.grabWindow());
 
-    std::atomic<int> attempts{0};
+    auto budget = std::make_shared<platform::FrameBudget>(16U * 1024U * 1024U);
+    platform::GpuTransferActor actor{budget, harness.broker, harness.mailbox, relay};
+    const auto context = makeContext(19U);
+    const domain::FrameId frame{7};
+    auto pair = makeSolidSet(*budget, frame, 235U, 128U);
+    ASSERT_TRUE(pair.has_value());
+    ASSERT_EQ(actor.submit(context, std::move(*pair)), platform::GpuTransferSubmitResult::Accepted);
+    ASSERT_TRUE(actor.waitUntilIdle(5s));
+    ASSERT_EQ(relay->statistics().frameNotifications, 1U);
+
+    // The transfer has queued its single GUI update. Hold the actual mailbox lock while
+    // that update renders. The render-thread observer verifies contention before we release it.
+    const auto sawContention = std::make_shared<std::atomic<bool>>(false);
+    QObject observer;
     QObject::connect(
         &harness.window,
         &QQuickWindow::afterRendering,
-        &harness.window,
-        [&] {
-            if (attempts.fetch_add(1, std::memory_order_relaxed) == 0) {
-                detail::RenderRetry retry;
-                retry.retryContendedRender(harness.window,
-                                           platform::ComparisonRenderResult::Contended);
+        &observer,
+        [mailbox = harness.mailbox, relay, sawContention, generation = context.deviceGeneration] {
+            if (relay->statistics().itemUpdates == 1U &&
+                mailbox->tryLatest(generation).status ==
+                    platform::FrameMailboxReadStatus::Contended) {
+                sawContention->store(true);
             }
         },
         Qt::DirectConnection);
-    harness.requestRender();
-    EXPECT_TRUE(waitUntil([&] { return attempts.load(std::memory_order_relaxed) >= 2; }, 2s));
-    QObject::disconnect(&harness.window, nullptr, &harness.window, nullptr);
+    {
+        const auto lock = platform::FrameMailboxTestAccess::lock(*harness.mailbox);
+        ASSERT_TRUE(waitUntil([&] { return sawContention->load(); }, 2s));
+        // Qt can have a second scene-graph pass queued for the same sync. Let it drain under
+        // the same contention; otherwise that incidental pass can hide a missing retry.
+        QEventLoop settle;
+        QTimer::singleShot(150, &settle, &QEventLoop::quit);
+        settle.exec();
+        EXPECT_EQ(relay->statistics().ackNotifications, 0U);
+    }
+
+    ASSERT_TRUE(waitUntil([&] { return relay->statistics().criticalPostsAccepted == 1U; }, 2s));
+    const auto acknowledgement = events->acknowledgements.tryPop();
+    ASSERT_TRUE(acknowledgement.has_value());
+    EXPECT_EQ(acknowledgement->context, context);
+    EXPECT_EQ(acknowledgement->frameId, frame);
+    EXPECT_EQ(relay->statistics().itemUpdates, 1U);
+    EXPECT_EQ(relay->statistics().frameNotifications, 1U);
+    harness.releaseRenderer();
+    EXPECT_TRUE(actor.shutdown(2s));
+    EXPECT_TRUE(relay->shutdown(2s));
 }
 
 TEST(ComparisonSurfaceWarpTests, RendersUnequalAspectNv12AcrossAnOddSplitWithoutABlackSeam) {
