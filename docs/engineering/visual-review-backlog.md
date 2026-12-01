@@ -8,7 +8,35 @@
 发现尚不能直接定性当前版本；**待决策**不构成实现授权。产品取舍见
 [决策登记册](decision-register.md)，代码/测试路由见 [Agent 指南](../agent-guide.md)。
 
-## 会话状态（2026-12-01，第六十七批）
+## 会话状态（2026-12-01，第六十八批）
+
+- 基线：本轮起点 `d8a8f7c`，当前 `0f2dcb5`。
+- 本轮修复的真实缺陷（`0f2dcb5`）**诊断卡头部按钮跑出卡片**：附近帧诊断卡是固定 720 px 浮层，
+  头部用「`width - fixedContentWidth` 计算弹簧」右对齐三个动作按钮。弹簧只能缩到 0，缩不了子项：
+  跨会话记录（加载上次会话保存的问题记录后必然出现「跨会话记录」徽章）时固定内容实测 775 px，
+  内宽只有 700 px，`收起` 按钮落在卡片右侧 73 px 处（悬浮在视口上），`折叠` 也出界 5 px；同会话
+  但帧号较长时已吃掉 10 px 内容边距。改为 `RowLayout`：锚点读数与缩略图源标签占用剩余宽度并省略，
+  标题与按钮保持原尺寸，徽章按文本定宽；所有头部状态都结束在卡片内边距处。证据：修复前探针
+  （跨会话）close right=912.9 vs 卡片右边 840，修复后 830。新增
+  `ui.NearbyFramesCard.scale-{1,1_25,1_5,2}`（每档 4 例，覆盖跨会话/长帧号/连续帧/徽章+连续帧
+  四种状态 + 最小窗口内 + 胶片条不压头部）；变异验证：把读数与标签的最小宽度钉成隐式宽度后，
+  用例在「nearbyFramesCloseButton overflows the card's right edge: 846 > 840」失败。既有的
+  `NearbyFramesCardOpensFromIssueLogAndExposesDiagnosticFilmstrip` 里「可见子项 ≥ 6」的守卫改为 ≥ 5
+  （头部不再有弹簧子项，基线是标题+读数+三个按钮，缩略图控制器存在时再加源标签），其溢出断言不变。
+- 同时确认的**否定结果**（避免以后重复排查）：除 `GpuTransferActor` 外，产品代码里没有别的逐帧
+  1 ms 轮询——`ReviewPreferencesController` 的 1 ms 只在关停保存的兜底循环里，`StartupRequestBroker`
+  的 10 ms 只在启动选举，`D3d11SourcePixelProbe` 的 100 µs 轮询只属于同步测试包装（渲染路径用
+  DO_NOT_WAIT 异步 poll），`DirectCompare` 的是测试替身。
+- 验证：卡片相关 **14/14**（`ui.NearbyFramesCard` 4 档 + 5 个主窗附近帧契约 + 问题记录面板与抽离
+  组件）；`format-check-changed` 1/1 clean；`NearbyFramesCard.qml` 的 `qmllint --max-warnings 0`
+  退出 0；QML 格式检查通过。
+- 代码缺陷 backlog：**空**。
+- 需要外部条件才能推进：DS-03 真机高对比走查、A11Y-01 读屏器走查、BP-01 套件时长、PERF-01 的
+  软件解码端到端验证（需 Release + 无 D3D11VA 解码器的素材 + 强制软件路径开关）。
+- 下一步候选：① 继续同类几何审计（浮层/固定宽度组件：导出对话框、检查器行、任务标签）；
+  ② `Main.qml` 外壳接线拆分（高风险，需完整回归）；③ PERF-01 端到端验证。
+
+## 会话状态（2026-12-01，第六十七批，历史）
 
 - 基线：本轮起点 `4595a1e`，当前 `df2f7db`。
 - 本轮成果（PERF-01，性能方向，带同机 A/B）：
