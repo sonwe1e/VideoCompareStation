@@ -75,8 +75,11 @@ Item {
 
             pill.active = true;
             waitForRendering(pill);
+            // Wait for the label-driven width before aiming: a click at the centre of a stale,
+            // zero-width capsule lands nowhere and made this case fail once per DPI matrix.
+            tryVerify(() => pill.width > 100 && pill.height > 20, 2000, "the capsule must lay out before the tap");
             mouseClick(pill);
-            tryVerify(() => spy.count === 1, 2000, "a tap on the capsule must request the restore");
+            tryVerify(() => spy.count === 1, 3000, "a tap on the capsule must request the restore");
             compare(pill.active, true, "the capsule must not toggle the chrome state itself");
         }
     }
