@@ -442,6 +442,31 @@ foreach(dvs_scale_factor ${dvs_dpi_scale_factors})
     )
 endforeach()
 
+# Component-level contract for the capsule that is the way back out of presentation mode: it hides
+# with the chrome, its background must cover its label, the label names H, and a tap reports the
+# restore instead of toggling the shell's state.
+set(
+    dvs_chrome_restore_pill_qml_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_chrome_restore_pill.qml"
+)
+foreach(dvs_scale_factor ${dvs_dpi_scale_factors})
+    string(REPLACE "." "_" dvs_scale_name "${dvs_scale_factor}")
+    add_test(
+        NAME "ui.ChromeRestorePill.scale-${dvs_scale_name}"
+        COMMAND
+            "$<TARGET_FILE:Qt6::qmltestrunner>"
+            -input "${dvs_chrome_restore_pill_qml_test}"
+    )
+    set_tests_properties(
+        "ui.ChromeRestorePill.scale-${dvs_scale_name}"
+        PROPERTIES
+            LABELS "component;ui_qml"
+            TIMEOUT 20
+            RUN_SERIAL TRUE
+            ENVIRONMENT
+                "QSG_RHI_BACKEND=d3d11;QSG_RENDER_LOOP=basic;QT_QUICK_CONTROLS_STYLE=Windows;QT_SCALE_FACTOR=${dvs_scale_factor}"
+    )
+endforeach()
 # Component-level contract for the shell's transient channel: a long refusal wraps inside the
 # allowed width, queued rows cancel by their own intent id, the open-cancel is reported, and the
 # four panels stack without overlapping. Runs the DPI matrix because the wrapping is font-metric
