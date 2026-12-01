@@ -55,10 +55,12 @@ GameViewer/Oray 等虚拟显示适配器不能替代物理显示、硬件解码�
 
 | 文件 | 用途 | 置备方式 |
 |---|---|---|
-| gate-1080p60-a/b/c.mp4 | 1/2/3 源 1080p60 | `pwsh tools/testing/generate-performance-fixtures.ps1 -Ffmpeg <ffmpeg.exe>`（默认 300 s） |
+| gate-1080p60-a/b/c.mp4 | 1/2/3 源 1080p60 | `pwsh tools/testing/generate-performance-fixtures.ps1 -Ffmpeg <ffmpeg.exe>`（默认 300 s 门禁时长 + 5 s 余量） |
 | gate-1080p60-diff-b.mp4 + .contract.json | diff 模式配对 | 同一脚本末尾自动调用 `generate-performance-diff-fixture.ps1` 生成并带哈希契约 |
 | gate-1080p60-rot90-a.mp4 | 旋转元数据 | 同一脚本生成（`-display_rotation 90`，只改显示矩阵，不改编码像素） |
 | gate-1080p120-a/b/c.mp4 | 1/2/3 源 1080p120 | 同一脚本生成 |
+
+**素材时长必须大于门禁时长**：harness 在 `playbackTimer.elapsed() < duration` 时判定 `playback-ended-before-duration`，恰好等长的素材会因最后一帧落在计时器之前而失败（本机实测：300.000 s 素材 vs 300 s 门禁，差 1 帧即判失败）。生成器因此多生成 `-MarginSeconds`（默认 5 s）的尾部。
 
 生成器自己会核对：编码器为 H.264、画面 1920×1080、帧率与时长对应的帧数、以及旋转素材确实带 90°
 显示矩阵；任一不符即失败，最后打印 `DVS_PERFORMANCE_FIXTURES_READY checks=<n> files=<n>` 并把

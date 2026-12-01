@@ -19,6 +19,12 @@ param(
     [ValidateRange(1, 3600)]
     [int]$DurationSeconds = 300,
 
+    # The gate fails with playback-ended-before-duration when the clip's last frame presents before
+    # its own timer reaches the requested duration, so the fixtures have to outlast the run. A clip
+    # that is exactly as long as the measurement is a one-frame race.
+    [ValidateRange(0, 60)]
+    [int]$MarginSeconds = 5,
+
     [switch]$SkipDiffPair
 )
 
@@ -67,7 +73,7 @@ function New-FixtureClip {
     )
 
     $path = Join-Path $resolvedFixtureRoot $Name
-    $source = ($content[$Letter] -f $Rate, $DurationSeconds)
+    $source = ($content[$Letter] -f $Rate, ($DurationSeconds + $MarginSeconds))
     $gop = 2 * $Rate
     Invoke-Ffmpeg -What $Name -Arguments @(
         '-f', 'lavfi', '-i', $source,
@@ -136,7 +142,7 @@ function AssertFixture {
         throw "$([System.IO.Path]::GetFileName($Path)) runs at $($probe.Rate), expected $Rate/1"
     }
     $script:checks++
-    $expectedFrames = $Rate * $DurationSeconds
+    $expectedFrames = $Rate * ($DurationSeconds + $MarginSeconds)
     if ([Math]::Abs($probe.Frames - $expectedFrames) -gt $Rate) {
         throw "$([System.IO.Path]::GetFileName($Path)) has $($probe.Frames) frames, expected about $expectedFrames"
     }
@@ -154,7 +160,8 @@ function AssertFixture {
             rate      = $probe.Rate
             extent    = "$($probe.Width)x$($probe.Height)"
             rotation  = $probe.Rotation
-            seconds   = $DurationSeconds
+            seconds   = $DurationSeconds + $MarginSeconds
+            gateSeconds = $DurationSeconds
         })
 }
 
@@ -222,6 +229,7 @@ $document = [pscustomobject]@{
     generator     = 'tools/testing/generate-performance-fixtures.ps1'
     ffmpeg        = (& $Ffmpeg -hide_banner -version | Select-Object -First 1)
     durationSeconds = $DurationSeconds
+    marginSeconds = $MarginSeconds
     note          = 'Hashes describe this local FFmpeg build; regenerate on the runner that measures.'
     fixtures      = $script:manifest
 }
