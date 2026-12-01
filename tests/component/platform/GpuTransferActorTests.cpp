@@ -21,12 +21,14 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <d3d11.h>
 #include <gtest/gtest.h>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -1942,6 +1944,404 @@ TEST(GpuTransferActorTests, ProbeIssuePreservesCallerStateAndFrameReferences) {
 
     // The probe call released its captured frame references: no budget pinning.
     EXPECT_EQ(liveRefs(fixture.luma.Get()), lumaRefsBefore);
+}
+
+// PERF-01 evidence, deliberately not a gate: it measures the CPU upload path on whatever
+// hardware this machine has and prints one parseable summary block. It is skipped unless
+// DVS_GPU_UPLOAD_BENCHMARK=1 so the normal suite never pays for it, and it asserts nothing about
+// speed - a benchmark that fails on a slow machine is a flaky gate, not evidence.
+//
+// The numbers it separates are the ones the pooling decision needs:
+//   create_*     - what a staging/query pool would remove (per source per frame)
+//   transfer_*   - the actor's own per-set upload time, including the pre-publish fence wait
+//   publish_*    - submit -> publication, i.e. the latency the next frame actually waits
+TEST(GpuTransferActorTests, BenchmarksTheCpuUploadPathWhenRequested) {
+    if (qEnvironmentVariableIntValue("DVS_GPU_UPLOAD_BENCHMARK") != 1) {
+        GTEST_SKIP() << "Set DVS_GPU_UPLOAD_BENCHMARK=1 to run the CPU upload benchmark.";
+    }
+
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> immediateContext;
+    D3D_FEATURE_LEVEL featureLevel{};
+    const HRESULT created = D3D11CreateDevice(nullptr,
+                                              D3D_DRIVER_TYPE_HARDWARE,
+                                              nullptr,
+                                              D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                                              nullptr,
+                                              0U,
+                                              D3D11_SDK_VERSION,
+                                              device.GetAddressOf(),
+                                              &featureLevel,
+                                              immediateContext.GetAddressOf());
+    if (FAILED(created)) {
+        GTEST_SKIP() << "No hardware D3D11 device is available.";
+    }
+
+    // Name the adapter: a number without the machine it came from is not evidence.
+    std::string adapterName = "unknown";
+    {
+        ComPtr<IDXGIDevice> dxgiDevice;
+        ComPtr<IDXGIAdapter> adapter;
+        if (SUCCEEDED(device.As(&dxgiDevice)) &&
+            SUCCEEDED(dxgiDevice->GetAdapter(adapter.GetAddressOf()))) {
+            DXGI_ADAPTER_DESC description{};
+            if (SUCCEEDED(adapter->GetDesc(&description))) {
+                char narrow[256]{};
+                if (WideCharToMultiByte(CP_UTF8,
+                                        0,
+                                        description.Description,
+                                        -1,
+                                        narrow,
+                                        sizeof(narrow),
+                                        nullptr,
+                                        nullptr) > 0) {
+                    adapterName = narrow;
+                }
+            }
+        }
+    }
+
+    // 1080p NV12: the shape a software-decoded review source hands over.
+    const Nv12FrameLayout layout{
+        .width = 1920U,
+        .height = 1080U,
+        .yStride = 1920U,
+        .uvStride = 1920U,
+    };
+    const SourceBytes sourceA = makeSourceBytes(layout, 10U);
+    const SourceBytes sourceB = makeSourceBytes(layout, 120U);
+
+    // Phase 1: the resources createUploadSource() builds per source per frame - two staging
+    // textures, two default textures with their views, and one event query.
+    const auto createPerSourceResources = [&device, &layout]() {
+        for (std::uint32_t plane = 0U; plane < 2U; ++plane) {
+            D3D11_TEXTURE2D_DESC textureDescription{};
+            textureDescription.Width = plane == 0U ? layout.width : (layout.width + 1U) / 2U;
+            textureDescription.Height = plane == 0U ? layout.height : (layout.height + 1U) / 2U;
+            textureDescription.MipLevels = 1U;
+            textureDescription.ArraySize = 1U;
+            textureDescription.Format = plane == 0U ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_R8G8_UNORM;
+            textureDescription.SampleDesc.Count = 1U;
+            textureDescription.Usage = D3D11_USAGE_STAGING;
+            textureDescription.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            ComPtr<ID3D11Texture2D> staging;
+            device->CreateTexture2D(&textureDescription, nullptr, staging.ReleaseAndGetAddressOf());
+
+            textureDescription.Usage = D3D11_USAGE_DEFAULT;
+            textureDescription.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            textureDescription.CPUAccessFlags = 0U;
+            ComPtr<ID3D11Texture2D> texture;
+            device->CreateTexture2D(&textureDescription, nullptr, texture.ReleaseAndGetAddressOf());
+
+            D3D11_SHADER_RESOURCE_VIEW_DESC viewDescription{};
+            viewDescription.Format = textureDescription.Format;
+            viewDescription.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+            viewDescription.Texture2D.MipLevels = 1U;
+            ComPtr<ID3D11ShaderResourceView> view;
+            device->CreateShaderResourceView(
+                texture.Get(), &viewDescription, view.ReleaseAndGetAddressOf());
+        }
+        D3D11_QUERY_DESC queryDescription{};
+        queryDescription.Query = D3D11_QUERY_EVENT;
+        ComPtr<ID3D11Query> fence;
+        device->CreateQuery(&queryDescription, fence.ReleaseAndGetAddressOf());
+    };
+
+    constexpr int kCreationIterations = 200;
+    std::vector<double> creationMicroseconds;
+    creationMicroseconds.reserve(kCreationIterations);
+    for (int iteration = 0; iteration < kCreationIterations; ++iteration) {
+        const auto started = std::chrono::steady_clock::now();
+        createPerSourceResources();
+        creationMicroseconds.push_back(
+            std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - started)
+                .count());
+    }
+
+    // Phase 1b: the exact sequence performUpload() runs, phase by phase, with the same 1 ms
+    // polling granularity the actor uses. The transfer average above is one number; attributing
+    // it is what decides whether pooling or an early publish is the fix.
+    struct RawUploadSource final {
+        ComPtr<ID3D11Texture2D> staging[2]{};
+        ComPtr<ID3D11Texture2D> texture[2]{};
+        ComPtr<ID3D11ShaderResourceView> view[2]{};
+        ComPtr<ID3D11Query> fence;
+    };
+    const auto createRawSource = [&device, &layout](RawUploadSource& source) {
+        for (std::uint32_t plane = 0U; plane < 2U; ++plane) {
+            D3D11_TEXTURE2D_DESC textureDescription{};
+            textureDescription.Width = plane == 0U ? layout.width : (layout.width + 1U) / 2U;
+            textureDescription.Height = plane == 0U ? layout.height : (layout.height + 1U) / 2U;
+            textureDescription.MipLevels = 1U;
+            textureDescription.ArraySize = 1U;
+            textureDescription.Format = plane == 0U ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_R8G8_UNORM;
+            textureDescription.SampleDesc.Count = 1U;
+            textureDescription.Usage = D3D11_USAGE_STAGING;
+            textureDescription.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            device->CreateTexture2D(
+                &textureDescription, nullptr, source.staging[plane].ReleaseAndGetAddressOf());
+            textureDescription.Usage = D3D11_USAGE_DEFAULT;
+            textureDescription.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            textureDescription.CPUAccessFlags = 0U;
+            device->CreateTexture2D(
+                &textureDescription, nullptr, source.texture[plane].ReleaseAndGetAddressOf());
+            D3D11_SHADER_RESOURCE_VIEW_DESC viewDescription{};
+            viewDescription.Format = textureDescription.Format;
+            viewDescription.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+            viewDescription.Texture2D.MipLevels = 1U;
+            device->CreateShaderResourceView(source.texture[plane].Get(),
+                                             &viewDescription,
+                                             source.view[plane].ReleaseAndGetAddressOf());
+        }
+        D3D11_QUERY_DESC queryDescription{};
+        queryDescription.Query = D3D11_QUERY_EVENT;
+        device->CreateQuery(&queryDescription, source.fence.ReleaseAndGetAddressOf());
+    };
+    // Mirrors mapPlane(): DO_NOT_WAIT plus the actor's 1 ms retry cadence.
+    const auto mapCopyRawSource = [&immediateContext, &layout](RawUploadSource& source,
+                                                               const SourceBytes& bytes,
+                                                               std::size_t& mapRetries) {
+        const std::span<const std::uint8_t> planes[2]{std::span{bytes.visibleY},
+                                                      std::span{bytes.visibleUv}};
+        for (std::uint32_t plane = 0U; plane < 2U; ++plane) {
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            HRESULT result = immediateContext->Map(source.staging[plane].Get(),
+                                                   0U,
+                                                   D3D11_MAP_WRITE,
+                                                   D3D11_MAP_FLAG_DO_NOT_WAIT,
+                                                   &mapped);
+            while (result == DXGI_ERROR_WAS_STILL_DRAWING) {
+                ++mapRetries;
+                std::this_thread::sleep_for(1ms);
+                result = immediateContext->Map(source.staging[plane].Get(),
+                                               0U,
+                                               D3D11_MAP_WRITE,
+                                               D3D11_MAP_FLAG_DO_NOT_WAIT,
+                                               &mapped);
+            }
+            if (FAILED(result)) {
+                return false;
+            }
+            const std::size_t rows = plane == 0U ? layout.height : (layout.height + 1U) / 2U;
+            const std::size_t rowBytes =
+                plane == 0U ? layout.width : ((layout.width + 1U) / 2U) * 2U;
+            auto* const target = static_cast<std::uint8_t*>(mapped.pData);
+            for (std::size_t row = 0U; row < rows; ++row) {
+                std::memcpy(target + row * mapped.RowPitch,
+                            planes[plane].data() + row * rowBytes,
+                            rowBytes);
+            }
+            immediateContext->Unmap(source.staging[plane].Get(), 0U);
+        }
+        return true;
+    };
+
+    constexpr int kRawIterations = 30;
+    std::vector<double> rawCreate;
+    std::vector<double> rawMapCopy;
+    std::vector<double> rawEnqueue;
+    std::vector<double> rawFenceWait;
+    std::vector<double> rawPolls;
+    std::vector<double> rawMapRetries;
+    rawCreate.reserve(kRawIterations);
+    rawMapCopy.reserve(kRawIterations);
+    rawEnqueue.reserve(kRawIterations);
+    rawFenceWait.reserve(kRawIterations);
+    rawPolls.reserve(kRawIterations);
+    rawMapRetries.reserve(kRawIterations);
+    const auto elapsed = [](const std::chrono::steady_clock::time_point started) {
+        return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - started)
+            .count();
+    };
+    for (int iteration = 0; iteration < kRawIterations; ++iteration) {
+        std::array<RawUploadSource, 2U> raw;
+        auto started = std::chrono::steady_clock::now();
+        for (RawUploadSource& source : raw) {
+            createRawSource(source);
+        }
+        rawCreate.push_back(elapsed(started));
+
+        std::size_t mapRetries = 0U;
+        started = std::chrono::steady_clock::now();
+        for (std::size_t index = 0U; index < raw.size(); ++index) {
+            ASSERT_TRUE(mapCopyRawSource(raw[index], index == 0U ? sourceA : sourceB, mapRetries));
+        }
+        rawMapCopy.push_back(elapsed(started));
+        rawMapRetries.push_back(static_cast<double>(mapRetries));
+
+        started = std::chrono::steady_clock::now();
+        for (RawUploadSource& source : raw) {
+            immediateContext->CopyResource(source.texture[0].Get(), source.staging[0].Get());
+            immediateContext->CopyResource(source.texture[1].Get(), source.staging[1].Get());
+            immediateContext->End(source.fence.Get());
+        }
+        immediateContext->Flush();
+        rawEnqueue.push_back(elapsed(started));
+
+        started = std::chrono::steady_clock::now();
+        std::array<bool, 2U> done{};
+        std::size_t completed = 0U;
+        std::size_t polls = 0U;
+        while (completed < raw.size()) {
+            ++polls;
+            for (std::size_t index = 0U; index < raw.size(); ++index) {
+                if (done[index]) {
+                    continue;
+                }
+                if (immediateContext->GetData(
+                        raw[index].fence.Get(), nullptr, 0U, D3D11_ASYNC_GETDATA_DONOTFLUSH) ==
+                    S_OK) {
+                    done[index] = true;
+                    ++completed;
+                }
+            }
+            if (completed < raw.size()) {
+                std::this_thread::sleep_for(1ms);
+            }
+        }
+        rawFenceWait.push_back(elapsed(started));
+        rawPolls.push_back(static_cast<double>(polls));
+    }
+
+    // Phase 1c: is the fence itself slow, or is it the 1 ms polling cadence? Windows sleeps are
+    // quantized to the system timer, so a 1 ms poll can cost a full tick. Measure what a 1 ms
+    // sleep really costs here, then run the identical sequence with a yielding poll.
+    double sleepActualMicroseconds = 0.0;
+    {
+        constexpr int kSleepSamples = 10;
+        const auto sleepStarted = std::chrono::steady_clock::now();
+        for (int sample = 0; sample < kSleepSamples; ++sample) {
+            std::this_thread::sleep_for(1ms);
+        }
+        sleepActualMicroseconds = elapsed(sleepStarted) / static_cast<double>(kSleepSamples);
+    }
+
+    std::vector<double> yieldFenceWait;
+    yieldFenceWait.reserve(kRawIterations);
+    for (int iteration = 0; iteration < kRawIterations; ++iteration) {
+        std::array<RawUploadSource, 2U> raw;
+        for (RawUploadSource& source : raw) {
+            createRawSource(source);
+        }
+        std::size_t mapRetries = 0U;
+        for (std::size_t index = 0U; index < raw.size(); ++index) {
+            ASSERT_TRUE(mapCopyRawSource(raw[index], index == 0U ? sourceA : sourceB, mapRetries));
+        }
+        for (RawUploadSource& source : raw) {
+            immediateContext->CopyResource(source.texture[0].Get(), source.staging[0].Get());
+            immediateContext->CopyResource(source.texture[1].Get(), source.staging[1].Get());
+            immediateContext->End(source.fence.Get());
+        }
+        immediateContext->Flush();
+
+        const auto started = std::chrono::steady_clock::now();
+        std::array<bool, 2U> done{};
+        std::size_t completed = 0U;
+        while (completed < raw.size()) {
+            for (std::size_t index = 0U; index < raw.size(); ++index) {
+                if (done[index]) {
+                    continue;
+                }
+                if (immediateContext->GetData(
+                        raw[index].fence.Get(), nullptr, 0U, D3D11_ASYNC_GETDATA_DONOTFLUSH) ==
+                    S_OK) {
+                    done[index] = true;
+                    ++completed;
+                }
+            }
+            if (completed < raw.size()) {
+                std::this_thread::yield();
+            }
+        }
+        yieldFenceWait.push_back(elapsed(started));
+    }
+
+    // Phase 2: submit -> publication through the actor, one frame set at a time, exactly the way
+    // the playback pipeline drives it when a source is not hardware decodable.
+    auto budget = std::make_shared<FrameBudget>(64U * 1024U * 1024U);
+    auto broker = std::make_shared<GraphicsDeviceBroker>();
+    ASSERT_EQ(broker->adoptQtDevice(device.Get(), immediateContext.Get()),
+              GraphicsDeviceBrokerResult::Ready);
+    auto mailbox = std::make_shared<FrameMailbox>(domain::DeviceGeneration{1U});
+    GpuTransferActor actor{budget, broker, mailbox};
+
+    constexpr int kFrames = 120;
+    std::vector<double> publishMicroseconds;
+    publishMicroseconds.reserve(kFrames);
+    for (int frame = 0; frame < kFrames; ++frame) {
+        const std::int64_t frameId = 3 + frame;
+        std::optional<application::FrameSet> set =
+            makeCpuSet(*budget, layout, sourceA, sourceB, frameId);
+        ASSERT_TRUE(set.has_value()) << "frame set " << frame;
+        const application::FrameRequestContext context =
+            makeContext(static_cast<std::uint64_t>(frame) + 1U);
+        const auto started = std::chrono::steady_clock::now();
+        ASSERT_EQ(actor.submit(context, std::move(*set)), GpuTransferSubmitResult::Accepted);
+        std::optional<FrameMailboxPublication> publication =
+            waitForFramePublication(*mailbox, domain::FrameId{frameId}, context.deviceGeneration);
+        publishMicroseconds.push_back(
+            std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - started)
+                .count());
+        ASSERT_TRUE(publication.has_value()) << "publication " << frame;
+        // Release this frame before submitting the next one: the mailbox keeps only the latest
+        // publication, and dropping our reference returns the frame's budget reservation. The
+        // mailbox is deliberately not cleared between frames - clear() tombstones the playback
+        // scope, which is the stop-playback path, not the steady-state one.
+        publication.reset();
+    }
+
+    ASSERT_TRUE(actor.waitUntilIdle(5s));
+    const GpuTransferStatistics statistics = actor.statistics();
+    const std::uint64_t transfers = (std::max)(statistics.completedTransfers, std::uint64_t{1U});
+    const double transferAverage =
+        static_cast<double>(statistics.totalTransferMicroseconds) / static_cast<double>(transfers);
+
+    const auto percentile = [](std::vector<double> samples, const double fraction) {
+        std::sort(samples.begin(), samples.end());
+        const std::size_t index = static_cast<std::size_t>(
+            (std::min)(static_cast<double>(samples.size()) - 1.0,
+                       fraction * (static_cast<double>(samples.size()) - 1.0)));
+        return samples[index];
+    };
+    const double creationMedian = percentile(creationMicroseconds, 0.5);
+    const double publishMedian = percentile(publishMicroseconds, 0.5);
+    const double publishP95 = percentile(publishMicroseconds, 0.95);
+    const double publishMaximum = percentile(publishMicroseconds, 1.0);
+    constexpr double kSixtyHertzFrameMicroseconds = 1'000'000.0 / 60.0;
+
+    std::cout << "DVS_UPLOAD_BENCHMARK adapter=\"" << adapterName << "\""
+              << " sources=2 size=" << layout.width << "x" << layout.height << " frames=" << kFrames
+              << " feature_level=" << static_cast<int>(featureLevel) << "\n";
+    std::cout << "DVS_UPLOAD_BENCHMARK create_per_source_us median=" << creationMedian
+              << " p95=" << percentile(creationMicroseconds, 0.95) << "\n";
+    std::cout << "DVS_UPLOAD_BENCHMARK transfer_us avg=" << transferAverage
+              << " max=" << statistics.maximumTransferMicroseconds
+              << " transfers=" << statistics.completedTransfers << "\n";
+    std::cout << "DVS_UPLOAD_BENCHMARK publish_us median=" << publishMedian << " p95=" << publishP95
+              << " max=" << publishMaximum << "\n";
+    std::cout << "DVS_UPLOAD_BENCHMARK frame_budget_60fps_us=" << kSixtyHertzFrameMicroseconds
+              << " transfer_share_pct=" << (100.0 * transferAverage / kSixtyHertzFrameMicroseconds)
+              << " create_share_pct="
+              << (100.0 * 2.0 * creationMedian / kSixtyHertzFrameMicroseconds) << "\n";
+    std::cout << "DVS_UPLOAD_BENCHMARK raw_create_us median=" << percentile(rawCreate, 0.5)
+              << " raw_map_copy_us median=" << percentile(rawMapCopy, 0.5)
+              << " raw_enqueue_us median=" << percentile(rawEnqueue, 0.5)
+              << " raw_fence_wait_us median=" << percentile(rawFenceWait, 0.5) << "\n";
+    std::cout << "DVS_UPLOAD_BENCHMARK raw_fence_polls avg=" << percentile(rawPolls, 0.5)
+              << " raw_map_retries avg=" << percentile(rawMapRetries, 0.5) << "\n";
+    std::cout << "DVS_UPLOAD_BENCHMARK timer_sleep_1ms_actual_us=" << sleepActualMicroseconds
+              << " raw_fence_wait_yield_us median=" << percentile(yieldFenceWait, 0.5)
+              << " p95=" << percentile(yieldFenceWait, 0.95) << "\n";
+    std::cout.flush();
+
+    EXPECT_EQ(statistics.failedSets, 0U);
+    EXPECT_EQ(statistics.publishedSets, static_cast<std::uint64_t>(kFrames));
+    // The mailbox still holds the final publication, so one frame set is legitimately alive; the
+    // loop reaching the last frame already proves the retention is bounded (64 MiB would have
+    // run out after ten leaked frames).
+    EXPECT_TRUE(mailbox->clear(makeContext(static_cast<std::uint64_t>(kFrames) + 1U).playback));
+    EXPECT_LE(budget->reservedBytes(), 2U * 3'110'400U);
+    EXPECT_TRUE(actor.shutdown(5s));
 }
 
 } // namespace
