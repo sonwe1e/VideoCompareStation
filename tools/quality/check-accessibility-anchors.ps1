@@ -43,8 +43,8 @@ $anchors = @(
         why = 'an inexact pairing changes how the picture may be read'
     },
     @{
-        file = 'Main.qml'
-        pattern = 'Accessible\.name: root\.intentMessage'
+        file = 'NotificationStack.qml'
+        pattern = 'Accessible\.name: control\.intentMessage'
         why = 'the intent channel explains a refused or interrupted action'
     },
     @{

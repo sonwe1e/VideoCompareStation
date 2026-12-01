@@ -208,8 +208,8 @@ Column {
     }
 
     // A failed open is a real failure, so this is the one notice drawn in the error family.
+    // The notice names itself (openFailureNotice), so this instance must not shadow it.
     OpenFailureNotice {
-        objectName: "openFailureNotice"
         message: control.openFailureMessage
         maxWidth: control.noticeWidth
         anchors.right: parent.right
