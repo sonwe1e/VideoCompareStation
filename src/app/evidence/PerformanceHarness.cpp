@@ -290,7 +290,15 @@ performanceSurfaceMode(const PerformanceComparisonMode comparisonMode) noexcept 
             .performanceAutomation = true,
         },
     };
-    std::unique_ptr<dvs::app::ReviewRuntime> runtime = dvs::app::ReviewRuntime::create();
+    // A gate run must never write the operator's real settings: opening the gate fixtures records
+    // them into recent-media and resume history. DVS_PERFORMANCE_SETTINGS_FILE points the runtime at
+    // a throwaway document; without it the default per-user location is used exactly as before.
+    const QString settingsOverride = qEnvironmentVariable("DVS_PERFORMANCE_SETTINGS_FILE");
+    std::unique_ptr<dvs::app::ReviewRuntime> runtime =
+        settingsOverride.isEmpty()
+            ? dvs::app::ReviewRuntime::create()
+            : dvs::app::ReviewRuntime::createWithSettingsFile(
+                  std::filesystem::path{settingsOverride.toStdWString()});
     if (!runtime || runtime->controller() == nullptr || runtime->preferences() == nullptr ||
         !desktop.load(
             *runtime->controller(),

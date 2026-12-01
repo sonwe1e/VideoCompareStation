@@ -58,6 +58,11 @@ if (-not $LogRoot) {
 New-Item -ItemType Directory -Path $LogRoot -Force | Out-Null
 $resolvedLogRoot = (Resolve-Path -LiteralPath $LogRoot).Path
 
+# A gate run opens the fixtures, and the runtime records what it opened into recent-media and
+# resume history. Point the child at a throwaway settings document inside the run's log directory
+# so a gate never edits the operator's own preferences; the file is part of the run artifacts.
+$env:DVS_PERFORMANCE_SETTINGS_FILE = Join-Path $resolvedLogRoot 'gate-settings.json'
+
 $fixtureNames = switch ($Profile) {
     '1080p60-1source' {
         @('gate-1080p60-a.mp4')

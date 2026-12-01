@@ -49,6 +49,8 @@ GameViewer/Oray 等虚拟显示适配器不能替代物理显示、硬件解码�
    得到 `out\build\release\bin\CompareStation.exe`（GUI 可执行；`--ui-performance`
    只由它处理。`CompareStationCli.exe` 仅用于 `--startup-check` 冒烟）。
 3. 素材：门禁默认从 `out\performance`（或 `DVS_PERFORMANCE_FIXTURE_ROOT`）读取。
+   脚本会把子进程的设置文件指向本次运行的日志目录（`DVS_PERFORMANCE_SETTINGS_FILE`），
+   所以门禁不会把你自己的「最近素材 / 续播」历史写脏；该文件随运行产物一起保留。
    执行前核对以下素材是否齐备及其哈希，不沿用旧任务的缺失结论：
 
 | 文件 | 用途 | 置备方式 |
