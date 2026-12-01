@@ -44,6 +44,15 @@ Item {
     }
 
     // --- OverlayCrosshair: the probe overlay ---------------------------------------------
+    // The workspace root that takes the keyboard back after a chip click.
+    Item {
+        id: focusHome
+
+        objectName: "extractedFocusHome"
+        anchors.fill: parent
+        activeFocusOnTab: true
+    }
+
     Image {
         id: probeImage
 
@@ -77,7 +86,7 @@ Item {
         isImageFileUrl: function (url) {
             return true;
         }
-        focusTarget: null
+        focusTarget: focusHome
         chipTitle: "a.png"
         chipPath: "C:/a.png"
     }
@@ -135,6 +144,22 @@ Item {
             lookSpy.clear();
             chip.clicked();
             compare(lookSpy.count, 1);
+        }
+
+        // The chip inherits ReviewActionButton's after-click focus hand-back. Re-declaring
+        // `focusTarget` on the chip shadowed the base property, so the base read its own null
+        // value and the chip kept the keyboard: the next Space re-fired the chip instead of
+        // toggling A/B. This drives the real click path, not the signal.
+        function test_source_chip_hands_the_keyboard_back_after_a_click() {
+            focusHome.forceActiveFocus();
+            wait(0);
+            verify(focusHome.activeFocus, "the harness could not start with focus on the home item");
+
+            mouseClick(chip);
+
+            // The hand-back runs from Qt.callLater, so poll instead of assuming one turn.
+            tryCompare(chip, "activeFocus", false);
+            tryCompare(focusHome, "activeFocus", true);
         }
     }
 }

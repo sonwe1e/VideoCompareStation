@@ -24,8 +24,10 @@ ReviewActionButton {
     property bool editModeActive
     property string closeSideBlockedReason
     property var isImageFileUrl
-    // Where focus returns after the close menu closes.
-    property Item focusTarget
+    // The focus hand-back target lives on ReviewActionButton (`focusTarget`): re-declaring it
+    // here shadowed the base property, so the base's after-click hand-back read its own null
+    // value and the chip kept the keyboard. Space then re-fired the chip instead of toggling
+    // A/B, which is the exact failure the hand-back exists to prevent.
 
     property string chipTitle: ""
     property string chipPath: ""
@@ -49,7 +51,6 @@ ReviewActionButton {
     implicitWidth: sourceChip.compactChrome ? Math.min(naturalChipWidth, compactWidthLimit) : Math.min(220, Math.max(120, sourceChipLabel.implicitWidth + 34))
     leftPadding: Theme.spaceMain
     rightPadding: Theme.spaceMain
-    focusTarget: sourceChip.focusTarget
     enabled: !sourceChip.editModeActive
 
     onClicked: directLookRequested()
