@@ -52,7 +52,9 @@ MenuItem {
             anchors {
                 left: parent.left
                 right: trailingText.left
-                rightMargin: 10
+                // The gap between the label and its shortcut sits on the theme step like every other
+                // label-to-value gap; a literal 10 was the only menu spacing off that scale.
+                rightMargin: Theme.spaceMain
                 verticalCenter: parent.verticalCenter
             }
             text: control.text
