@@ -622,6 +622,30 @@ public:
     }
 };
 
+// Issue-log persistence double: records what reached the port. The save contract is about the
+// destination the operator chose (JSON only, never media), and the controller decides that before
+// persistence, so the double never needs a document.
+class ContractIssueRepository final : public application::IIssueRecordRepository {
+public:
+    [[nodiscard]] application::IssueRecordIoResult
+    load(const std::filesystem::path&) const override {
+        return {};
+    }
+
+    [[nodiscard]] bool save(const std::filesystem::path& path,
+                            const std::vector<application::IssueRecord>& records,
+                            std::string*) const override {
+        lastSavePath = path;
+        ++saveCalls;
+        lastRecordCount = records.size();
+        return true;
+    }
+
+    mutable std::filesystem::path lastSavePath;
+    mutable int saveCalls = 0;
+    mutable std::size_t lastRecordCount = 0;
+};
+
 // V04 nearby-frames strip: serves a fixed-size image for the stub's decoded frames so the
 // card's same-ROI crop has real image dimensions to work with.
 class SolidThumbnailProvider final : public QQuickImageProvider {
@@ -1057,9 +1081,11 @@ QtObject {
     std::unique_ptr<ClipExportController> clipExport;
     bool withClipExport = false;
     // The issue log is also opt-in: only the composition root publishes one, and its absence
-    // is a state M-key and the panel must survive without errors. Capture works without a
-    // repository; only save/load would need dvs_persistence_json.
-    IssueLogController issueLog{static_cast<application::IIssueRecordRepository*>(nullptr)};
+    // is a state M-key and the panel must survive without errors. The repository below records
+    // what reached persistence so the save contract (JSON destination, media refusal) can be
+    // exercised through QML; it keeps no document, and nothing writes to disk.
+    ContractIssueRepository issueRecordRepository;
+    IssueLogController issueLog{&issueRecordRepository};
     bool withIssueLog = false;
     // P03 protocol navigation is opt-in for the same reason: only the composition root publishes
     // the controller, and its absence is a state the transport must survive with the protocol

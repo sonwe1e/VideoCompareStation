@@ -1472,4 +1472,54 @@ TEST(MainQmlContractTests, IssueRestoreRejectsSameUrlsInANewerSessionAndTimesOut
                     .contains(QStringLiteral("超时")));
 }
 
+// The save dialog hands the picked file to the shell. The outcome must be visible (the issue panel
+// may be closed or behind another tab), and the controller must refuse a media destination because
+// the log is JSON - writing it over footage would replace the material under review with text.
+TEST(MainQmlContractTests, IssueLogSaveReportsItsOutcomeAndRefusesMediaTargets) {
+    QTemporaryDir temporaryDirectory;
+    ASSERT_TRUE(temporaryDirectory.isValid());
+    const QString videoPath =
+        QDir(temporaryDirectory.path()).filePath(QStringLiteral("reviewed.mp4"));
+    ASSERT_TRUE(writeTestPng(videoPath));
+    const qint64 videoBytes = QFileInfo{videoPath}.size();
+
+    WorkspaceHarness harness;
+    harness.withIssueLog = true;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    harness.settle();
+
+    const QString logPath = QDir(temporaryDirectory.path()).filePath(QStringLiteral("issues.json"));
+    QVariant saved;
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+        harness.root.get(),
+        "saveIssueLogTo",
+        Q_RETURN_ARG(QVariant, saved),
+        Q_ARG(QVariant, QVariant::fromValue(QUrl::fromLocalFile(logPath)))));
+    EXPECT_TRUE(saved.toBool());
+    const QString written = QDir::cleanPath(QDir::fromNativeSeparators(
+        QString::fromStdWString(harness.issueRecordRepository.lastSavePath.wstring())));
+    EXPECT_EQ(written, QDir::cleanPath(QDir::fromNativeSeparators(logPath)))
+        << written.toStdString();
+    EXPECT_TRUE(
+        harness.root->property("intentMessage").toString().contains(QStringLiteral("已保存")))
+        << harness.root->property("intentMessage").toString().toStdString();
+
+    const int savesBeforeRefusal = harness.issueRecordRepository.saveCalls;
+    QVariant refused;
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+        harness.root.get(),
+        "saveIssueLogTo",
+        Q_RETURN_ARG(QVariant, refused),
+        Q_ARG(QVariant, QVariant::fromValue(QUrl::fromLocalFile(videoPath)))));
+    EXPECT_FALSE(refused.toBool());
+    EXPECT_EQ(harness.issueRecordRepository.saveCalls, savesBeforeRefusal)
+        << "a media target must be refused before persistence";
+    EXPECT_EQ(QFileInfo{videoPath}.size(), videoBytes) << "the media file must be left untouched";
+    EXPECT_TRUE(
+        harness.root->property("intentMessage").toString().contains(QStringLiteral("媒体文件")))
+        << harness.root->property("intentMessage").toString().toStdString();
+    harness.window->close();
+}
+
 } // namespace dvs::ui

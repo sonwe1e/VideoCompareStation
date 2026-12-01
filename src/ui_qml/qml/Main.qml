@@ -4503,6 +4503,24 @@ ApplicationWindow {
             showImmersiveHud(message);
     }
 
+    // Saving the log is a write the user asked for, so the outcome is reported through the shell's
+    // feedback channel: the issue panel may be closed or behind another tab, and a refusal would
+    // otherwise be silent. The controller owns the destination rules (JSON, never media).
+    function saveIssueLogTo(target) {
+        const model = root.issueLogModel;
+        const picked = String(target || "");
+
+        if (!model || picked.length === 0)
+            return false;
+
+        const saved = Boolean(model.saveIssues(picked));
+        const text = String(model.statusText || "");
+
+        root.showActionFeedback(text.length > 0 ? text : (saved ? qsTr("已保存问题记录") : qsTr("保存问题记录失败")));
+
+        return saved;
+    }
+
     // The 流畅优先/逐帧完整 toggle switches policy silently otherwise; the note names the
     // trade-off the choice just made, which is the part the labels alone cannot carry.
     function showContinuityPolicyHud(policy) {
@@ -6347,8 +6365,8 @@ ApplicationWindow {
         onAccepted: {
             const picked = selectedFile && selectedFile.toString().length > 0 ? selectedFile : currentFile;
 
-            if (root.issueLogModel && picked && picked.toString().length > 0)
-                root.issueLogModel.saveIssues(picked);
+            if (picked && picked.toString().length > 0)
+                root.saveIssueLogTo(picked);
         }
     }
     // Comparison-picture save. The controller writes the PNG transactionally and carries the
