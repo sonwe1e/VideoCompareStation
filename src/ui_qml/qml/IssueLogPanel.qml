@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import "."
 
 // The issue log panel: the recorded-issue list with its status line, per-row restore and
@@ -38,35 +39,50 @@ Rectangle {
         bottomMargin: 80
     }
 
-    Column {
+    // A ColumnLayout, not a Column: the status and error lines wrap, so the row list has to be
+    // the item that absorbs the leftover height. The previous version sized the list as
+    // `parent.height - 120` and right-aligned the close button with a hard-coded spacer, so a
+    // wrapped diagnostic line moved the command row down and the close button hung 18 px outside
+    // the panel's right edge. The commands now stay inside the panel at every window height.
+    ColumnLayout {
         anchors.fill: parent
         anchors.margins: 10
         spacing: Theme.spaceMain
 
-        Row {
-            width: parent.width
-            spacing: Theme.spaceMain
+        Item {
+            Layout.fillWidth: true
+            implicitHeight: Math.max(headerTitle.implicitHeight, headerClose.implicitHeight)
 
             Text {
+                id: headerTitle
+
+                anchors {
+                    left: parent.left
+                    right: headerClose.left
+                    rightMargin: Theme.spaceMain
+                    verticalCenter: parent.verticalCenter
+                }
                 text: qsTr("问题记录")
                 color: control.primaryTextColor
                 font.pixelSize: Theme.fontBody
                 font.weight: Font.DemiBold
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Item {
-                width: parent.width - 160
-                height: 1
+                elide: Text.ElideRight
             }
             ReviewActionButton {
+                id: headerClose
+
                 objectName: "issueLogCloseButton"
+                anchors {
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                }
                 text: qsTr("关闭")
                 onClicked: control.closeRequested()
             }
         }
 
         Text {
-            width: parent.width
+            Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: control.model ? control.model.statusText : ""
             color: control.mutedTextColor
@@ -74,7 +90,7 @@ Rectangle {
             objectName: "issueLogStatusText"
         }
         Text {
-            width: parent.width
+            Layout.fillWidth: true
             wrapMode: Text.Wrap
             visible: control.model && control.model.lastError.length > 0
             text: control.model ? control.model.lastError : ""
@@ -87,8 +103,8 @@ Rectangle {
             id: issueLogList
 
             objectName: "issueLogList"
-            width: parent.width
-            height: parent.height - 120
+            Layout.fillWidth: true
+            Layout.fillHeight: true
             clip: true
             model: control.model ? control.model.count : 0
             delegate: Rectangle {
@@ -169,7 +185,7 @@ Rectangle {
         }
 
         Row {
-            width: parent.width
+            Layout.fillWidth: true
             spacing: Theme.spaceMain
 
             ReviewActionButton {

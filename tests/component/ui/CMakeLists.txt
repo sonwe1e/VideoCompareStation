@@ -416,6 +416,33 @@ set_tests_properties(
         ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Windows"
 )
 
+# Component-level contract for the extracted issue log panel: the panel's commands (close,
+# capture, clear) must stay inside its own rect at every window height and with wrapped status
+# and error lines, and the row list is the only part that gives up height. Runs the DPI matrix
+# because the contract is pure geometry driven by font metrics.
+set(
+    dvs_issue_log_panel_qml_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_issue_log_panel.qml"
+)
+foreach(dvs_scale_factor ${dvs_dpi_scale_factors})
+    string(REPLACE "." "_" dvs_scale_name "${dvs_scale_factor}")
+    add_test(
+        NAME "ui.IssueLogPanel.scale-${dvs_scale_name}"
+        COMMAND
+            "$<TARGET_FILE:Qt6::qmltestrunner>"
+            -input "${dvs_issue_log_panel_qml_test}"
+    )
+    set_tests_properties(
+        "ui.IssueLogPanel.scale-${dvs_scale_name}"
+        PROPERTIES
+            LABELS "component;ui_qml"
+            TIMEOUT 15
+            RUN_SERIAL TRUE
+            ENVIRONMENT
+                "QSG_RHI_BACKEND=d3d11;QSG_RENDER_LOOP=basic;QT_QUICK_CONTROLS_STYLE=Windows;QT_SCALE_FACTOR=${dvs_scale_factor}"
+    )
+endforeach()
+
 set(
     dvs_drop_confirmation_qml_test
     "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_drop_confirmation_dialog.qml"
