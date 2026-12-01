@@ -8,7 +8,39 @@
 发现尚不能直接定性当前版本；**待决策**不构成实现授权。产品取舍见
 [决策登记册](decision-register.md)，代码/测试路由见 [Agent 指南](../agent-guide.md)。
 
-## 会话状态（2026-12-01，第七十五批）
+## 会话状态（2026-12-01，第七十六批）
+
+- 基线：本轮起点 `98c5cce`，本轮**无产品改动**（详见下文负结果）。
+- 目标：把 PERF-01 的软件解码端到端验证做成「不干扰前台」的离屏运行。
+- 已具备条件：`out/build/dev/bin` 有可运行的应用；用 ffmpeg 生成 1080p60 MJPEG 素材
+  `out/verification/perf01_software_1080p60.avi`（21 MB，MJPEG 无 D3D11VA 解码器，走软件路径）。
+- **负结果（已证实）**：`CompareStation.exe --ui-performance <素材> --seconds 5` 在
+  `QT_QPA_PLATFORM=offscreen` 下**直接 abort**——弹出「Microsoft Visual C++ Runtime Library」错误
+  对话框，没有报告输出，`CompareStation.log` 也没有新条目。该对话框占用了用户桌面，已按进程 id
+  关闭（先只匹配 `MainWindowHandle` 为空/本进程，未触碰任何其它实例）。结论：**离屏平台不是该
+  性能夹具可用路线，不再重试**。
+- 副作用核查（重要）：运行前后 `%LOCALAPPDATA%\CompareStation\settings.json` 的 SHA-256 与
+  mtime **完全一致**（`F1F13AD9…`/2026-11-30），用户配置未被改动。
+- 解除阻塞的前提，逐条确认过：
+  1. 夹具目前用真实每用户设置（`rememberMediaPath` 会写入历史），需要设置文件隔离；
+     `ReviewRuntime::createWithSettingsFile()` 已存在，只需让性能夹具走它（本轮起草过 9 行 env
+     覆盖，但**无法在崩溃的离屏运行里证明生效**，故撤回，不留未验证改动）。
+  2. 从 `out\build\dev\bin` 运行必须带 `DVS_DISABLE_SHELL_REGISTRATION=1`，否则会把开发目录注册成
+     资源管理器右键命令，覆盖用户的真实安装注册。
+  3. 最终仍需要**可见窗口**跑一次（每侧约 5 s、无需交互），属「可能干扰前台」的操作，须用户同意。
+- 排除的假设（避免下轮重复）：ROI 三联「全景 + 局部」舞台的**布局并非无覆盖**——
+  `tst_roi_triplet_strip.qml` 有 12 个用例（按源数生成窗口、单元覆盖、缩放/过滤、隐藏不暂存、
+  letterbox 外框、拖动 ROI 平移、滚轮阶梯等），`tst_stage_states.qml` 另有 8 个状态用例。
+- 工具教训：GUI 子系统程序用 PowerShell `&` 调用**不会**回传 stdout/退出码（PowerShell 不等它），
+  必须用 `Start-Process -Wait -RedirectStandardOutput/-RedirectStandardError`，且运行后要检查是否有
+  残留进程与对话框。
+- 代码缺陷 backlog：**空**。
+- 需要外部条件才能推进：PERF-01 端到端（需用户同意一次可见运行，或先做设置隔离 + 离屏渲染支持）、
+  DS-03 真机高对比走查、A11Y-01 读屏器走查、BP-01 套件时长。
+- 下一步候选：① 在没有 GUI 的情况下继续找可验证缺陷（离屏/组件级/CLI 级）；② 设置文件隔离 + 夹具
+  改造（为将来 CI 性能门禁铺路，可单测的部分有限）；③ 外壳抽离。
+
+## 会话状态（2026-12-01，第七十五批，历史）
 
 - 基线：本轮起点 `7ba10a6`，当前 `ee0090b`。
 - 本轮补齐「写操作保护」这条线的最后一处，并修掉它暴露的可见性问题。
