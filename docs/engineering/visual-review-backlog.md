@@ -1,3 +1,27 @@
+## 会话状态（2026-12-02，UI 精修第十二批：42 处小圆角分类——规律是比例微尺度，缺的是规范档位）
+
+- 目标仍是 UI 设计精修。本轮把全部小圆角（≤7）逐处提取并分类，共 **41 处**（此前统计 42 处，含一处
+  动态拼接后被去重）。分布：**r2 = 17、r3 = 16、r5 = 4、r7 = 2、r1 = 2**。
+
+| 类别 | 示例（文件:元素） | 元素高度 | 现用半径 |
+|---|---|---|---|
+| 时间线标记 | `MetricTimelineLane:@peakMarker`、`@toggleHover`、`TimelineTracks:timelineMarker`、`TabbedInspector:timelineMarkerLegendSwatch-` | 6 / 10 / 11 | 2–3 |
+| 徽标/小片 | `ComparisonViewport:@sourceBadge`(h15)、`NearbyFramesCard:@epochBadge`、`StatusBadge:@badgeContent`(h6)、`loopSeamTag`(h14) | 6–15 | 2–3 |
+| 裁剪手柄 | `CropHandle` 四处 | 4 / 18 | 2 |
+| 小卡片/行 | `DropConfirmationDialog:@droppedRow`(h24)、`SampleExportDialog:@cropRow`(h16)、`FadeBlendBand:imageFadeSlider` | 16–24 | 3–5 |
+| 面板/浮层 | `ComparisonViewport:statusOverlay` | — | 7 |
+
+- **关键发现**：这些值不是随手写的，而是**按元素高度的比例微尺度**——h≈4→r2、h≈6→r3、h≈15→r3、
+  h≈24→r5、面板→r7。也就是说代码内部是**自洽**的；真正缺的是**规范里没有这一档**（`VcsTheme.js`
+  的圆角刻度从 `radiusMicro = 4` 起步）。这才是"小圆角不在刻度上"的真正原因。
+- 两个可选方案（**需要你判断，我不代签**）：
+  - **A（零视觉变化）**：在 `VcsTheme.js` 里把微尺度补成令牌（如 `radiusNano 2`、
+    `radiusTag 3`、`radiusSmallCard 5`），41 处改用令牌。外观逐像素不变，收益是杜绝未来再发明
+    4/6/7 之类的值，并让"比例微尺度"成为显式规范。
+  - **B（有视觉变化）**：把小元素统一提到 `radiusMicro = 4`。更"整齐"，但 6 px 高的标记会几乎变圆、
+    4 px 高的裁剪手柄会像药丸——与 Resolve/FCP 的"小件近方"观感相反，我不建议。
+- 我的建议：**A**。它符合目标里"优先复用和完善现有设计规范"的字面要求，且不承担审美风险。
+- 代码缺陷 backlog：**空**；全量 1692/1692、完整 clang-tidy、QML/qrc/脚本门禁通过。
 ## 会话状态（2026-12-02，UI 精修第十一批：弹层内边距——基线并不存在，改判不改）
 
 - 目标仍是 UI 设计精修。本轮原计划把 `ShortcutHelpOverlay` 的 `padding: 22` 统一到「对话框基线
