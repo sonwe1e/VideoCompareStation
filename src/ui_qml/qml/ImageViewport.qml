@@ -339,7 +339,7 @@ Item {
             y: Math.min(viewport.height - height - 8, Math.max(8, Math.round(syncedCrosshair.targetY + 12)))
             width: coordCardRow.implicitWidth + 10
             height: viewport.workspace.crosshairVerbose ? 24 : 18
-            radius: 3
+            radius: Theme.radiusMicro
             color: Theme.oscGlass
             border.color: Theme.probe
             border.width: 1
