@@ -5131,7 +5131,7 @@ Rectangle {
                                 elide: Text.ElideMiddle
                                 text: control.hasPrimary ? String(control.imageReview.primaryPath || "") : ""
                                 color: Theme.mutedText
-                                font.pixelSize: Theme.fontMicro
+                                font.pixelSize: Theme.fontCaption
 
                                 HoverHandler {
                                     id: inspectorPathAHover
@@ -5182,7 +5182,7 @@ Rectangle {
                                 elide: Text.ElideMiddle
                                 text: control.hasSecondary ? String(control.imageReview.secondaryPath || "") : ""
                                 color: Theme.mutedText
-                                font.pixelSize: Theme.fontMicro
+                                font.pixelSize: Theme.fontCaption
 
                                 // B mirrors A: an elided path is the only identifier the
                                 // inspector has for the second source, so it must stay
