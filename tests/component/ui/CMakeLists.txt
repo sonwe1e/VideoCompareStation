@@ -416,6 +416,34 @@ set_tests_properties(
         ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Windows"
 )
 
+# Component-level contract for the nearby-frames diagnostic card: the card's header carries a
+# title, a variable anchor/interval readout, the thumbnail source label, an optional
+# cross-session badge and three action buttons. The buttons must stay inside the fixed-width
+# card in every one of those states, and the card must stay inside the minimum window. Runs the
+# DPI matrix because the contract is pure geometry driven by font metrics.
+set(
+    dvs_nearby_frames_card_qml_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_nearby_frames_card.qml"
+)
+foreach(dvs_scale_factor ${dvs_dpi_scale_factors})
+    string(REPLACE "." "_" dvs_scale_name "${dvs_scale_factor}")
+    add_test(
+        NAME "ui.NearbyFramesCard.scale-${dvs_scale_name}"
+        COMMAND
+            "$<TARGET_FILE:Qt6::qmltestrunner>"
+            -input "${dvs_nearby_frames_card_qml_test}"
+    )
+    set_tests_properties(
+        "ui.NearbyFramesCard.scale-${dvs_scale_name}"
+        PROPERTIES
+            LABELS "component;ui_qml"
+            TIMEOUT 20
+            RUN_SERIAL TRUE
+            ENVIRONMENT
+                "QSG_RHI_BACKEND=d3d11;QSG_RENDER_LOOP=basic;QT_QUICK_CONTROLS_STYLE=Windows;QT_SCALE_FACTOR=${dvs_scale_factor}"
+    )
+endforeach()
+
 # Component-level contract for the extracted issue log panel: the panel's commands (close,
 # capture, clear) must stay inside its own rect at every window height and with wrapped status
 # and error lines, and the row list is the only part that gives up height. Runs the DPI matrix

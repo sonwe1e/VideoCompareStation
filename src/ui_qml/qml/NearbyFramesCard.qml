@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Layouts
 import "."
 
 // P06 (D02) nearby-frames diagnostic card: filmstrip showing 5-9 frames around a marked issue,
@@ -191,23 +192,19 @@ Rectangle {
         anchors.margins: 10
         spacing: Theme.spaceMain
 
-        Row {
+        // A RowLayout, not a Row with a computed spacer: the fixed content (title, anchor
+        // readout, source label, badge, three action buttons) is wider than the 700 px inner
+        // width once a record comes from another session (the cross-session badge appears) or
+        // the frame numbers grow, and a spacer can only shrink to zero - it cannot shrink the
+        // items themselves, so the trailing buttons left the card. The readout and the source
+        // label take the remaining width and elide instead, which keeps 折叠 and 收起 inside the
+        // card for every state.
+        RowLayout {
             id: cardHeaderRow
 
+            objectName: "nearbyFramesCardHeader"
             width: parent.width
             spacing: Theme.spaceMain
-
-            // U11: the spacer used to eat a flat 450px, which overflowed the card by ~178px
-            // (and ~246px with the cross-session badge) because the header's fixed content is
-            // wider than that guess. Derive the budget from the real siblings instead, so the
-            // flexible middle expands into whatever the fixed content leaves and the action
-            // buttons can never be pushed past the card's right edge. The gap count follows the
-            // visible children: a Row skips an invisible child and its spacing with it.
-            readonly property real fixedContentWidth: {
-                const fixed = headerTitleText.width + anchorReadoutText.width + (thumbnailSourceLabel.visible ? thumbnailSourceLabel.width : 0) + (epochBadge.visible ? epochBadge.width : 0) + stripToggleButton.width + foldButton.width + closeButton.width;
-                const visibleOthers = (thumbnailSourceLabel.visible ? 1 : 0) + (epochBadge.visible ? 1 : 0) + 5;
-                return fixed + spacing * visibleOthers;
-            }
 
             Text {
                 id: headerTitleText
@@ -216,7 +213,7 @@ Rectangle {
                 color: Theme.primaryText
                 font.pixelSize: Theme.fontCompact
                 font.weight: Font.DemiBold
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.alignment: Qt.AlignVCenter
             }
 
             Text {
@@ -225,7 +222,10 @@ Rectangle {
                 text: control.anchorFrame >= 0 ? qsTr("锚点：第 %1 帧（区间 %2..%3）").arg(control.anchorFrame + 1).arg(control.inFrame + 1).arg(control.outFrame + 1) : ""
                 color: Theme.mutedText
                 font.pixelSize: Theme.fontCaption
-                anchors.verticalCenter: parent.verticalCenter
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.alignment: Qt.AlignVCenter
             }
 
             // V04: thumbnails decode the canonical (timeline master) source through the
@@ -239,16 +239,18 @@ Rectangle {
                 color: control.thumbnailSourceName.length > 0 ? Theme.secondaryText : Theme.warningText
                 font.pixelSize: Theme.fontCaption
                 elide: Text.ElideMiddle
-                width: 150
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.preferredWidth: 150
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.alignment: Qt.AlignVCenter
             }
 
             Rectangle {
                 id: epochBadge
 
                 visible: !control.epochMatches
-                height: 20
-                width: epochText.implicitWidth + 10
+                implicitHeight: 20
+                implicitWidth: epochText.implicitWidth + 10
                 // The badge says the record came from another session; without a name it is decoration.
                 Accessible.role: Accessible.StaticText
                 Accessible.name: epochText.text
@@ -256,7 +258,7 @@ Rectangle {
                 border.color: Theme.warningBorder
                 border.width: 1
                 radius: 3
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.alignment: Qt.AlignVCenter
 
                 Text {
                     id: epochText
@@ -266,11 +268,6 @@ Rectangle {
                     color: Theme.warningText
                     font.pixelSize: Theme.fontCaption
                 }
-            }
-
-            Item {
-                height: 1
-                width: Math.max(Theme.spaceMain, cardHeaderRow.width - cardHeaderRow.fixedContentWidth)
             }
 
             ReviewActionButton {
@@ -284,7 +281,7 @@ Rectangle {
                 checked: control.consecutiveStripMode
                 implicitHeight: 26
                 implicitWidth: control.consecutiveStripMode ? 120 : 76
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.alignment: Qt.AlignVCenter
                 onClicked: control.consecutiveStripMode = !control.consecutiveStripMode
             }
 
@@ -297,7 +294,7 @@ Rectangle {
                 text: control.collapsed ? qsTr("展开") : qsTr("折叠")
                 implicitHeight: 26
                 implicitWidth: 60
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.alignment: Qt.AlignVCenter
                 onClicked: control.collapsed = !control.collapsed
             }
 
@@ -308,7 +305,7 @@ Rectangle {
                 text: qsTr("收起")
                 implicitHeight: 26
                 implicitWidth: 60
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.alignment: Qt.AlignVCenter
                 onClicked: control.closeRequested()
             }
         }
