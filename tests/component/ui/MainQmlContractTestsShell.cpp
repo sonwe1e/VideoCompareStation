@@ -1457,6 +1457,27 @@ TEST(MainQmlContractTests, ClosingADialogReturnsFocusToWhereItWas) {
     EXPECT_EQ(focused->property("objectName").toString().toStdString(),
               std::string("emptyOpenFilesButton"))
         << "focus did not return to the control that opened the dialog";
+
+    // A second cycle: the restore target has to be re-captured for the current owner, not replayed
+    // from the first close. Repeated menu/dialog cycles are the ordinary keyboard workflow, and a
+    // stale target silently moves focus to a control the operator did not come from.
+    auto* const other =
+        harness.root->findChild<QQuickItem*>(QStringLiteral("emptyOpenFolderButton"));
+    ASSERT_NE(other, nullptr);
+    other->forceActiveFocus(Qt::TabFocusReason);
+    harness.settle();
+    ASSERT_EQ(harness.window->activeFocusItem(), other)
+        << "precondition: the second owner holds focus";
+    ASSERT_TRUE(QMetaObject::invokeMethod(dialog, "open"));
+    harness.settle();
+    ASSERT_TRUE(dialog->property("opened").toBool()) << "precondition: the dialog reopened";
+    ASSERT_TRUE(QMetaObject::invokeMethod(dialog, "close"));
+    harness.settle();
+    auto* const refocused = harness.window->activeFocusItem();
+    ASSERT_NE(refocused, nullptr) << "the second close left nothing focused";
+    EXPECT_EQ(refocused->property("objectName").toString().toStdString(),
+              std::string("emptyOpenFolderButton"))
+        << "the second close reused the first owner instead of the current one";
 }
 // The title cases so far prove the composition rule and that an empty window uses it. This one
 // proves the wiring end to end: open a real task and the window title names it, so a taskbar or
