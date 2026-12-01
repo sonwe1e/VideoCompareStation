@@ -29,9 +29,10 @@
     前两处按仓库既有写法修正（`menu.context.*`；`var` 动态契约），遮蔽随 `0b1fb7a` 消失；
     现在全树 `dvs_lint_qml` 通过（只剩 `IssueLogPanel.qml` 的「未使用 import」Info，不触发
     `--max-warnings 0`）。修复前日志：`out/verification/lint-qml-20261201.log`。
-- 验证范围：面板改动后 `ui.MainQmlContractTests` + `ui.ExtractedComponents` **203/203**；
+- 验证范围：最终树（`bd2fec1`）上 `ui.MainQmlContractTests` **202/202**；
   焦点/芯片批次 12/12（含 `ui.ImageWorkspaceManual`）；擦拭/紧凑档批次 13/13；
-  `dvs_format_check_qml` 通过；改动文件单独 `qmllint --max-warnings 0` 退出 0。
+  `ui.ExtractedComponents` 9/9（Basic 与 Windows 两种样式）；`ui.IssueLogPanel` 4 档 DPI 全过；
+  `dvs_format_check_qml` 与 `dvs_lint_qml` 全树通过；改动文件单独 `qmllint --max-warnings 0` 退出 0。
 - **未跑**：完整 `lint`（C++ clang-tidy，477 文件）与全量套件；本轮只有 QML 与测试改动，按
   影响范围选择定向验证。全量套件基线仍是 `0f65658` 的 1652/1652。
 - 代码缺陷 backlog：**空**（本轮发现的三类缺陷都已修复并留证）。
