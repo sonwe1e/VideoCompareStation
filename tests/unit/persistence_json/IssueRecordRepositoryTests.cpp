@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <random>
 #include <string>
 
 namespace dvs::persistence {
@@ -19,7 +20,8 @@ protected:
     void SetUp() override {
         temp_ = fs::temp_directory_path() /
                 ("dvs_issue_record_tests_" +
-                 std::to_string(::testing::UnitTest::GetInstance()->random_seed()));
+                 std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + "_" +
+                 std::to_string(std::random_device{}()));
         fs::create_directories(temp_);
     }
 
