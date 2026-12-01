@@ -362,8 +362,23 @@ Rectangle {
                             }
                         }
 
+                        // The first visible right-aligned badge's left edge, or the row's right
+                        // edge when the row carries none. The elided name ends before it: a fixed
+                        // reserve painted long dataset names underneath the badge.
+                        readonly property real nextBadgeLeft: {
+                            const marks = [];
+
+                            if (conflictMark.visible)
+                                marks.push(conflictMark.x);
+                            if (missingLabel.visible)
+                                marks.push(missingLabel.x);
+
+                            return marks.length > 0 ? Math.min.apply(null, marks) : pairRow.width;
+                        }
+
                         Text {
-                            width: parent.width - statusDot.width - 28
+                            objectName: "folderPairName-" + pairRow.index
+                            width: Math.max(0, pairRow.nextBadgeLeft - (statusDot.width + 18) - 8)
                             anchors {
                                 left: statusDot.right
                                 leftMargin: 8
@@ -378,6 +393,9 @@ Rectangle {
                         // T6: an explicit marker for names that fold to the same key on one
                         // side, so an ambiguous pairing is listed instead of silently chosen.
                         Text {
+                            id: conflictMark
+
+                            objectName: "folderPairConflictMark-" + pairRow.index
                             visible: pairRow.caseConflict
                             anchors {
                                 right: parent.right
@@ -399,6 +417,9 @@ Rectangle {
                         }
 
                         Text {
+                            id: missingLabel
+
+                            objectName: "folderPairMissingLabel-" + pairRow.index
                             visible: !pairRow.hasBoth
                             anchors {
                                 right: parent.right
