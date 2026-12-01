@@ -55,10 +55,16 @@ GameViewer/Oray 等虚拟显示适配器不能替代物理显示、硬件解码�
 
 | 文件 | 用途 | 置备方式 |
 |---|---|---|
-| gate-1080p60-a/b/c.mp4 | 1/2/3 源 1080p60 | 无入库生成器，按 self-hosted-runner.md 清单置备，记录来源与 SHA-256 |
-| gate-1080p60-diff-b.mp4 + .contract.json | diff 模式配对 | 置备 a 之后运行 `tools/testing/generate-performance-diff-fixture.ps1`（自动带哈希 contract） |
-| gate-1080p60-rot90-a.mp4 | 旋转元数据 | 随基础素材一并置备 |
-| gate-1080p120-a/b/c.mp4 | 1/2/3 源 1080p120 | 同上 |
+| gate-1080p60-a/b/c.mp4 | 1/2/3 源 1080p60 | `pwsh tools/testing/generate-performance-fixtures.ps1 -Ffmpeg <ffmpeg.exe>`（默认 300 s） |
+| gate-1080p60-diff-b.mp4 + .contract.json | diff 模式配对 | 同一脚本末尾自动调用 `generate-performance-diff-fixture.ps1` 生成并带哈希契约 |
+| gate-1080p60-rot90-a.mp4 | 旋转元数据 | 同一脚本生成（`-display_rotation 90`，只改显示矩阵，不改编码像素） |
+| gate-1080p120-a/b/c.mp4 | 1/2/3 源 1080p120 | 同一脚本生成 |
+
+生成器自己会核对：编码器为 H.264、画面 1920×1080、帧率与时长对应的帧数、以及旋转素材确实带 90°
+显示矩阵；任一不符即失败，最后打印 `DVS_PERFORMANCE_FIXTURES_READY checks=<n> files=<n>` 并把
+`fixtures.manifest.json`（每个文件的大小、SHA-256、帧数、帧率、旋转）写进素材根目录。清单里的哈希
+描述**本机这份 FFmpeg 构建**的产物，跨机器重建会变；门禁本身只校验 diff 契约里记录的哈希。
+素材内容按来源区分（`testsrc2` / `testsrc` / `smptebars`），便于比较模式看出差异。
 
 4K 不属于门禁矩阵（self-hosted-runner.md 已注明），4K/P010 走 §3.2 人工项。
 
