@@ -8,6 +8,29 @@
 发现尚不能直接定性当前版本；**待决策**不构成实现授权。产品取舍见
 [决策登记册](decision-register.md)，代码/测试路由见 [Agent 指南](../agent-guide.md)。
 
+## 会话状态（2026-12-02，UI 精修第五批：画面角标对齐到共享角内缩，附前后证据）
+
+- 目标仍是 UI 设计精修。横向基线统计（`leftMargin/rightMargin/margins` 取值直方图）显示内侧基线是
+  **12（28 处）**，而**只有 2 处用 14**，且都在 `ImageWorkspace.qml`——正是画面上的两个浮动角标
+  （就地 A/B 切换徽标、peek 徽标）。视频侧同类浮层（像素读数板）落在 12，主题刻度也是
+  `spaceGroup = 12`。这与状态行注释里记过的"旧的 14 比上面每行深 2 px"是同一类问题。
+- 修复（`191931a`）：两处 `margins: 14` → `Theme.spaceGroup`；宽度钳制的字面量 `- 28`（= 2×14）
+  同步改为 `- 2 * Theme.spaceGroup`，让内缩与钳制不会再次各自漂移。
+- **可量化证据**（不是断言）：几何证据用例新增记录这两个角标，改后捕获读到
+  `imageInPlaceBadge.y=12.0`、`imagePeekBadge.y=12.0`（改前源码是 14）。
+- 前后截图（同用例、同环境、DPR 1.5）：
+  - 改前 `out/verification/ui-baseline-20261202/`（12 张）
+  - 改后 `out/verification/ui-after-20261202/`（12 张，含这两个角标的几何行）
+- 验证范围：QML 格式/lint 通过；`format-check-changed` 1/1 干净；受影响的
+  `ui.MainQmlContractTests.(Image|StageOverlay|ChromeGeometry)` **39 项通过**；证据用例通过。
+- 过程记录（值得记的教训）：这轮我用 PowerShell 字符串替换改 C++ 时把 `` `n `` 写成了字面量、
+  又把 `recordStageArea` 的参数列表删坏了——**先用行级重建、再跑 `format-check-changed` 才收敛**。
+  改测试代码时优先用编辑工具或行级重建，不要用带转义的多行字符串替换。
+- 下一步候选：① 同类检查**弹出的浮层**（对话框/弹出菜单的角内缩与列表内边距是否同一基线）；
+  ② 视频侧浮层与图片侧浮层的**圆角类别**（`oscGlass` 类浮层是否统一 6/8）；③ 同一读数类信息在两侧
+  的字号/行高比对。
+- 代码缺陷 backlog：**空**；全量 1692/1692、完整 clang-tidy、QML/qrc/脚本门禁通过。
+
 ## 会话状态（2026-12-02，UI 精修第四批：两档几何比对——差异均有档位理由）
 
 - 按上一批承诺，用已入库的 `chrome-geometry.txt` 做 1440×900 与 960×640 两档**逐项比对**（同
