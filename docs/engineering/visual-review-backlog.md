@@ -8,7 +8,36 @@
 发现尚不能直接定性当前版本；**待决策**不构成实现授权。产品取舍见
 [决策登记册](decision-register.md)，代码/测试路由见 [Agent 指南](../agent-guide.md)。
 
-## 会话状态（2026-12-01，第八十九批）
+## 会话状态（2026-12-01，第九十批）
+
+- 基线：本轮起点 `feeaeae`，当前 `8b4235b`。**业主已授权一次可见运行，本轮跑了正式门禁 profile
+  `1080p60-2source`（Release、300 s、可见窗口约 5 分钟）。结果：失败，但失败本身给出了两条硬证据。**
+- **运行结果（`out/performance/results/`）**：
+  - `failure="playback-ended-before-duration"`，`passed=false`，退出码 1。
+  - 但解码是**硬件**的：`all_d3d11va=true`，两个源 `backend=d3d11va`、`fallback_reason=""`、
+    `device_generation=1`，解码 383 µs 均值（p95 826/766 µs），零 `device_loss_reports`，
+    `zero_copy_sets=17871`，`speed_ratio=1.0000`，`frame_sets_skipped=129`、
+    `late_frame_sets=178`、`shutdown_completed=true`（105 ms）。
+  - `steady_media_us=299,983,334` vs 300 s → **恰好差 1 帧（16.7 ms）**。
+  - 显示：`screen_refresh_hz=144`、`display_interval p50 17 ms`；`open_first_frame_ms=259`。
+- 结论 1（工具缺陷，已修 `8b4235b`）：harness 的判定是 `playbackTimer.elapsed() < duration` 即
+  `playback-ended-before-duration`，而我的生成器把素材做成**恰好等于门禁时长**，最后一帧落在计时器
+  之前 → 一帧竞态。生成器现在多生成 `-MarginSeconds`（默认 5 s）尾部并同步核对帧数；文档写明
+  「素材时长必须大于门禁时长」。冒烟验证：`-DurationSeconds 3 -MarginSeconds 2` → 5.000 s / 300 帧 /
+  22 项自检。
+- 结论 2（**未解决的真实测量**）：即使越过边界，本次丢弃率 **0.72%（129/17871）** 仍超过 AGENTS 的
+  0.5% 门槛。素材 `a` 是 10.6 Mbps 的高熵合成画面（397 MB/300 s），`b` 只有 0.3 Mbps；**不能**据此
+  断言产品在真实素材上会超限，也不能断言不会。要判定需要：把素材换成更接近真实审查素材的码率
+  （或确认这就是压力上限），再跑一次；这需要第二次可见运行授权。
+- 另一个发现（值得记）：播放过程中 FFmpeg stderr 出现 `Packet corrupt` / `Invalid NAL unit size`，
+  但对两个素材做**全解码**检查是 **0 条错误**——说明这些告警来自 harness 运行期的读取/seek 路径，
+  不是素材损坏。诊断时先全解码排除素材，别被 stderr 误导。
+- 代码缺陷 backlog：**空**（两条待办均为「工具参数/夹具内容」与一次未完成的测量）。
+- 需要你决策：① 是否再给一次可见运行，并把素材改成更接近真实码率的版本（我可以先在
+  `out/verification` 生成并验证，不动 `out/performance` 的现有集合）；② 门禁是否纳入软件解码路径；
+  ③ 启动延迟剖析、J/K/L 快捷键、菜单接线抽离三项维持原状。
+
+## 会话状态（2026-12-01，第八十九批，历史）
 
 - 基线：本轮起点 `adc5d5c`，本轮为复核轮（无产品代码改动预期，结论如下）。
 - 可访问性线**收敛**：逐个复核后，只有两处真缺口（这两批已修），其余要么已带锚点，要么**从基类
