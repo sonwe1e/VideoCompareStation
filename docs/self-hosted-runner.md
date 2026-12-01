@@ -83,8 +83,22 @@ gate-1080p120-b.mp4
 gate-1080p120-c.mp4
 ```
 
-Diff 门禁不会使用可能与 A 像素相同的通用 B 素材。首次准备 runner，或替换
-`gate-1080p60-a.mp4` 后，必须重新生成带来源哈希、输出哈希和解码首帧哈希的专用素材：
+Diff 门禁不会使用可能与 A 像素相同的通用 B 素材。首次准备 runner（或替换任意一块素材）用
+一个生成器把上面九个文件一次备齐：
+
+```powershell
+.\tools\testing\generate-performance-fixtures.ps1 `
+  -Ffmpeg C:\ffmpeg\bin\ffmpeg.exe `
+  -FixtureRoot $env:DVS_PERFORMANCE_FIXTURE_ROOT
+```
+
+它按默认 300 s 生成 1080p60/120 的 a/b/c、用 90° 显示矩阵生成 `gate-1080p60-rot90-a.mp4`，
+最后调用下面的 diff 生成器做出配对与契约；每个文件都用 ffprobe 核对编码器、画面尺寸、帧率与
+帧数，一个检查都没做就拒绝报成功，并写出 `fixtures.manifest.json`（大小、SHA-256、帧数、帧率、
+旋转）。清单里的哈希描述**本机这份 FFmpeg 构建**的产物，换构建后重新生成即可；门禁只校验 diff
+契约里记录的那几个哈希。
+
+只重建 diff 配对（例如只替换了 `gate-1080p60-a.mp4`）时，单独跑配对生成器：
 
 ```powershell
 .\tools\testing\generate-performance-diff-fixture.ps1 `
