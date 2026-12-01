@@ -442,6 +442,31 @@ foreach(dvs_scale_factor ${dvs_dpi_scale_factors})
     )
 endforeach()
 
+# Component-level contract for the image source chip: it must announce its side and the file it
+# shows, say so when the slot is empty, and keep the announcement in step with a late title - a
+# screen reader has no hover and no drag to fall back on. Runs the DPI matrix.
+set(
+    dvs_image_source_chip_qml_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_image_source_chip.qml"
+)
+foreach(dvs_scale_factor ${dvs_dpi_scale_factors})
+    string(REPLACE "." "_" dvs_scale_name "${dvs_scale_factor}")
+    add_test(
+        NAME "ui.ImageSourceChip.scale-${dvs_scale_name}"
+        COMMAND
+            "$<TARGET_FILE:Qt6::qmltestrunner>"
+            -input "${dvs_image_source_chip_qml_test}"
+    )
+    set_tests_properties(
+        "ui.ImageSourceChip.scale-${dvs_scale_name}"
+        PROPERTIES
+            LABELS "component;ui_qml"
+            TIMEOUT 20
+            RUN_SERIAL TRUE
+            ENVIRONMENT
+                "QSG_RHI_BACKEND=d3d11;QSG_RENDER_LOOP=basic;QT_QUICK_CONTROLS_STYLE=Windows;QT_SCALE_FACTOR=${dvs_scale_factor}"
+    )
+endforeach()
 # Component-level contract for the capsule that is the way back out of presentation mode: it hides
 # with the chrome, its background must cover its label, the label names H, and a tap reports the
 # restore instead of toggling the shell's state.

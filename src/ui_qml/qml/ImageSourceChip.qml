@@ -31,6 +31,14 @@ ReviewActionButton {
 
     property string chipTitle: ""
     property string chipPath: ""
+    // A screen-reader user has no hover and no drag: the chip has to say which side it is, which
+    // file it shows, and that activating it takes the canvas to that source. The close menu is a
+    // separate control and announces itself there.
+    Accessible.role: Accessible.Button
+    Accessible.name: qsTr("%1 源 · %2").arg(sourceChip.isSecondary ? qsTr("B") : qsTr("A")).arg(sourceChip.chipTitle.length > 0 ? sourceChip.chipTitle : qsTr("未载入"))
+    Accessible.description: sourceChip.chipPath
+    Accessible.onPressAction: sourceChip.directLookRequested()
+
     readonly property bool isSecondary: sourceSlot === 3
     readonly property real nameInset: leftPadding + rightPadding + sourceBadge.width + sourceChipLabel.spacing
     readonly property real naturalChipWidth: nameInset + Math.ceil(sourceName.implicitWidth)

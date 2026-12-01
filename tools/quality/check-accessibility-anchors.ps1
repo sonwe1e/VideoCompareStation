@@ -53,6 +53,11 @@ $anchors = @(
         why = 'the capsule is the only on-screen way back when the chrome is hidden'
     },
     @{
+        file = 'ImageSourceChip.qml'
+        pattern = 'Accessible\.name: qsTr\("%1 源'
+        why = 'the image chip is the only place the A/B side and its file are named'
+    },
+    @{
         file = 'ImageWorkspace.qml'
         pattern = 'Accessible\.name: control\.errorText'
         why = 'the image workspace reports a failed action only through this text'
