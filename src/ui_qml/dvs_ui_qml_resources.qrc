@@ -75,6 +75,7 @@
         <file alias="TimelineTracks.qml">qml/TimelineTracks.qml</file>
         <file alias="TimelineThumbnailPopup.qml">qml/TimelineThumbnailPopup.qml</file>
         <file alias="TimelineThumbnailCache.qml">qml/TimelineThumbnailCache.qml</file>
+        <file alias="WorkspaceDropOverlay.qml">qml/WorkspaceDropOverlay.qml</file>
     </qresource>
     <qresource prefix="/icons">
         <file alias="first.svg">../../assets/icons/first.svg</file>

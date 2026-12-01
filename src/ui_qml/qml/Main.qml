@@ -7019,36 +7019,14 @@ ApplicationWindow {
         }
     }
 
-    Rectangle {
+    WorkspaceDropOverlay {
         id: workspaceDropOverlay
 
         anchors.fill: parent
         z: 1000
-        enabled: false
-        visible: workspaceDropArea.containsDrag
-        color: Theme.dropScrim
-        border.width: 3
-        border.color: root.accentColor
-
-        Column {
-            spacing: 10
-            anchors.centerIn: parent
-
-            Text {
-                text: qsTr("松开即可在 CompareStation 中打开")
-                color: root.primaryTextColor
-                font.pixelSize: Theme.fontDropOverlayTitle
-                font.bold: true
-                anchors.horizontalCenter: parent.horizontalCenter
-            }
-            Text {
-                // I01: the overlay must tell the two drop intents apart - a drop on the empty
-                // canvas opens/appends, a drop on a source chip replaces that source.
-                text: qsTr("1–3 个视频或图片 · 拖到源卡片上替换该源")
-                color: root.mutedTextColor
-                font.pixelSize: Theme.fontBody
-                anchors.horizontalCenter: parent.horizontalCenter
-            }
-        }
+        active: workspaceDropArea.containsDrag
+        accentColor: root.accentColor
+        primaryTextColor: root.primaryTextColor
+        mutedTextColor: root.mutedTextColor
     }
 }
