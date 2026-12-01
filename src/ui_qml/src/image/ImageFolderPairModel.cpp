@@ -1,6 +1,7 @@
 #include "dvs/ui/ImageFolderPairModel.h"
 
 #include "dvs/application/MediaPaths.h"
+#include "dvs/ui/NaturalOrder.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -228,7 +229,11 @@ ImageFolderPairModel::mergePairRows(const FolderSideScan& left, const FolderSide
         rows.push_back(std::move(row));
     }
     std::sort(rows.begin(), rows.end(), [](const PairRow& lhs, const PairRow& rhs) {
-        return lhs.fileName.compare(rhs.fileName, Qt::CaseInsensitive) < 0;
+        // D-013: the product walks folders in human order. Frame datasets are named frame_2 /
+        // frame_10 / frame_100, which a lexicographic sort lists as 10, 100, 2 - the pair list
+        // and its row stepping must follow the same natural order the video folder list and the
+        // single-image cursor already use.
+        return naturalLess(lhs.fileName, rhs.fileName);
     });
     return rows;
 }
@@ -292,7 +297,7 @@ bool ImageFolderPairModel::loadFolders(const QUrl& left, const QUrl& right) {
     const FolderSideScan leftScan = scanSide(leftPath);
     const FolderSideScan rightScan = scanSide(rightPath);
 
-    // mergePairRows returns the rows already sorted by case-insensitive file name.
+    // mergePairRows returns the rows already sorted in natural file-name order (D-013).
     std::vector<PairRow> nextRows = mergePairRows(leftScan, rightScan);
 
     errorText_.clear();
@@ -470,6 +475,30 @@ QVariantMap ImageFolderPairModel::pairUrlsAt(const int row) const {
         {QStringLiteral("caseConflict"), pair.caseConflict},
         {QStringLiteral("caseConflictDetail"), pair.caseConflictDetail},
     };
+}
+
+int ImageFolderPairModel::rowForFileNames(const QString& leftFileName,
+                                          const QString& rightFileName) const {
+    if (leftFileName.isEmpty() && rightFileName.isEmpty()) {
+        return -1;
+    }
+    for (std::size_t index = 0U; index < rows_.size(); ++index) {
+        const PairRow& row = rows_[index];
+        const QString rowLeft =
+            row.hasLeft ? QFileInfo{row.leftUrl.toLocalFile()}.fileName() : QString{};
+        const QString rowRight =
+            row.hasRight ? QFileInfo{row.rightUrl.toLocalFile()}.fileName() : QString{};
+        const bool leftMatches = leftFileName.isEmpty()
+                                     ? rowLeft.isEmpty()
+                                     : rowLeft.compare(leftFileName, Qt::CaseInsensitive) == 0;
+        const bool rightMatches = rightFileName.isEmpty()
+                                      ? rowRight.isEmpty()
+                                      : rowRight.compare(rightFileName, Qt::CaseInsensitive) == 0;
+        if (leftMatches && rightMatches) {
+            return static_cast<int>(index);
+        }
+    }
+    return -1;
 }
 
 void ImageFolderPairModel::completePairOpen(const quint64 requestId,

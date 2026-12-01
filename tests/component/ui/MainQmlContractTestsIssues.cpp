@@ -200,6 +200,96 @@ TEST(MainQmlContractTests, ImageFolderIssueRestoreReturnsToTheRecordedRow) {
     harness.window->close();
 }
 
+// The recorded row index is a hint, not an identity: a file added earlier in the folder shifts
+// every row, and restoring must still reach the recorded pair instead of abandoning (or, worse,
+// replaying the observation on a different pair).
+TEST(MainQmlContractTests, ImageFolderIssueRestoreFindsThePairWhenRowsShift) {
+    QTemporaryDir temporaryDirectory;
+    ASSERT_TRUE(temporaryDirectory.isValid());
+    const QString leftDir = QDir(temporaryDirectory.path()).filePath(QStringLiteral("shift_left"));
+    const QString rightDir =
+        QDir(temporaryDirectory.path()).filePath(QStringLiteral("shift_right"));
+    ASSERT_TRUE(QDir{}.mkpath(leftDir));
+    ASSERT_TRUE(QDir{}.mkpath(rightDir));
+    for (const QString& folder : {leftDir, rightDir}) {
+        for (const char* name : {"frame_2.png", "frame_10.png"}) {
+            ASSERT_TRUE(writeTestPng(QDir(folder).filePath(QString::fromLatin1(name))));
+        }
+    }
+
+    WorkspaceHarness harness;
+    harness.withIssueLog = true;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    harness.settle();
+
+    QVariant activated;
+    ASSERT_TRUE(QMetaObject::invokeMethod(harness.root.get(),
+                                          "activateWorkspace",
+                                          Q_RETURN_ARG(QVariant, activated),
+                                          Q_ARG(QVariant, QVariant{1})));
+    ASSERT_TRUE(activated.toBool());
+    harness.root->setProperty("imageFolderLeftUrl", QUrl::fromLocalFile(leftDir));
+    harness.root->setProperty("imageFolderRightUrl", QUrl::fromLocalFile(rightDir));
+    QVariant loaded;
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+        harness.root.get(), "loadFolderComparison", Q_RETURN_ARG(QVariant, loaded)));
+    ASSERT_TRUE(loaded.toBool());
+    ASSERT_TRUE(harness.waitUntil([&harness] {
+        return harness.folderPairs.currentPair() == 0 && harness.imageReview.hasPair();
+    }));
+
+    // Record the second row: frame_10 follows frame_2 in natural order.
+    ASSERT_TRUE(harness.folderPairs.openPairAt(1));
+    ASSERT_TRUE(harness.waitUntil([&harness] {
+        return harness.folderPairs.currentPair() == 1 && harness.imageReview.hasPair() &&
+               harness.imageReview.secondaryPath().endsWith(QStringLiteral("frame_10.png"));
+    }));
+
+    QVariant captured;
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+        harness.root.get(), "captureIssueLog", Q_RETURN_ARG(QVariant, captured)));
+    ASSERT_TRUE(captured.toBool());
+    harness.settle();
+    ASSERT_EQ(harness.issueLog.count(), 1);
+    auto* const noteDialog = harness.root->findChild<QObject*>(QStringLiteral("issueNoteDialog"));
+    ASSERT_NE(noteDialog, nullptr);
+    if (noteDialog->property("visible").toBool()) {
+        auto* const noteField = noteDialog->findChild<QObject*>(QStringLiteral("issueNoteField"));
+        ASSERT_NE(noteField, nullptr);
+        sendKeyToFocus(noteField, QEvent::KeyPress, Qt::Key_Escape);
+        sendKeyToFocus(noteField, QEvent::KeyRelease, Qt::Key_Escape);
+        harness.settle();
+    }
+
+    // A file that sorts before the recorded pair shifts every row after it: the recorded index 1
+    // now points at frame_2, not frame_10.
+    for (const QString& folder : {leftDir, rightDir}) {
+        ASSERT_TRUE(writeTestPng(QDir(folder).filePath(QStringLiteral("frame_1.png"))));
+    }
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+        harness.root.get(), "loadFolderComparison", Q_RETURN_ARG(QVariant, loaded)));
+    ASSERT_TRUE(loaded.toBool());
+    ASSERT_TRUE(harness.waitUntil([&harness] {
+        return harness.folderPairs.pairCount() == 3 && harness.folderPairs.currentPair() == 0 &&
+               harness.imageReview.hasPair() &&
+               harness.imageReview.secondaryPath().endsWith(QStringLiteral("frame_1.png"));
+    })) << "rows="
+        << harness.folderPairs.pairCount() << " current=" << harness.folderPairs.currentPair();
+
+    const QVariantMap payload = harness.issueLog.restoreIssue(0);
+    ASSERT_EQ(payload.value(QStringLiteral("decision")).toString(), QStringLiteral("ready"))
+        << payload.value(QStringLiteral("message")).toString().toStdString();
+    ASSERT_TRUE(harness.waitUntil([&harness] {
+        return harness.imageReview.hasPair() &&
+               harness.imageReview.secondaryPath().endsWith(QStringLiteral("frame_10.png"));
+    })) << "row="
+        << harness.folderPairs.currentPair()
+        << " secondary=" << harness.imageReview.secondaryPath().toStdString();
+    EXPECT_EQ(harness.folderPairs.currentPair(), 2);
+    harness.window->close();
+}
+
 // FLOW2: the shared comparison capture is the display result, and its annotation contract says
 // so on every image. A receiver must not read the PNG as source code values or as a
 // colour-managed export.

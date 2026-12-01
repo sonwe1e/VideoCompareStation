@@ -115,6 +115,12 @@ public:
     void completeSingleSideOpen(quint64 requestId, bool success, QString error);
     // Row identity map for QML (prefetch wiring and conflict tooltips).
     Q_INVOKABLE QVariantMap pairUrlsAt(int row) const;
+    // Resolves a row from the two side file names (case-insensitive). Issue restore uses this
+    // instead of the recorded row index: the index is not stable once the folder's contents or
+    // the ordering change, and opening the wrong row would abandon the restore. An empty name
+    // means that side is absent. Returns -1 when no row matches.
+    Q_INVOKABLE int rowForFileNames(const QString& leftFileName,
+                                    const QString& rightFileName) const;
     // Terminal callback from the async opener owner. Stale ids are ignored so an older
     // N cannot advance the selection after N+1/N+2 was requested.
     void completePairOpen(quint64 requestId, bool success, QString error);

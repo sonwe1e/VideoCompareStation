@@ -2738,6 +2738,14 @@ ApplicationWindow {
         const recordedRow = Number(payload.rowIndex);
         const leftPath = String(payload.leftPath || "");
         const rightPath = String(payload.rightPath || "");
+        // The recorded row index is only a hint: the folder's contents and the row ordering can
+        // change between capture and restore (a file added earlier in the folder shifts every
+        // row), and opening a different pair would abandon the restore. The recorded file names
+        // resolve the row; the index stays the fallback for a record whose names no longer exist.
+        const recordedFileName = path => {
+            const segments = String(path).split(/[\\/]/);
+            return segments.length > 0 ? segments[segments.length - 1] : "";
+        };
         const committedMatches = Boolean(target.hasPair && (leftPath.length === 0 || root.sameFilePath(target.primaryPath, leftPath)) && (rightPath.length === 0 || root.sameFilePath(target.secondaryPath, rightPath)));
 
         // Stage 1: make the committed pair the recorded one. Folder sessions open their first
@@ -2749,9 +2757,15 @@ ApplicationWindow {
 
             if (pairModel && pairModel.pairCount > 0 && recordedRow >= 0 && !root.pendingImageIssueRestoreRowOpened) {
                 root.pendingImageIssueRestoreRowOpened = true;
-                root.pendingFolderPairRow = recordedRow;
 
-                if (!pairModel.openPairAt(recordedRow)) {
+                let targetRow = recordedRow;
+                const resolvedRow = pairModel.rowForFileNames(recordedFileName(leftPath), recordedFileName(rightPath));
+                if (resolvedRow >= 0)
+                    targetRow = resolvedRow;
+
+                root.pendingFolderPairRow = targetRow;
+
+                if (!pairModel.openPairAt(targetRow)) {
                     root.abandonPendingImageIssueRestore(qsTr("恢复失败：无法打开记录中的文件夹行"));
 
                     return;

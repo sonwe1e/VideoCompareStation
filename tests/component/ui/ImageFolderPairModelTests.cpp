@@ -389,6 +389,33 @@ TEST_F(ImageFolderPairModelTests, MergePairRowsListsCaseConflictsAndPairsCaseIns
     EXPECT_EQ(rows[2].rightUrl, QUrl::fromLocalFile("C:/b/shot.png"));
 }
 
+TEST_F(ImageFolderPairModelTests, MergePairRowsOrdersFrameNumbersNaturally) {
+    // D-013: the product walks folders in human order. Frame datasets are named frame_2 /
+    // frame_10 / frame_100, which lexicographic order would list as 10, 100, 2; the pair list and
+    // its row stepping must follow the same natural order the video list and the single-image
+    // cursor already use.
+    ImageFolderPairModel::FolderSideScan left;
+    ImageFolderPairModel::FolderSideScan right;
+    for (const char* name : {"frame_100.png", "frame_2.png", "frame_10.png"}) {
+        const QString fileName = QString::fromLatin1(name);
+        left.entries.emplace(fileName, QUrl::fromLocalFile(QStringLiteral("C:/a/") + fileName));
+        left.names[fileName] = QStringList{fileName};
+        right.entries.emplace(fileName, QUrl::fromLocalFile(QStringLiteral("C:/b/") + fileName));
+        right.names[fileName] = QStringList{fileName};
+    }
+
+    const std::vector<ImageFolderPairModel::PairRow> rows =
+        ImageFolderPairModel::mergePairRows(left, right);
+    ASSERT_EQ(rows.size(), 3U);
+    EXPECT_EQ(rows[0].fileName, QStringLiteral("frame_2.png"));
+    EXPECT_EQ(rows[1].fileName, QStringLiteral("frame_10.png"));
+    EXPECT_EQ(rows[2].fileName, QStringLiteral("frame_100.png"));
+    for (const ImageFolderPairModel::PairRow& row : rows) {
+        EXPECT_TRUE(row.hasLeft) << row.fileName.toStdString();
+        EXPECT_TRUE(row.hasRight) << row.fileName.toStdString();
+    }
+}
+
 TEST_F(ImageFolderPairModelTests, CaseConflictingNamesAreListedExplicitlyNotSilentlyChosen) {
     // "Shot.PNG" and "shot.png" in one folder fold to the same key: the row must say so
     // instead of silently picking one of them (T6).
