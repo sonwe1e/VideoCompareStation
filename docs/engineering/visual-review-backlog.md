@@ -1,3 +1,25 @@
+## 会话状态（2026-12-02，UI 精修第九批：跨工作区字号令牌对照——结论：词汇一致）
+
+- 目标仍是 UI 设计精修。本轮查「视频 vs 图片同类读数的字号令牌是否同值」，统计各工作区文件里
+  `Theme.font*` 的使用分布：
+
+| 文件 | 令牌使用 |
+|---|---|
+| `ComparisonViewport`（视频画布） | fontCaption 18、fontSecondary 6、fontBody 2、fontCompact 2 |
+| `ImageViewport`（图片画布） | fontCaption 9、fontSecondary 2 |
+| `PlayerOsc`（视频底栏） | fontMono 2、fontSecondary 10、fontBody 1 |
+| `ImageWorkspace` | fontCaption 38、fontSecondary 29、fontMicro 2、fontBody 3 |
+| `NearbyFramesCard` | fontMicro 5、fontCaption 3、fontCompact 1 |
+
+- 结论：**两侧画布共用同一套排版词汇**——`fontCaption` 承担紧凑标签、`fontSecondary` 承担值，
+  一致性成立；`fontMono` 只出现在视频的时间码/帧计数，而 `VcsTheme.js` 的注释已明确它专用于
+  "timecode, frame counters"，图片侧没有时间码因此不需要——差异有据。
+- 至此本轮精修的四个候选轴里，①②（重复实现、跨工作区字号）都是**负面结论（无需改动）**，
+  ①③④中已完成实改的是：角标内缩 14→12、坐标卡圆角 3→令牌、菜单标签/快捷键间隙 10→8。
+- 仍可做（收益递减，需逐件阅读）：① 42 处小圆角按元素类别分组后定值；② 弹层内边距统一
+  （`ShortcutHelpOverlay` 的 22 vs 对话框 20）；③ `fontMicro` 的 7 处使用是否都只是装饰
+  （主题注释要求它不得承载关键动作或必读结论）。
+- 代码缺陷 backlog：**空**；全量 1692/1692、完整 clang-tidy、QML/qrc/脚本门禁通过。
 ## 会话状态（2026-12-02，UI 精修第八批：菜单内边距核查 + 标签/快捷键间隙归位）
 
 - 目标仍是 UI 设计精修。本轮查菜单类内边距：`VcsMenuItem` 行内边距 `leftPadding` 12（可选行
