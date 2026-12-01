@@ -442,6 +442,32 @@ foreach(dvs_scale_factor ${dvs_dpi_scale_factors})
     )
 endforeach()
 
+# Component-level contract for the shell's transient channel: a long refusal wraps inside the
+# allowed width, queued rows cancel by their own intent id, the open-cancel is reported, and the
+# four panels stack without overlapping. Runs the DPI matrix because the wrapping is font-metric
+# driven.
+set(
+    dvs_notification_stack_qml_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_notification_stack.qml"
+)
+foreach(dvs_scale_factor ${dvs_dpi_scale_factors})
+    string(REPLACE "." "_" dvs_scale_name "${dvs_scale_factor}")
+    add_test(
+        NAME "ui.NotificationStack.scale-${dvs_scale_name}"
+        COMMAND
+            "$<TARGET_FILE:Qt6::qmltestrunner>"
+            -input "${dvs_notification_stack_qml_test}"
+    )
+    set_tests_properties(
+        "ui.NotificationStack.scale-${dvs_scale_name}"
+        PROPERTIES
+            LABELS "component;ui_qml"
+            TIMEOUT 20
+            RUN_SERIAL TRUE
+            ENVIRONMENT
+                "QSG_RHI_BACKEND=d3d11;QSG_RENDER_LOOP=basic;QT_QUICK_CONTROLS_STYLE=Windows;QT_SCALE_FACTOR=${dvs_scale_factor}"
+    )
+endforeach()
 # Component-level contract for the folder-pair sidebar rows: a long dataset name elides inside a
 # row that also carries right-aligned badges (case-conflict marker, 仅 A/仅 B), so the elided text
 # must stop before the first visible badge rather than run underneath it. Runs the DPI matrix

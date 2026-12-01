@@ -4503,6 +4503,18 @@ ApplicationWindow {
             showImmersiveHud(message);
     }
 
+    // The image-open progress wording. The notice that shows it lives in NotificationStack, so a
+    // second notice style cannot invent a fourth verb for the same pending open.
+    function imageOpenProgressText() {
+        if (root.pendingImageOpenKind === "append")
+            return qsTr("正在添加图片…");
+        if (root.pendingImageOpenKind === "replaceA")
+            return qsTr("正在替换 A…");
+        if (root.pendingImageOpenKind === "replaceB")
+            return qsTr("正在替换 B…");
+        return qsTr("正在打开图片…");
+    }
+
     // Saving the log is a write the user asked for, so the outcome is reported through the shell's
     // feedback channel: the issue panel may be closed or behind another tab, and a refusal would
     // otherwise be silent. The controller owns the destination rules (JSON, never media).
@@ -6763,10 +6775,12 @@ ApplicationWindow {
     // a reviewer reads continuously, and a centred notice sat exactly across it for as long as
     // the message lasted (UX-14). On the right, a transient covers one source's corner instead
     // of the seam the two sources are being judged against.
-    Column {
+    // Where the transient channel sits: right edge of the stage, floor of the stage, inset 16.
+    // The shell owns the stage geometry, the component owns the panels inside it and the verbs on
+    // them, so a new notice no longer adds another block of glass to this file.
+    NotificationStack {
         id: notificationStack
 
-        objectName: "notificationStack"
         readonly property real stageLeft: root.imageWorkspaceActive ? imageWorkspaceLoader.x : viewportFrame.x
         readonly property real stageRight: {
             if (root.imageWorkspaceActive)
@@ -6781,187 +6795,31 @@ ApplicationWindow {
             const viewportFloor = viewportFrame.y + viewportFrame.height - viewportFrame.bottomControlsInset;
             return transport.visible && !root.transportDocked ? Math.min(viewportFloor, transport.y) : viewportFloor;
         }
-        readonly property real noticeWidth: Math.max(0, Math.min(560, (root.chromeVisible ? notificationStack.stageRight - notificationStack.stageLeft : root.width) - 48))
 
-        z: 990
-        spacing: Theme.spaceMain
-        // Right edge of the stage, inset 16; the children anchor to `parent.right` so a narrow
+        noticeWidth: Math.max(0, Math.min(560, (root.chromeVisible ? notificationStack.stageRight - notificationStack.stageLeft : root.width) - 48))
+        messageCatalog: root.messageCatalog
+        primaryTextColor: root.primaryTextColor
+        mutedTextColor: root.mutedTextColor
+        intentMessage: root.intentMessage
+        runningIntent: root.shell ? root.shell.activeIntent : ({})
+        queuedIntents: root.shell ? root.shell.queuedIntents : []
+        opening: root.pendingImageRequestId > 0 && root.dropError.length === 0
+        openingText: root.imageOpenProgressText()
+        openFailureMessage: root.dropError
+        // Right edge of the stage, inset 16; the panels anchor to their own right edge so a narrow
         // toast does not drift back towards the divider.
         x: Math.round((root.chromeVisible ? notificationStack.stageRight : root.width) - notificationStack.width - 16)
         y: Math.round(root.chromeVisible ? notificationStack.stageFloor - 12 - notificationStack.height : chromeRestorePill.y + chromeRestorePill.height + 10)
-
-        Rectangle {
-            visible: root.intentMessage.length > 0
-            // The intent channel is how a refused or interrupted action explains itself - the mixed
-            // selection rejection and the unsaved-edit warning both arrive here - so it has to be
-            // announced, not only drawn on the glass.
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: root.intentMessage
-            width: Math.min(notificationStack.noticeWidth, intentToastText.implicitWidth + 32)
-            height: intentToastText.paintedHeight + 20
-            radius: Theme.radiusLarge
-            color: Theme.oscGlass
-            border.color: Theme.oscBorder
-            anchors.right: parent.right
-
-            Text {
-                id: intentToastText
-
-                anchors.centerIn: parent
-                width: Math.max(0, parent.width - 32)
-                text: root.intentMessage
-                color: root.primaryTextColor
-                font.pixelSize: Theme.fontBody
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-            }
+        onCancelAllQueuedRequested: {
+            if (root.shell)
+                root.shell.cancelAllQueuedIntents();
         }
-
-        Rectangle {
-            id: intentQueuePanel
-
-            readonly property var runningIntent: root.shell ? root.shell.activeIntent : ({})
-            readonly property var queued: root.shell ? root.shell.queuedIntents : []
-            visible: Number(runningIntent.id || 0) > 0 || queued.length > 0
-            width: 286
-            height: queueColumn.implicitHeight + 20
-            radius: Theme.radiusLarge
-            color: Theme.oscGlass
-            border.color: Theme.oscBorder
-            anchors.right: parent.right
-
-            Column {
-                id: queueColumn
-
-                spacing: 7
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: parent.top
-                    margins: 10
-                }
-
-                Text {
-                    visible: Number(intentQueuePanel.runningIntent.id || 0) > 0
-                    text: qsTr("处理中 · %1").arg(root.messageCatalog.intentKindText(intentQueuePanel.runningIntent.kind, intentQueuePanel.runningIntent.sourceCount))
-                    color: root.primaryTextColor
-                    font.pixelSize: Theme.fontBody
-                    elide: Text.ElideRight
-                    width: parent.width
-                }
-
-                Row {
-                    visible: intentQueuePanel.queued.length > 0
-                    width: parent.width
-
-                    Text {
-                        text: qsTr("%1 个请求排队中").arg(intentQueuePanel.queued.length)
-                        color: root.mutedTextColor
-                        font.pixelSize: Theme.fontSecondary
-                        width: parent.width - cancelAllButton.width
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-
-                    VcsToolButton {
-                        id: cancelAllButton
-
-                        text: qsTr("全部取消")
-                        implicitWidth: 74
-                        implicitHeight: Theme.hitAreaMinimum
-                        labelPixelSize: Theme.fontSecondary
-                        onClicked: root.shell.cancelAllQueuedIntents()
-                    }
-                }
-
-                Repeater {
-                    model: intentQueuePanel.queued
-
-                    delegate: Row {
-                        id: queuedIntentRow
-
-                        required property var modelData
-                        width: queueColumn.width
-
-                        Text {
-                            text: root.messageCatalog.intentKindText(queuedIntentRow.modelData.kind, queuedIntentRow.modelData.sourceCount)
-                            color: root.primaryTextColor
-                            font.pixelSize: Theme.fontSecondary
-                            elide: Text.ElideRight
-                            width: parent.width - cancelQueuedButton.width
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-
-                        VcsToolButton {
-                            id: cancelQueuedButton
-
-                            text: qsTr("取消")
-                            implicitWidth: 58
-                            implicitHeight: Theme.hitAreaMinimum
-                            labelPixelSize: Theme.fontSecondary
-                            onClicked: root.shell.cancelQueuedIntent(queuedIntentRow.modelData.id)
-                        }
-                    }
-                }
-            }
+        onCancelQueuedRequested: intentId => {
+            if (root.shell)
+                root.shell.cancelQueuedIntent(intentId);
         }
-
-        Rectangle {
-            id: imageOpenProgress
-
-            objectName: "imageOpenProgress"
-            // Opening a file is progress, not a failure, so this notice stays neutral.
-            visible: root.pendingImageRequestId > 0 && root.dropError.length === 0
-            width: progressRow.implicitWidth + 28
-            height: 42
-            radius: Theme.radiusLarge
-            color: Theme.oscGlass
-            border.color: Theme.oscBorder
-            anchors.right: parent.right
-
-            Row {
-                id: progressRow
-
-                spacing: 10
-                anchors.centerIn: parent
-
-                BusyIndicator {
-                    running: imageOpenProgress.visible
-                    width: 22
-                    height: 22
-                }
-                Text {
-                    text: {
-                        if (root.pendingImageOpenKind === "append")
-                            return qsTr("正在添加图片…");
-                        if (root.pendingImageOpenKind === "replaceA")
-                            return qsTr("正在替换 A…");
-                        if (root.pendingImageOpenKind === "replaceB")
-                            return qsTr("正在替换 B…");
-                        return qsTr("正在打开图片…");
-                    }
-                    color: root.primaryTextColor
-                    font.pixelSize: Theme.fontBody
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                ReviewActionButton {
-                    text: qsTr("取消")
-                    implicitWidth: 58
-                    implicitHeight: Theme.hitAreaMinimum
-                    leftPadding: 8
-                    rightPadding: 8
-                    onClicked: root.cancelWorkspaceOpen()
-                }
-            }
-        }
-
-        // A failed open is a real failure, so this is the one notice drawn in the error family.
-        // It is its own component so a QML test can read its accessibility metadata directly.
-        OpenFailureNotice {
-            message: root.dropError
-            maxWidth: notificationStack.noticeWidth
-            anchors.right: parent.right
-            onDismissed: root.dropError = ""
-        }
+        onCancelOpenRequested: root.cancelWorkspaceOpen()
+        onDismissOpenFailureRequested: root.dropError = ""
     }
     Rectangle {
         id: chromeRestorePill

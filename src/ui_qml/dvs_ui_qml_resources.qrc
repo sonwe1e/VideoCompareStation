@@ -70,6 +70,7 @@
         <file alias="IssueLogPanel.qml">qml/IssueLogPanel.qml</file>
 <file alias="IssueNoteDialog.qml">qml/IssueNoteDialog.qml</file>
         <file alias="NearbyFramesCard.qml">qml/NearbyFramesCard.qml</file>
+    <file alias="NotificationStack.qml">qml/NotificationStack.qml</file>
         <file alias="ShortcutHelpOverlay.qml">qml/ShortcutHelpOverlay.qml</file>
         <file alias="TabbedInspector.qml">qml/TabbedInspector.qml</file>
         <file alias="TimelineTracks.qml">qml/TimelineTracks.qml</file>
