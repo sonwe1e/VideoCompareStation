@@ -8,7 +8,29 @@
 发现尚不能直接定性当前版本；**待决策**不构成实现授权。产品取舍见
 [决策登记册](decision-register.md)，代码/测试路由见 [Agent 指南](../agent-guide.md)。
 
-## 会话状态（2026-12-01，第七十批）
+## 会话状态（2026-12-01，第七十一批）
+
+- 基线：本轮起点 `29523f4`，当前 `cc43ec6`。
+- 本轮修复的真实缺陷（`cc43ec6`）**演示模式的恢复药丸从不绘制**：`chromeRestorePill` 有高度、
+  圆角、玻璃底色与边框，但**没有宽度**——`Rectangle` 未显式给宽度就是 0 px，于是底色与边框
+  什么都不画，居中的文字行（实测 implicitWidth **172.34 px**）悬在窗口顶边、还整体左偏半个宽度。
+  这是 H 隐藏外壳后唯一的常驻返回入口。既有契约只断言可见性与文案，所以 0 宽一直通过。
+  修复：`width: restoreRow.implicitWidth + Theme.spaceSection * 2`（胶囊按内容包裹，左右各 16 px）；
+  契约补上缺失的几何断言（必须有面积、必须不窄于内容行）。修复前新断言失败原文：
+  `actual: 0 vs 1` 与 `actual: 0 vs 172.34375`；修复后演示模式相关契约 **10/10**，
+  QML 格式/lint 与 C++ 格式门禁均通过。
+- 同类机制排查：对 `src/ui_qml/qml` 全部 QML 扫描「有子项但既无 width/height/implicit/anchors.fill
+  的 Rectangle/Item 容器」，仅 5 个候选且均已定性——4 个是组件根（`ImageWorkspaceShortcuts`、
+  `ReviewInputDialogs`、`ReviewShortcuts` 持 Shortcut/对话框、`WorkspaceDropOverlay` 由调用方
+  `anchors.fill`），1 个是 `InspectorTabButton` 的焦点环（`anchors.fill` 在下一行，正则误报）。
+  该类缺陷目前只有恢复药丸一例，已消除。
+- 代码缺陷 backlog：**空**。
+- 需要外部条件才能推进：DS-03 真机高对比走查、A11Y-01 读屏器走查、BP-01 套件时长、PERF-01 的
+  软件解码端到端验证（需 Release + 无 D3D11VA 解码器的素材 + 强制软件路径开关）。
+- 下一步候选：① 继续「有容器无尺寸 / 有文案无包裹」这类静态可查的表现缺陷扫描（本轮脚本可复用）；
+  ② 外壳抽离（通知栈需先设计 API）；③ P1 组合操作审计。
+
+## 会话状态（2026-12-01，第七十批，历史）
 
 - 基线：本轮起点 `1aeb125`，当前 `860a6f8`。
 - 本轮完成一次低风险抽离（`860a6f8`）：`Main.qml` 顶层的拖放遮罩（32 行纯表现：强调色边框 + 两条
