@@ -48,6 +48,11 @@ $anchors = @(
         why = 'the intent channel explains a refused or interrupted action'
     },
     @{
+        file = 'ChromeRestorePill.qml'
+        pattern = 'Accessible\.name: control\.labelText'
+        why = 'the capsule is the only on-screen way back when the chrome is hidden'
+    },
+    @{
         file = 'ImageWorkspace.qml'
         pattern = 'Accessible\.name: control\.errorText'
         why = 'the image workspace reports a failed action only through this text'

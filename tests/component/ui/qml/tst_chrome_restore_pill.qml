@@ -69,6 +69,21 @@ Item {
             compare(text.text.indexOf("Tab"), -1, "the capsule must not advertise a retired binding");
         }
 
+        // A screen-reader user has no pointer and no chrome: the capsule must announce what it is
+        // and say what it will do, from the same sentence the visible label uses.
+        function test_capsule_announces_itself() {
+            pill.active = true;
+            waitForRendering(pill);
+            compare(pill.Accessible.role, Accessible.Button);
+            verify(pill.Accessible.name.length > 0, "the capsule announces nothing");
+            compare(pill.Accessible.name, pill.labelText);
+            verify(pill.Accessible.description.length > 0, "the capsule says nothing about its effect");
+            const text = findChild(pill, "chromeRestorePillText");
+
+            verify(text !== null);
+            compare(text.text, pill.labelText, "the spoken and visible labels drifted apart");
+        }
+
         // A tap is the mouse half of the H shortcut: the capsule reports it, the shell decides.
         function test_tap_requests_the_restore() {
             const spy = createTemporaryObject(spyComponent, root);

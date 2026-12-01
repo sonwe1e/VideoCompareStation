@@ -17,7 +17,18 @@ Rectangle {
 
     signal restoreRequested
 
+    // One sentence, two consumers: the visible label and what a screen reader announces. Keeping
+    // them one property means a wording change cannot leave the announcement behind.
+    readonly property string labelText: qsTr("界面已隐藏 · 按 H 或点击恢复")
+
     objectName: "chromeRestorePill"
+    // The capsule is the only way back that stays on screen in presentation mode, so a
+    // screen-reader user has to hear it. A pointer press is not the only way in: the press action
+    // is how assistive technology activates it, and H stays the keyboard path.
+    Accessible.role: Accessible.Button
+    Accessible.name: control.labelText
+    Accessible.description: qsTr("恢复菜单、工具栏与检查器")
+    Accessible.onPressAction: control.restoreRequested()
     visible: control.active
     z: 980
     height: 32
@@ -66,7 +77,7 @@ Rectangle {
         Text {
             objectName: "chromeRestorePillText"
 
-            text: qsTr("界面已隐藏 · 按 H 或点击恢复")
+            text: control.labelText
             color: control.primaryTextColor
             font.pixelSize: Theme.fontSecondary
             anchors.verticalCenter: parent.verticalCenter
