@@ -8,7 +8,53 @@
 发现尚不能直接定性当前版本；**待决策**不构成实现授权。产品取舍见
 [决策登记册](decision-register.md)，代码/测试路由见 [Agent 指南](../agent-guide.md)。
 
-## 会话状态（2026-12-01，第七十八批）
+## 会话状态（2026-12-01，第七十九批，PERF-01 软件解码端到端实测）
+
+- 基线：本轮起点 `ce8a1e6`，当前 `39797a1`（用户已同意一次可见运行，本轮据此完成 PERF-01 的
+  软件解码端到端测量，并顺手把门禁对操作者配置的写入治好）。
+- **素材与路径**（可复现）：
+  - `--ui-performance` 只接受 H.264/HEVC/MPEG-4 Part 2；MJPEG/FFV1 会被直接拒绝
+    （`media-error:Only H.264, H.265/HEVC, and MPEG-4 Part 2 source video is supported in v1.`）。
+  - 因此用 **H.264 High10（yuv420p10le）** 制造软件路径：编码器受支持，而 NVDEC 不提供 10-bit
+    H.264 输出格式 → 解码器回退软件。生成命令：
+    `ffmpeg -f lavfi -i testsrc2=size=1920x1080:rate=60:duration=10 -c:v libx264 -profile:v high10 -pix_fmt yuv420p10le -x264-params keyint=60:min-keyint=60:scenecut=0 -preset veryfast out/verification/perf01_soft_h264_high10_1080p60_10s.mp4`
+  - 第一次用 4 s 素材 + `--seconds 5` 被判 `playback-ended-before-duration`（夹具校验，非产品缺陷）；
+    换成 10 s 素材后正常跑完。
+- **实测环境**：Release 构建、真实可见窗口、RTX 4090、120 Hz 输出、单源、`--seconds 5`。
+  `all_d3d11va=false`，`per_source_decode[0].backend="software"`，
+  `fallback_reason="The decoder did not offer a D3D11VA output format for this stream."`。
+- **关键数字**（`DVS_PERFORMANCE_RESULT` 原值）：
+  - 播放：`presented_frames=301`、`dropped_frames=0`、`drop_ratio=0`、
+    `speed_ratio=0.9992`、`steady_media_us=5,016,667` vs `steady_wall_us=5,020,438`、
+    `late_frame_sets=4/301`（1.3%）、`frame_sets_skipped=0`、`cancelled_sets=0`、`failed_sets=0`。
+  - 显示节奏：`display_interval_p50=16 ms`、p95 **30**、p99 **31**、max 31，样本 179。
+  - 软件解码：`decoder_average_us=4171`、p50 3929、p95 5287、p99 6612、max 23654（10-bit 1080p，
+    60 fps 预算 16.67 ms 的约 25%）；`decoder_cache_hit_ratio=0.987`、缓存 111,974,400 B。
+  - 呈现链路：`render_frame_to_ack_average_us=376`（max 2229）、`render_ack_backpressure=0`、
+    `render_canonical_gaps=0`、`device_loss_reports=0`。
+  - UI 事件循环：`ui_loop_gap_p50=1 ms`、p95 **15**、max 25。
+  - 逐帧操作：`held_step_p50=31 ms`、p95 32、呈现 298 帧、`sequence_errors=0`、`sequential_ratio=1`；
+    `warm_step_p50=30 / p95=31`；`cold_seek_p50=76`；`first_reverse_step_p95=16`；
+    jog 6 段：前向 32.3 fps、后向 28.6 fps、`jog_stale_updates=0`。
+  - 启动与内存：`open_first_frame_ms=76`、`playback_response_ms=7`、
+    `playing_state_notification_ms=1`、`peak_frame_bytes=155,520,000`、
+    `peak_working_set_bytes=552,701,952`、线程 84→84、`shutdown_completed=true`。
+- **门禁层面的重要发现**（避免误读）：门禁的通过条件里有一条 **`!allHardware → 失败`**，所以任何
+  软件解码运行都会 `passed=false` 且 `failure` 字段为空（因为 `failed` 未置位）。本次是**证据运行**，
+  不是门禁通过。若希望软件路径进门禁，需要门禁策略决策（放宽该断言，或为软件路径单开一套门槛）。
+- **配套修复（`cc9f207` + `39797a1`）**：性能夹具原先用真实每用户设置，打开夹具会把素材写进
+  「最近素材/续播」历史。新增 `DVS_PERFORMANCE_SETTINGS_FILE`（走已有的
+  `ReviewRuntime::createWithSettingsFile`），门禁脚本把它指向本次运行的日志目录。**已验证**：加了
+  覆盖后夹具写出了该文件，而 `%LOCALAPPDATA%\CompareStation\settings.json` 的 SHA-256 与 mtime
+  运行前后完全一致；不设覆盖时仍走原默认路径。`check-script-integrity.ps1` 通过（50 个脚本）。
+- **不构成**的结论：这不是 D3D11VA 硬件解码验收（软件路径），素材为合成 `testsrc2`，单源；
+  显示节奏 p95 30 ms 的成因（120 Hz 屏上 60 fps 内容的节拍抖动与 4 个迟到帧组）未进一步拆解。
+- 代码缺陷 backlog：**空**。
+- 需要你决策：门禁是否要纳入软件解码路径（放宽 `allHardware` 断言或分路径门槛）。
+- 下一步候选：① 用同一套夹具测 2/3 源与 H.264 硬件源作为对照（同一会话内 A/B）；② 外壳抽离；
+  ③ 设置隔离已在门禁脚本落地，可推进「夹具素材齐备性」文档化。
+
+## 会话状态（2026-12-01，第七十八批，历史）
 
 - 基线：本轮起点 `05b5368`，当前 `a94b9c3`。
 - 本轮**没有发现产品缺陷**，是一次有意为之的覆盖面/审计轮，结论同样有用（避免下轮重复）。
