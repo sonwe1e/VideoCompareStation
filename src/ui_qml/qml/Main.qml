@@ -2889,6 +2889,20 @@ ApplicationWindow {
         return true;
     }
 
+    // A comparison picture is a display result, not source material: saving it over one of the
+    // sources under review would destroy the file the comparison is judged against. The save
+    // dialog asks the shell before writing; the transactional writer cannot know the session.
+    function comparisonSaveTargetIsReviewedSource(target) {
+        if (!root.controller || !target)
+            return false;
+        const sources = root.controller.sourceUrls || [];
+        for (const source of sources) {
+            if (root.sameFilePath(target, source))
+                return true;
+        }
+        return false;
+    }
+
     function loadFolderComparison() {
         const pairModel = root.folderPairModel;
 
@@ -6352,6 +6366,11 @@ ApplicationWindow {
 
             if (!root.comparisonExportService || !picked || picked.toString().length === 0)
                 return;
+            if (root.comparisonSaveTargetIsReviewedSource(picked)) {
+                root.showActionFeedback(qsTr("请另存为副本：不能覆盖正在比较的源文件。"));
+
+                return;
+            }
             const ok = Boolean(root.comparisonExportService.saveComparison(viewportFrame.comparisonPicture, root.comparisonCaptionLines(), picked));
             root.showActionFeedback(ok ? qsTr("已保存对比图") : qsTr("保存失败：%1").arg(root.comparisonExportService.lastStatus));
         }

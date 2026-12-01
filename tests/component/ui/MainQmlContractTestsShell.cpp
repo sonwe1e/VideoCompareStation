@@ -2000,4 +2000,50 @@ TEST(MainQmlContractTests, StageOverlayCornersStayOnTheThemeScale) {
     }
 }
 
+// Saving a comparison picture writes a display result, not source material: the shell must refuse
+// a target that is one of the sources under review, or the original the comparison is judged
+// against is destroyed by an exported screenshot.
+TEST(MainQmlContractTests, ComparisonSaveRefusesToOverwriteAReviewedSource) {
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const QString sourcePath = directory.filePath(QStringLiteral("reviewed.mp4"));
+    ASSERT_TRUE(writeTestPng(sourcePath));
+
+    WorkspaceHarness harness;
+    ASSERT_TRUE(harness.create()) << harness.error;
+    harness.window->show();
+    harness.settle();
+
+    QVariant accepted;
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+        harness.root.get(),
+        "openMediaFilesSelection",
+        Q_RETURN_ARG(QVariant, accepted),
+        Q_ARG(QVariant, QVariant::fromValue(QVariantList{QUrl::fromLocalFile(sourcePath)}))));
+    ASSERT_TRUE(accepted.toBool());
+    ASSERT_TRUE(
+        succeedPendingVideoOpen(harness, {std::filesystem::path{sourcePath.toStdWString()}}));
+    harness.settle();
+    ASSERT_FALSE(harness.controller->sourceUrls().isEmpty())
+        << "precondition: the committed session names its reviewed sources";
+
+    QVariant protectedResult;
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+        harness.root.get(),
+        "comparisonSaveTargetIsReviewedSource",
+        Q_RETURN_ARG(QVariant, protectedResult),
+        Q_ARG(QVariant, QVariant::fromValue(QUrl::fromLocalFile(sourcePath)))));
+    EXPECT_TRUE(protectedResult.toBool())
+        << "the reviewed source must be refused as a comparison-save target";
+
+    const QString copyPath = directory.filePath(QStringLiteral("comparison.png"));
+    ASSERT_TRUE(QMetaObject::invokeMethod(
+        harness.root.get(),
+        "comparisonSaveTargetIsReviewedSource",
+        Q_RETURN_ARG(QVariant, protectedResult),
+        Q_ARG(QVariant, QVariant::fromValue(QUrl::fromLocalFile(copyPath)))));
+    EXPECT_FALSE(protectedResult.toBool()) << "a normal export target must not be refused";
+    harness.window->close();
+}
+
 } // namespace dvs::ui
