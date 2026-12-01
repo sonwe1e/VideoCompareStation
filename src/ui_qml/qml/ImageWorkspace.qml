@@ -3341,7 +3341,7 @@ Rectangle {
                     objectName: "imageInPlaceBadge"
                     visible: control.canSwitchSingleSource && control.compareMode === 0 && !control.peekActive
                     z: 30
-                    width: Math.min(stageContent.width - 28, inPlaceBadgeContent.implicitWidth + 20)
+                    width: Math.min(stageContent.width - 2 * Theme.spaceGroup, inPlaceBadgeContent.implicitWidth + 20)
                     height: 28
                     radius: Theme.radiusSubtle
                     color: Theme.oscGlass
@@ -3350,7 +3350,9 @@ Rectangle {
                     anchors {
                         top: parent.top
                         right: parent.right
-                        margins: 14
+                        // Same corner inset as every other stage overlay (the video side's readout plate
+                        // and the theme scale): 14 put these badges 2 px deeper than the rest.
+                        margins: Theme.spaceGroup
                     }
 
                     function selectSource(showSecondary) {
@@ -3462,7 +3464,7 @@ Rectangle {
                     objectName: "imagePeekBadge"
                     visible: control.peekActive
                     z: 30
-                    width: Math.min(stageContent.width - 28, peekBadgeContent.implicitWidth + 20)
+                    width: Math.min(stageContent.width - 2 * Theme.spaceGroup, peekBadgeContent.implicitWidth + 20)
                     height: 28
                     radius: Theme.radiusSubtle
                     color: Theme.oscGlass
@@ -3471,7 +3473,9 @@ Rectangle {
                     anchors {
                         top: parent.top
                         right: parent.right
-                        margins: 14
+                        // Same corner inset as every other stage overlay (the video side's readout plate
+                        // and the theme scale): 14 put these badges 2 px deeper than the rest.
+                        margins: Theme.spaceGroup
                     }
 
                     Row {

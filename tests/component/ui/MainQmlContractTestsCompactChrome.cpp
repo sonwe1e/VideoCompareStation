@@ -860,6 +860,10 @@ TEST(MainQmlContractTests, ChromeGeometryAndScreenshotEvidence) {
                     recordItem("image1440", QStringLiteral("imageWorkspaceRoot"), true),
                     recordItem("image1440", QStringLiteral("imageCommandPanel"), true),
                     recordItem("image1440", QStringLiteral("imageStatusBar"), true));
+    // The two floating stage corner badges: their x/y prove which corner inset they use (the
+    // layout keeps them on Theme.spaceGroup).
+    recordItem("image1440", QStringLiteral("imageInPlaceBadge"));
+    recordItem("image1440", QStringLiteral("imagePeekBadge"));
 
     // Every mode capture asserts the controller state, so a screenshot filename always
     // describes the mode the picture actually shows.
