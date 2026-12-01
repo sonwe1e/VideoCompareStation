@@ -104,6 +104,10 @@ private:
     };
 
     [[nodiscard]] std::optional<Request> makeRequest(std::filesystem::path targetPath) const;
+    // Whether the export target is one of the compared source files. The exporter truncates and
+    // rewrites its destination, so exporting onto a source would replace the material under
+    // review with a shortened copy.
+    [[nodiscard]] bool targetsAComparedSource(const std::filesystem::path& targetPath) const;
     [[nodiscard]] std::optional<Request> displayRequest() const;
     void runExport(const Request& request) noexcept;
     // Throwing body isolated so the noexcept worker can convert escapes into failed reports.

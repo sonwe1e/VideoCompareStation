@@ -16,6 +16,16 @@ namespace {
     return QDir::toNativeSeparators(QDir::cleanPath(QString::fromStdWString(path.wstring())));
 }
 
+// Two native paths name the same file when their cleaned spellings match case-insensitively
+// (Windows paths are case-insensitive). Empty paths never match.
+[[nodiscard]] bool sameNativeFile(const std::filesystem::path& first,
+                                  const std::filesystem::path& second) {
+    if (first.empty() || second.empty()) {
+        return false;
+    }
+    return nativePath(first).compare(nativePath(second), Qt::CaseInsensitive) == 0;
+}
+
 [[nodiscard]] application::ClipExportReport
 makeReport(const application::ClipExportRequestId requestId,
            const application::ClipExportOutcome outcome,
@@ -132,6 +142,10 @@ bool ClipExportController::exportRange(const QUrl& target) {
     auto request = makeRequest(target.toLocalFile().toStdWString());
     if (!request.has_value()) {
         setStatus(tr("当前没有可导出的区间：请确认视频会话与入点、出点有效。"));
+        return false;
+    }
+    if (targetsAComparedSource(request->targetPath)) {
+        setStatus(tr("请选择其他位置：不能覆盖正在审查的源视频。"));
         return false;
     }
 
@@ -354,6 +368,19 @@ ClipExportController::makeRequest(std::filesystem::path targetPath) const {
         return std::nullopt;
     }
     return request;
+}
+
+bool ClipExportController::targetsAComparedSource(const std::filesystem::path& targetPath) const {
+    const auto snapshot = dependencies_.snapshot ? dependencies_.snapshot() : nullptr;
+    if (!snapshot || !snapshot->validatedComparison) {
+        return false;
+    }
+    for (const domain::ComparisonSource& source : snapshot->validatedComparison->sources()) {
+        if (sameNativeFile(source.descriptor.normalizedPath, targetPath)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void ClipExportController::setBusy(const bool value) {

@@ -243,6 +243,32 @@ INSTANTIATE_TEST_SUITE_P(Outcomes,
                                          application::ClipExportOutcome::kCanceled,
                                          application::ClipExportOutcome::kFailed));
 
+// An export truncates and rewrites its destination: choosing one of the compared sources would
+// replace the material under review with a shortened copy. The controller must refuse every
+// source of the comparison, not only the canonical timeline master.
+TEST_F(ClipExportControllerTests, RefusesToExportOverAComparedSource) {
+    ClipExportController controller{dependencies()};
+    ASSERT_TRUE(controller.canExport());
+
+    const QUrl master = QUrl::fromLocalFile(QDir::temp().filePath(QStringLiteral("canonical.mp4")));
+    EXPECT_FALSE(controller.exportRange(master));
+    EXPECT_FALSE(controller.busy());
+    EXPECT_TRUE(controller.lastStatus().contains(QStringLiteral("源视频")));
+    EXPECT_EQ(exporter->keyframeCalls.load(), 0);
+
+    const QUrl reference =
+        QUrl::fromLocalFile(QDir::temp().filePath(QStringLiteral("reference.mp4")));
+    EXPECT_FALSE(controller.exportRange(reference));
+    EXPECT_FALSE(controller.busy());
+    EXPECT_EQ(exporter->keyframeCalls.load(), 0);
+    EXPECT_EQ(exporter->performCalls.load(), 0);
+
+    // A normal destination still exports.
+    ASSERT_TRUE(controller.exportRange(target));
+    ASSERT_TRUE(waitForExport(controller));
+    EXPECT_EQ(exporter->performCalls.load(), 1);
+}
+
 TEST_F(ClipExportControllerTests, SourcePathIsEmptyWithoutAnExportableRange) {
     ClipExportController controller{dependencies()};
     snapshot->playbackRangeOut = domain::FrameId{-1};
