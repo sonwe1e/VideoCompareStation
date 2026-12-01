@@ -10,9 +10,11 @@ Item {
     id: pane
 
     required property bool secondary
-    // The wipe overlay that owns the shared draw geometry (drawX/drawY/drawWidth/drawHeight)
-    // and the split.
-    required property Item overlayItem
+    // The wipe overlay that owns the shared draw geometry and the split. It is typed `var`
+    // because the four members this pane reads - drawX/drawY/drawWidth/drawHeight - are the
+    // overlay's own readonly properties, not part of Item, so a typed property cannot describe
+    // the contract and qmllint reports every read as a missing property.
+    required property var overlayItem
     property var imageReview
     property bool pixelGridEnabled
     property var smoothSampling
