@@ -1,13 +1,15 @@
 # 改进候选清单
 
-本会话把可验证的缺陷清空后，剩余工作都需要业主决策或真实机器。下面按“投入 / 风险 / 验证方式”
-列出候选线程，供选择；没有授权前不动工。排序是建议，不是承诺。
+缺陷 backlog 目前为空（本会话又清掉一批：写操作覆盖审查素材的四处保护、图片文件夹自然序、
+恢复药丸 0 宽度、配对行徽标重叠；证据见 `visual-review-backlog.md` 第六十九至八十三批）。
+下面按“投入 / 风险 / 验证方式”列出剩余线程，供选择；没有授权前不动工。排序是建议，不是承诺。
 
-## 1. 拆分 `Main.qml`（7052 行）
+## 1. 拆分 `Main.qml`（6890 行）
 
-- 现状（第八十六批盘点）：顶层块已只剩 6 个 `Loader`（输入对话框、侧栏、图片工作区、导出对话框）
-  和 5 个覆盖层（检查器遮罩、通知栈、恢复药丸、沉浸唤醒条、拖放遮罩），外加菜单与快捷键接线。
-  面板型的大块已经抽完，剩下的主体是外壳绑定逻辑本身。
+- 现状（第八十三批盘点）：本轮已经把三块**被动浮层**抽完——拖放遮罩 `WorkspaceDropOverlay`、
+  瞬态通知通道 `NotificationStack`（四个面板）、演示模式恢复药丸 `ChromeRestorePill`，各自带
+  组件级契约（含 DPI 矩阵）。顶层现在只剩 `Loader`（输入对话框、侧栏、图片工作区、导出对话框）、
+  内联的沉浸唤醒条（27 行，判定为不值得抽）、检查器遮罩，以及菜单/快捷键/拖放接线本身。
 - 目标：把菜单、快捷键、拖放接线拆成独立组件，降低维护成本。
 - 验证：完整 `-TestGroup Ui`（747 项）+ `ui.MainQmlContractTests` 全量；逐条对照 objectName。
 - 风险：高。外壳接线是全应用的中心，回归面最大；且剩下的拆分需要先设计好 API，而不是简单搬移。
@@ -48,26 +50,36 @@
   还慢。时长由 `RUN_SERIAL` 用例主导，提高并行度没有收益，默认 2 是正确的。
 - 可做（收益有限）：只在有人抱怨等待时再缩短单个 UI 用例；不要调并行度。
 
-## 7. 启动延迟剖析（已结案，第八十二批）
+## 7. 启动延迟剖析（已结案，维持现状）
 
 - 结论：**检查器不是启动成本**，不要为它改布局。实测把 `TabbedInspector` 整个换成同几何的
   `Item`（保留 id、visible=false）后，warm 启动 1840 / 1844 ms，与带检查器的 1745 / 1732 ms
   相同（差异在噪声内）。1286 行的构建成本可以忽略，1.7 s 在别处（QML 引擎/样式/字体初始化与首帧）。
 - 已排除：外壳注册（`DVS_DISABLE_SHELL_REGISTRATION=1` 无变化）、GPU 后端
   （`QSG_RHI_BACKEND=software` 无变化）、检查器构建（本批）。
-- 现状记录：`--startup-check` 14–52 ms；GUI 首帧 warm ≈ 1.74 s（冷启动 ≈ 4.1 s）。
+- 现状记录：`CompareStationCli --startup-check` 14–52 ms；GUI 首帧 warm ≈ 1.74 s
+  （三次 4123 / 1745 / 1732 ms，首次含冷缓存；冷启动 ≈ 4.1 s）。
 - 下一步只应在有 profiler 的环境里做；在没有证据前不要再尝试懒加载布局。
 
-- 现状：`CompareStationCli --startup-check` 14–52 ms（核心服务很快），但 GUI 进程从启动到
-  `MainWindowHandle` 非零 warm ≈ 1.74 s（三次：4123 / 1745 / 1732 ms，首次含冷缓存）。
-- 已排除：**外壳注册**（`DVS_DISABLE_SHELL_REGISTRATION=1` 时 1744 / 2355 / 1723 ms，与默认
-  1855 / 1744 / 1733 ms 无差别）与 **GPU 初始化**（`QSG_RHI_BACKEND=software` 1889 / 1768 / 1751 ms，
-  d3d11 1731 / 1770 / 1759 ms，同样无差别）。
-- 剩余：QML 场景构建与首帧。已确认 `TabbedInspector`（1286 行 + 子组件）是**急切实例化**的
-  直接子项（`id: alignmentBar`），默认隐藏却仍参与构建；把它改成 `Loader` 是最大的候选收益。
-  阻碍：`alignmentBar` 的 id 被布局数学引用（改成 `alignmentBar.item` 会在加载前变 null），
-  且合同用例按 objectName 直接寻址检查器条目，需要先加载再断言。收益要先量化，改动需要完整
-  视觉回归，因此留给独立线程。
+## 8. 性能门禁：正式 profile 复跑与软件解码策略（需要业主决策）
+
+- 素材**已可一键置备**（第八十二、八十三批）：`tools/testing/generate-performance-fixtures.ps1`
+  生成 60/120 的 a/b/c、rot90 与 diff 配对，自检并写清单；本机已按 300 s 置备到 `out/performance`
+  （八个文件、24 项自检、CLI 探测帧数精确、diff 契约哈希与文件一致）。
+- 待决策一：是否跑一次正式 `run-performance-gate.ps1` profile（如 `1080p60-2source`，约 5 分钟
+  可见窗口）。跑完才能把「门禁在本机通过」从推断变成事实。
+- 待决策二：门禁通过条件里有 `!allHardware → 失败`，因此**软件解码运行永远 `passed=false`**
+  （且 `failure` 字段为空，容易误读）。已有一次软件解码端到端实测（第七十九批：0 丢帧、
+  speed_ratio 0.9992、解码 4.17 ms），但那是**证据运行**而非门禁通过。若要纳入门禁，需要决定
+  是放宽断言还是为软件路径单开一套门槛。
+- 验证：`DVS_BENCHMARK_SUMMARY` 与 `DVS_PERFORMANCE_RESULT` JSON；素材哈希见 `fixtures.manifest.json`。
+
+## 9. 图形/解码「慢设备」回退路径（需要先有证据）
+
+- 候选：`ID3D11Fence` + `SetEventOnCompletion` 替代当前的 yield 自旋 + 粗等待回退（第七十七批的
+  PERF-01 修复已把 1 ms 定时器量化消掉）。只有在真的出现「fence 等待超过自旋预算」的设备上才有
+  收益；当前 RTX 4090 上 fence 本身 268 µs。
+- 外部条件：慢设备/集显/WARP 环境下的实测证据。
 - 精确清单（第七十八批）：`Main.qml` 里 `alignmentBar` 共 7 处引用——132/133 行的
   `inspectorDocked`/`drawerMode` 读 `alignmentBar.visible`（装载前必须仍可知，应由会话状态或
   Loader 的 visible 提供），5970–5973 的锚点、6063 的右侧锚点、6560 的抽屉锚点、6723 的
