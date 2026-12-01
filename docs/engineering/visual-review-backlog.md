@@ -8,7 +8,35 @@
 发现尚不能直接定性当前版本；**待决策**不构成实现授权。产品取舍见
 [决策登记册](decision-register.md)，代码/测试路由见 [Agent 指南](../agent-guide.md)。
 
-## 会话状态（2026-12-01，第七十一批）
+## 会话状态（2026-12-01，第七十二批）
+
+- 基线：本轮起点 `6be9d1a`，当前 `a4ae4e9`。
+- 本轮修复的真实缺陷（`a4ae4e9`）**图片文件夹对按字典序排列，违反 D-013**：视频文件夹列表与
+  单图游标都用 `NaturalOrder.h` 的自然序，只有图片「配对」模型仍用大小写折叠的 `QString`
+  字典序。帧数据集通常命名 `frame_2 / frame_10 / frame_100`，字典序排成 10、100、2，于是配对
+  列表与「下一对」逐行走查会跳着走，而同一素材的单图游标却按自然序走——同一个产品里两种顺序。
+  改为 `naturalLess`。
+- 同批的配套修复：问题记录里的图片文件夹行号（`rowIndex`）**不是稳定身份**——文件夹增删文件
+  或排序改变都会让行号漂移，旧实现直接按行号打开，会打开错误的一对然后放弃恢复。新增
+  `ImageFolderPairModel::rowForFileNames(left, right)`（大小写不敏感，空名表示该侧缺失），
+  恢复时先用记录的文件名解析行，解析不到才回退到记录行号（保证「文件已不存在」仍以明确失败
+  收场而不是重放到别的一对）。
+- 证据：单测 `MergePairRowsOrdersFrameNumbersNaturally` 在字典序下失败（第 0 行变成 frame_10）；
+  契约用例 `ImageFolderIssueRestoreFindsThePairWhenRowsShift` 先记录第 1 行（frame_10），再加入
+  frame_1 使所有行号后移并重载文件夹，然后恢复——只按行号时打开第 1 行 frame_2 并失败，按文件名
+  解析时到达第 2 行 frame_10。`ui.MainQmlContractTests` + `ui.ImageFolderPairModelTests` +
+  `ui.ImageWorkspaceManual` **221/221**；QML 格式/lint、C++ 格式与 qrc 门禁均通过。
+- **工具教训（第二次踩同类坑）**：变异测试的还原方式决定结论是否可信——上一轮是 `Copy-Item`
+  保留旧 mtime 导致 ninja 不重编，本轮对**未提交**改动用 `git checkout --` 还原，直接把待验证的
+  修复也回滚了（随后按记录重做）。规则：变异前把文件复制到 `out/verification/`，还原用那份副本
+  并刷新 mtime；`git checkout` 只用于已提交内容。
+- 代码缺陷 backlog：**空**。
+- 需要外部条件才能推进：DS-03 真机高对比走查、A11Y-01 读屏器走查、BP-01 套件时长、PERF-01 的
+  软件解码端到端验证（需 Release + 无 D3D11VA 解码器的素材 + 强制软件路径开关）。
+- 下一步候选：① 继续核对「共享约定被局部实现绕过」的地方（D-013 这类：自然序、路径比较、主题
+  token、objectName 契约），本轮脚本可复用；② 外壳抽离；③ P1 组合操作审计。
+
+## 会话状态（2026-12-01，第七十一批，历史）
 
 - 基线：本轮起点 `29523f4`，当前 `cc43ec6`。
 - 本轮修复的真实缺陷（`cc43ec6`）**演示模式的恢复药丸从不绘制**：`chromeRestorePill` 有高度、
