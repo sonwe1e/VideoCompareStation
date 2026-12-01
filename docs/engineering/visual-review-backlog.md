@@ -8,7 +8,32 @@
 发现尚不能直接定性当前版本；**待决策**不构成实现授权。产品取舍见
 [决策登记册](decision-register.md)，代码/测试路由见 [Agent 指南](../agent-guide.md)。
 
-## 会话状态（2026-12-01，第八十八批）
+## 会话状态（2026-12-01，第八十九批）
+
+- 基线：本轮起点 `adc5d5c`，本轮为复核轮（无产品代码改动预期，结论如下）。
+- 可访问性线**收敛**：逐个复核后，只有两处真缺口（这两批已修），其余要么已带锚点，要么**从基类
+  语义继承**。以下是可以直接用的结论，不要再重复审计：
+
+| 控件/组件 | 状态 |
+|---|---|
+| `VcsToolButton`（走带/工具栏按钮） | 有 `Accessible.name`（取自 helpText 或 text）+ description |
+| `ReviewActionButton`（审查动作按钮，含 ROI 缩放步进） | 继承 `Button`：角色 Button、名字取 `text`、可 Tab 聚焦、可被辅助技术按下；自己补了 description |
+| `VcsMenuItem` / 菜单项 | 继承自 Action/`MenuItem`，名字取 text |
+| `ActiveSourceStrip`（视频源条） | 6 处 `Accessible.name`（全画布直看/时间线主源/参考源/管理源/关闭视频等） |
+| `NearbyFramesCard` / `WipeHandle` / `FadeBlendBand` / `InspectorTabButton` | 均有 role+name（StaticText 或按钮语义） |
+| `ImageSourceChip` | 本会话修好（`858f761`）：侧别+文件名+空槽措辞+直看按下动作 |
+| `ChromeRestorePill` | 本会话修好（`0b503fb`）：按钮语义+口播与可见文案同源 |
+| `IssueLogPanel` | 面板内按钮全部是 `VcsToolButton`（有名字），行内容是 `Text`（Qt 默认作为 StaticText 播报）；面板自身的可用性问题由既有 `tst_issue_log_panel.qml` 覆盖（关闭按钮在面板内、状态/错误换行时命令仍在、命令行钉底、行点击只恢复一次、命令绑到各自信号）——正是目标 D 节点名的那几条 |
+| `RoiTripletStrip` | **绘制面**（D3D11 直接采样三个局部窗口），唯一控件是 `ReviewActionButton`，故无需自身可访问元数据 |
+| `ImageTaskTabs` | 溢出与键盘选择已有用例（`test_keyboardSelectionAndOverflow`） |
+
+- 结论：**可访问性方向暂无可继续的实证缺口**；若将来新增"自绘 + 只能看"的交互控件，照
+  D-046/本轮表格的做法补 role+name+pressAction 并加一条锚点。
+- 代码缺陷 backlog：**空**。
+- 需要你决策（连续第五轮）：正式门禁 profile 复跑、门禁是否纳入软件解码路径、启动延迟剖析、
+  J/K/L 新增快捷键、菜单与快捷键接线抽离。**这五项之外，我已找不到不需要外部条件的实证缺口**。
+
+## 会话状态（2026-12-01，第八十八批，历史）
 
 - 基线：本轮起点 `8f7e2ae`，当前 `858f761`。
 - 继续可访问性线，按上一批确认的做法逐个读自绘控件：**`ImageSourceChip`（图片侧源芯片，视频源条
