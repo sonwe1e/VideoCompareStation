@@ -619,6 +619,48 @@ TEST(ImageEditControllerTests, SaveCopyRefusesToOverwriteTheSourceFile) {
     EXPECT_TRUE(controller.lastStatus().contains(QStringLiteral("副本")));
 }
 
+TEST(ImageEditControllerTests, SaveCopyRefusesToOverwriteTheComparisonPartner) {
+    ImageEditController controller;
+    setSource(controller, cornerImage(10, 10));
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const QString sourcePath = directory.filePath(QStringLiteral("a.png"));
+    const QString partnerPath = directory.filePath(QStringLiteral("b.png"));
+    const QString copyPath = directory.filePath(QStringLiteral("a_edit.png"));
+    ASSERT_TRUE(
+        controller.beginSession(2, QStringLiteral("a.png"), QUrl::fromLocalFile(sourcePath)));
+    controller.setProtectedSourcePaths({partnerPath});
+    ASSERT_TRUE(controller.cropToImageRect(0, 0, 5, 5));
+
+    // The partner side is review material too: overwriting it would destroy the file the
+    // comparison is judged against, exactly like overwriting the edited side's own source.
+    EXPECT_FALSE(controller.saveCopy(QUrl::fromLocalFile(partnerPath), false, QColor(Qt::white)));
+    EXPECT_FALSE(QFileInfo::exists(partnerPath));
+    EXPECT_TRUE(controller.lastStatus().contains(QStringLiteral("副本")));
+
+    // The protection does not block a real copy elsewhere.
+    EXPECT_TRUE(controller.saveCopy(QUrl::fromLocalFile(copyPath), false, QColor(Qt::white)));
+    EXPECT_TRUE(QFileInfo::exists(copyPath));
+}
+
+TEST(ImageEditControllerTests, BeginningASessionClearsThePreviousPartnerProtection) {
+    ImageEditController controller;
+    setSource(controller, cornerImage(10, 10));
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const QString sourcePath = directory.filePath(QStringLiteral("a.png"));
+    const QString partnerPath = directory.filePath(QStringLiteral("b.png"));
+    ASSERT_TRUE(
+        controller.beginSession(2, QStringLiteral("a.png"), QUrl::fromLocalFile(sourcePath)));
+    controller.setProtectedSourcePaths({partnerPath});
+
+    // A new session owns its own protection list; the previous session's partner must not
+    // linger (the workspace declares the new partner right after beginSession).
+    ASSERT_TRUE(
+        controller.beginSession(2, QStringLiteral("a.png"), QUrl::fromLocalFile(sourcePath)));
+    EXPECT_TRUE(controller.saveCopy(QUrl::fromLocalFile(partnerPath), false, QColor(Qt::white)));
+}
+
 TEST(ImageEditControllerTests, EndSessionDropsTheWorkingCopyAndTheOriginalStaysReadable) {
     ImageEditController controller;
     const QImage source = cornerImage(18, 9);

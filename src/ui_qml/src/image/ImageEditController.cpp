@@ -751,6 +751,7 @@ public:
     bool editingVisible = false;
     QString label;
     QString sourcePath;
+    QStringList protectedSourcePaths;
     int revision = 0;
     QString status;
     History history;
@@ -1141,6 +1142,9 @@ bool ImageEditController::beginSession(const int slot,
     impl_->editingVisible = true;
     impl_->label = label;
     impl_->sourcePath = sourceUrl.isLocalFile() ? sourceUrl.toLocalFile() : sourceUrl.toString();
+    // The partner-side protection belongs to the session the caller is starting; it must never
+    // survive into the next one.
+    impl_->protectedSourcePaths.clear();
     impl_->history.clear();
     // A fresh session starts from the user's configured depth, not from whatever the byte
     // budget shrank it to during the previous image.
@@ -1186,6 +1190,7 @@ void ImageEditController::endSession() {
     impl_->editingVisible = false;
     impl_->label.clear();
     impl_->sourcePath.clear();
+    impl_->protectedSourcePaths.clear();
     // A session can end mid-stroke (workspace closed); the stroke preview buffer must not
     // outlive it.
     impl_->strokeOpen = false;
@@ -1850,6 +1855,15 @@ QString ImageEditController::editedImageUrl() const {
     return QStringLiteral("image://dvs-edit/%1").arg(impl_->revision);
 }
 
+void ImageEditController::setProtectedSourcePaths(const QStringList& paths) {
+    impl_->protectedSourcePaths.clear();
+    for (const QString& path : paths) {
+        if (!path.isEmpty()) {
+            impl_->protectedSourcePaths.push_back(path);
+        }
+    }
+}
+
 bool ImageEditController::saveCopy(const QUrl& target,
                                    const bool flattenAlpha,
                                    const QColor& background,
@@ -1863,14 +1877,25 @@ bool ImageEditController::saveCopy(const QUrl& target,
         setStatus(tr("未选择保存位置。"));
         return false;
     }
-    // Edits always land in a copy: overwriting the source would silently destroy the
-    // material the comparison still refers to.
-    if (!impl_->sourcePath.isEmpty()) {
-        const QString sourceAbsolute = QFileInfo{impl_->sourcePath}.absoluteFilePath();
-        const QString targetAbsolute = QFileInfo{path}.absoluteFilePath();
-        if (!sourceAbsolute.isEmpty() &&
-            sourceAbsolute.compare(targetAbsolute, Qt::CaseInsensitive) == 0) {
-            setStatus(tr("请另存为副本：原图保持不变。"));
+    // Edits always land in a copy: overwriting a review source would silently destroy the
+    // material the comparison still refers to. Both the session's own source and the partner
+    // side the caller declared are protected.
+    const QString targetAbsolute = QFileInfo{path}.absoluteFilePath();
+    const auto isProtectedSource = [&targetAbsolute](const QString& candidate) {
+        if (candidate.isEmpty() || targetAbsolute.isEmpty()) {
+            return false;
+        }
+        const QString candidateAbsolute = QFileInfo{candidate}.absoluteFilePath();
+        return !candidateAbsolute.isEmpty() &&
+               candidateAbsolute.compare(targetAbsolute, Qt::CaseInsensitive) == 0;
+    };
+    if (isProtectedSource(impl_->sourcePath)) {
+        setStatus(tr("请另存为副本：原图保持不变。"));
+        return false;
+    }
+    for (const QString& protectedPath : impl_->protectedSourcePaths) {
+        if (isProtectedSource(protectedPath)) {
+            setStatus(tr("请另存为副本：比较中的原图保持不变。"));
             return false;
         }
     }

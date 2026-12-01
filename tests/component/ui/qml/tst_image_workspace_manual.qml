@@ -81,6 +81,8 @@ Item {
         property bool smartSegmentAvailable: false
         property string lastStatus: ""
         property string editedImageUrl: root.tinyPng
+        // The partner list the workspace declares after each session starts (save protection).
+        property var protectedSourcePaths: []
 
         function beginSession(slot, path, url) {
             sourceSlot = slot;
@@ -91,6 +93,9 @@ Item {
         function endSession() {
             active = false;
             sourceSlot = -1;
+        }
+        function setProtectedSourcePaths(paths) {
+            protectedSourcePaths = paths;
         }
         function saveCopy(target, flattenAlpha, background, quality) {
             lastSaveArgs = {
@@ -1955,6 +1960,26 @@ Item {
         // tab stop, role/name/press action, Return/Enter/Space activation, and the 2 px
         // Theme.focus ring. The hover MouseArea never takes focus, so `activeFocus` can only
         // arrive through Tab and a pointer click cannot leave a stale ring behind.
+
+        // A saved copy must not overwrite the partner side of the comparison: the workspace
+        // declares the committed partner to the edit controller right after the session starts.
+        function test_edit_session_protects_the_partner_source_from_save_copy() {
+            verify(fixture.openStandardPair());
+            const primary = String(imageReview.primaryPath);
+            const secondary = String(imageReview.secondaryPath);
+            verify(primary.length > 0 && secondary.length > 0, "precondition: both sides are committed");
+            imageEditMock.protectedSourcePaths = [];
+            workspace.imageEdit = imageEditMock;
+
+            verify(workspace.beginImageEdit());
+            tryCompare(workspace, "editModeActive", true);
+            const expectedPartner = workspace.editDisplayedSlot() === 3 ? primary : secondary;
+            compare(imageEditMock.protectedSourcePaths.length, 1);
+            compare(imageEditMock.protectedSourcePaths[0], expectedPartner);
+
+            workspace.finishImageEdit();
+            workspace.imageEdit = null;
+        }
 
         function armCropActionBar() {
             verify(fixture.openStandardPair());

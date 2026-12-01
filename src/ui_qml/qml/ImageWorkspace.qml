@@ -983,7 +983,15 @@ Rectangle {
         const slot = control.editDisplayedSlot();
         const path = slot === 3 ? control.imageReview.secondaryPath : control.imageReview.primaryPath;
         control.cropSelection = null;
-        return Boolean(imageEdit.beginSession(slot, String(path || ""), String(path || "")));
+        const started = Boolean(imageEdit.beginSession(slot, String(path || ""), String(path || "")));
+
+        if (started && control.imageReview) {
+            // The partner side is review material too: a saved copy must not overwrite it.
+            const partnerPath = slot === 3 ? control.imageReview.primaryPath : control.imageReview.secondaryPath;
+            imageEdit.setProtectedSourcePaths(partnerPath && String(partnerPath).length > 0 ? [String(partnerPath)] : []);
+        }
+
+        return started;
     }
 
     function finishImageEdit() {

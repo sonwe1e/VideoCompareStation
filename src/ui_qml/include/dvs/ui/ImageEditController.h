@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QRect>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 
 #include <functional>
@@ -108,6 +109,11 @@ public:
     // Starts an edit session from the committed original of the given display slot. The
     // original buffer is copied once and never modified; all tools work on the copy.
     Q_INVOKABLE bool beginSession(int slot, const QString& label, const QUrl& sourceUrl);
+    // Other review sources the active comparison still refers to (the partner side). Saving a
+    // copy must not overwrite them either: the argument that protects the session's own source -
+    // overwriting would destroy material the comparison is judged against - applies to the
+    // partner too. Cleared by beginSession() and endSession(); local paths, empty entries ignored.
+    Q_INVOKABLE void setProtectedSourcePaths(const QStringList& paths);
     // Explicit discard/clean teardown only. Returning to review uses editingVisible=false
     // and keeps the working copy and history; callers must confirm discarding dirty work.
     Q_INVOKABLE void endSession();
