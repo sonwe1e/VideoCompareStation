@@ -25,6 +25,12 @@ param(
     [ValidateRange(0, 60)]
     [int]$MarginSeconds = 5,
 
+    # x264 quality. CRF 20 is near-lossless for this synthetic source (~11 Mbps at 1080p60), which
+    # is a stress ceiling rather than typical review footage; CRF 26 lands near 4.6 Mbps and is the
+    # set the gate's 0.5% drop budget should be measured on.
+    [ValidateRange(0, 51)]
+    [int]$Crf = 20,
+
     [switch]$SkipDiffPair
 )
 
@@ -77,7 +83,7 @@ function New-FixtureClip {
     $gop = 2 * $Rate
     Invoke-Ffmpeg -What $Name -Arguments @(
         '-f', 'lavfi', '-i', $source,
-        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', "$Crf", '-pix_fmt', 'yuv420p',
         '-g', "$gop", '-keyint_min', "$gop", '-sc_threshold', '0', '-an',
         $path
     )
@@ -230,6 +236,7 @@ $document = [pscustomobject]@{
     ffmpeg        = (& $Ffmpeg -hide_banner -version | Select-Object -First 1)
     durationSeconds = $DurationSeconds
     marginSeconds = $MarginSeconds
+    crf = $Crf
     note          = 'Hashes describe this local FFmpeg build; regenerate on the runner that measures.'
     fixtures      = $script:manifest
 }
