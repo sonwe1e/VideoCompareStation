@@ -6926,6 +6926,10 @@ ApplicationWindow {
         visible: !root.chromeVisible
         z: 980
         height: 32
+        // The capsule wraps its text: without an explicit width a Rectangle stays 0 px wide, so
+        // the glass background and border painted nothing and the centred text floated at the
+        // window's top edge with no pill behind it.
+        width: restoreRow.implicitWidth + Theme.spaceSection * 2
         radius: 16
         color: restorePillHover.hovered ? Theme.oscGlassHover : Theme.oscGlass
         border.color: Theme.oscBorder
@@ -6957,6 +6961,8 @@ ApplicationWindow {
         }
 
         Row {
+            id: restoreRow
+
             spacing: 7
             anchors.centerIn: parent
 

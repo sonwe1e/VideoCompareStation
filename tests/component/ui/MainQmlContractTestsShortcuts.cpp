@@ -324,6 +324,19 @@ TEST(MainQmlContractTests, HTogglesChromeTabNavigatesAndTAlternatesTheActualPair
         harness.root->findChild<QQuickItem*>(QStringLiteral("chromeRestorePill"));
     ASSERT_NE(restorePill, nullptr);
     EXPECT_TRUE(restorePill->isVisible());
+    // The pill is a capsule with a glass background and a border: a zero-width rectangle still
+    // exposes its centred text but paints no pill at all, which is how it shipped before this
+    // assertion existed.
+    EXPECT_GE(restorePill->width(), 1.0) << "the restore pill has no area to paint";
+    QQuickItem* pillContentRow = nullptr;
+    for (QQuickItem* const child : restorePill->childItems()) {
+        if (child->inherits("QQuickRow")) {
+            pillContentRow = child;
+        }
+    }
+    ASSERT_NE(pillContentRow, nullptr) << "the restore pill lost its content row";
+    EXPECT_GE(restorePill->width(), pillContentRow->implicitWidth())
+        << "the pill background must cover its content";
     QString pillText;
     const QList<QQuickItem*> pillChildren = restorePill->findChildren<QQuickItem*>();
     for (const QQuickItem* const child : pillChildren) {
