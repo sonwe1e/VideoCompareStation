@@ -8,7 +8,45 @@
 发现尚不能直接定性当前版本；**待决策**不构成实现授权。产品取舍见
 [决策登记册](decision-register.md)，代码/测试路由见 [Agent 指南](../agent-guide.md)。
 
-## 会话状态（2026-12-01，第九十二批）
+## 会话状态（2026-12-02，UI 精修第一批：设计令牌与实际用量的差距审计）
+
+- 目标已切换为**系统性 UI 设计精修**。本轮按目标要求先做**全局审计**（不孤立改单个组件），下面是
+  可复现的量化结果，作为后续每一步的依据。
+- 设计令牌来源：`src/ui_qml/qml/Theme.qml` → `VcsTheme.js`（单一来源）。
+  - 间距刻度：`spaceNone 0`、`spaceMicro 4`、`spaceMain 8`、`spaceGroup 12`、`spaceSection 16`；
+  - 圆角刻度：`radiusMicro 4`、`radiusSubtle 6`、`radiusSmall 8`、`radiusMedium 10`、`radiusLarge 12`、
+    `radiusCard 18`、`radiusPill 999`；
+  - 字号：10/12/14 等十余档；行高、控件高度（`barRowHeight 40`、`playButtonHeight 40/44`、
+    `controlStripMinHeight 64/MaxHeight 80`）均在令牌内。
+- **实际用量 vs 刻度**（扫 `src/ui_qml/qml/*.qml` 的字面量，排除经 `Theme.*` 的引用）：
+
+| 类别 | 字面量处数 | 刻度外的值（次数） |
+|---|---|---|
+| `font.pixelSize` | **0** | 无——字号已完全令牌化 |
+| `spacing` | 83 | **6（23）**、**10（12）**、2（11）、7（5）、14（3） |
+| `radius` | 47 | **3（17）**、**2（17）**、5（4）、1（3）、7（2） |
+| `margins`/四边 margin | 24 | 10（9）、2（3） |
+
+- 字面量最多的文件（后续优先处理）：`ImageWorkspace.qml 21`、`TabbedInspector.qml 14`、
+  `ImageEditDialogs.qml 11`、`NearbyFramesCard.qml 11`、`ComparisonViewport.qml 11`、
+  `SampleExportDialog.qml 11`、`ImageViewport.qml 10`。
+- 圆角小值的分布（42 处，id 取自最近的 `id:`）：`sourceBadge`/`epochBadge`/`toggleHover`/
+  `peakMarker` 为 3，`coordCardRow`/`loopSeamTagRect` 为 2，`CropHandle` 四处为 2，`statusOverlay`/`FadeBlendBand` 为 7，`DropConfirmationDialog`/`ImageEditDialogs`/`ImageWorkspace` 为 5。
+  **这些不是同一类元素**（徽标、时间线标记、裁剪手柄、面板），不能统一成一个值——手柄需要"接近方
+  形"、徽标需要"略圆"，属于不同的视觉类别。因此**先定类别再定值**，不做全局替换。
+- 结论与下一步（未执行，需证据）：
+  1. 间距 6 用了 23 次（比 `spaceGroup` 还多），说明产品的真实节奏里缺一档"紧"；下一步要么在规范里
+     补 `spaceTight 6` 并让这 23 处改用令牌（零视觉变化），要么把它归并到 4/8（有视觉变化，需前后
+     截图）。**先量化 chrome 预算**再决定，避免为一致而一致；
+  2. 主要工作区的 **chrome 占高比与画布利用率**必须实测（视频/图片、正常与最小窗口），这是目标里
+     "突出画面本身"的客观指标，也是挑"哪一条栏最该瘦身"的依据；
+  3. 任何有视觉变化的改动都要按目标要求生成**统一条件下的前后截图**留给你人工审查，我不能代替你
+     判断美观。
+- 环境说明：截图与运行时几何需要一次可见运行（渲染前后各一次），届时我会明确说明这是可见运行。
+- 代码缺陷 backlog：**空**；全量 1692/1692、完整 clang-tidy、QML/qrc/脚本门禁通过；远端 `main`
+  已同步 `a7902ee`。
+
+## 会话状态（2026-12-01，第九十二批，历史）
 
 - 基线：本轮起点 `e285cd4`，当前 `93bb000`。本轮只补运维文档（`93bb000`）：把「素材质量决定门禁
   含义」写进 `real-environment-verification.md`（CRF↔码率阶梯、验收用 3–8 Mbps 即 `-Crf 26` 附近、
