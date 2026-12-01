@@ -1,5 +1,6 @@
 #include "dvs/ui/IssueLogController.h"
 
+#include "dvs/application/MediaPaths.h"
 #include "dvs/ui/ImageFolderPairModel.h"
 #include "dvs/ui/ReviewController.h"
 #include "dvs/ui/ReviewPreferencesController.h"
@@ -379,6 +380,16 @@ bool IssueLogController::saveIssues(const QUrl& fileUrl) {
     records.reserve(issues_.size());
     for (const StoredIssue& issue : issues_) {
         records.push_back(issue.record);
+    }
+    // The log is JSON. A media extension means the save dialog was pointed at footage - possibly a
+    // source the session is reviewing - and writing the log there would replace it with text. The
+    // per-session guards compare against the sources that are open; this one also keeps a media
+    // file that merely shares the dialog's folder from being overwritten.
+    if (!target.empty() &&
+        (application::isVideoPath(target) || application::isStillImagePath(target))) {
+        setStatus(QStringLiteral("不能保存到媒体文件"),
+                  QStringLiteral("请选择 .json 文件：写入会把视频或图片替换成文本。"));
+        return false;
     }
     std::string error;
     if (!repository_->save(target, records, &error)) {

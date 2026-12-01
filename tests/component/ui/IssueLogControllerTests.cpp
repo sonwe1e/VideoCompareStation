@@ -158,6 +158,32 @@ TEST_F(IssueLogControllerTests, SavesAndReloadsManualIssueLog) {
     EXPECT_FALSE(issue.value(QStringLiteral("hasValidPresentation")).toBool());
 }
 
+// The log is JSON: pointing the save dialog at footage would replace the video or picture with
+// text, so the controller refuses media extensions regardless of which sources are open.
+TEST_F(IssueLogControllerTests, RefusesToSaveTheLogOverAMediaFile) {
+    ImageReviewController image;
+    controller_->setImageController(&image);
+    controller_->setWorkspaceMode(QStringLiteral("image"));
+    ASSERT_TRUE(controller_->captureCurrentIssue(QStringLiteral("note-media")));
+
+    const QString videoPath = tempDir_.path() + QStringLiteral("/reviewed.mp4");
+    ASSERT_TRUE(writeFile(videoPath));
+    const qint64 videoBytes = QFileInfo{videoPath}.size();
+    EXPECT_FALSE(controller_->saveIssues(QUrl::fromLocalFile(videoPath)));
+    EXPECT_TRUE(controller_->statusText().contains(QStringLiteral("媒体文件")));
+    EXPECT_EQ(QFileInfo{videoPath}.size(), videoBytes) << "the source must be left untouched";
+
+    const QString imagePath = tempDir_.path() + QStringLiteral("/reviewed.png");
+    ASSERT_TRUE(writeFile(imagePath));
+    EXPECT_FALSE(controller_->saveIssues(QUrl::fromLocalFile(imagePath)));
+    EXPECT_EQ(QFileInfo{imagePath}.size(), 7) << "the picture must be left untouched";
+
+    // A JSON target still saves, so the guard is not refusing every destination.
+    ASSERT_TRUE(controller_->saveIssues(
+        QUrl::fromLocalFile(tempDir_.path() + QStringLiteral("/issues.json"))));
+    EXPECT_TRUE(controller_->statusText().contains(QStringLiteral("已保存")));
+}
+
 TEST_F(IssueLogControllerTests, CapturesPerSideFramePtsAndMappingFromCommittedSnapshot) {
     ensureCoreApplication();
     const QString pathA = tempDir_.path() + QStringLiteral("/a.mp4");
