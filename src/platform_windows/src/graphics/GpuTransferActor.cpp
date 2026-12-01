@@ -702,6 +702,15 @@ private:
     complete.assign(sources.size(), 0U);
     std::size_t completeCount = 0U;
 
+    // Fence completion normally lands well under a millisecond, but a 1 ms sleep - and the
+    // condition-variable wait in waitBrieflyOrCancelled() - is quantized to the Windows system
+    // timer. The PERF-01 upload benchmark measured that quantum at ~15.3 ms and the fence itself
+    // at ~0.27 ms, so polling with the coarse wait made every CPU-uploaded frame set wait a full
+    // timer tick before it could publish: ~12.9 ms per 1080p pair, 77% of a 60 fps frame. Spin
+    // briefly first - this worker has nothing else to run - and keep the cancellable coarse wait
+    // as the fallback for a device that really is slow.
+    constexpr auto kFenceSpinBudget = 1ms;
+    const auto spinStarted = std::chrono::steady_clock::now();
     while (completeCount < sources.size()) {
         if (!isTaskCurrent(state, taskContext)) {
             return UploadResult{.kind = UploadResultKind::Cancelled};
@@ -739,8 +748,12 @@ private:
             return UploadResult{.kind = UploadResultKind::Failed};
         }
 
-        if (completeCount < sources.size() && waitBrieflyOrCancelled(state, taskContext)) {
-            return UploadResult{.kind = UploadResultKind::Cancelled};
+        if (completeCount < sources.size()) {
+            if (std::chrono::steady_clock::now() - spinStarted < kFenceSpinBudget) {
+                std::this_thread::yield();
+            } else if (waitBrieflyOrCancelled(state, taskContext)) {
+                return UploadResult{.kind = UploadResultKind::Cancelled};
+            }
         }
     }
 
