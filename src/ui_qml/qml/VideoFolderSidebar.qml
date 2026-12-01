@@ -318,7 +318,7 @@ Rectangle {
                 visible: row.fileIsImage
                 width: 24
                 height: 16
-                radius: 3
+                radius: Theme.radiusTag
                 anchors.left: parent.left
                 anchors.leftMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
@@ -444,7 +444,7 @@ Rectangle {
                 visible: recentRow.contextIsImage
                 width: 24
                 height: 16
-                radius: 3
+                radius: Theme.radiusTag
                 anchors.left: parent.left
                 anchors.leftMargin: 10
                 anchors.verticalCenter: parent.verticalCenter

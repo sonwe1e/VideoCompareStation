@@ -67,7 +67,7 @@ Rectangle {
             Rectangle {
                 width: 6
                 height: 6
-                radius: 3
+                radius: Theme.radiusTag
                 color: Theme.accent
                 anchors.verticalCenter: parent.verticalCenter
                 visible: !control.hasThumbnail

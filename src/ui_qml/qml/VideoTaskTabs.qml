@@ -210,7 +210,7 @@ Item {
                 visible: Boolean(tabItem.modelData.comparison)
                 width: badgeText.implicitWidth + 10
                 height: 16
-                radius: 8
+                radius: Theme.radiusSmall
                 color: Theme.controlHover
                 anchors {
                     right: tabCloseArea.left

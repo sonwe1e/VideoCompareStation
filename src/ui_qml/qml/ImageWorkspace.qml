@@ -4145,7 +4145,7 @@ Rectangle {
                         visible: control.hasPair
                         width: Math.min(fadeIdentityText.implicitWidth + 16, Math.max(200, fadeOverlay.width - 60))
                         height: fadeIdentityText.implicitHeight + 10
-                        radius: 5
+                        radius: Theme.radiusCardSmall
                         color: Theme.stageLabel
                         border.width: 1
                         border.color: Theme.stageLabelBorder
@@ -4635,7 +4635,7 @@ Rectangle {
                                 Rectangle {
                                     width: 10
                                     height: 10
-                                    radius: 5
+                                    radius: Theme.radiusCardSmall
                                     // Full strength: the swatch previews the exact colour the brush paints.
                                     color: control.brushColor
                                     border.width: 1

@@ -114,14 +114,14 @@ Row {
             height: imageFadeSlider.horizontal ? implicitHeight : imageFadeSlider.availableHeight
             implicitWidth: 200
             implicitHeight: 6
-            radius: 3
+            radius: Theme.radiusTag
             color: Theme.menuBorder
 
             Rectangle {
                 y: imageFadeSlider.horizontal ? 0 : imageFadeSlider.visualPosition * parent.height
                 width: imageFadeSlider.horizontal ? imageFadeSlider.position * parent.width : 6
                 height: imageFadeSlider.horizontal ? 6 : imageFadeSlider.visualPosition * parent.height
-                radius: 3
+                radius: Theme.radiusTag
                 color: Theme.accent
             }
         }
@@ -131,7 +131,7 @@ Row {
             y: imageFadeSlider.topPadding + imageFadeSlider.availableHeight / 2 - height / 2
             implicitWidth: 14
             implicitHeight: 14
-            radius: 7
+            radius: Theme.radiusOverlay
             color: imageFadeSlider.pressed ? Theme.accent : Theme.primaryText
             border.width: FocusRing.keyboardFocusRing(imageFadeSlider) ? 2 : 1
             border.color: FocusRing.keyboardFocusRing(imageFadeSlider) ? Theme.focus : Theme.border

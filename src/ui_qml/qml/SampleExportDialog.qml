@@ -435,7 +435,7 @@ Item {
                                 Rectangle {
                                     width: 16
                                     height: 16
-                                    radius: 3
+                                    radius: Theme.radiusTag
                                     color: control.cropToRoi ? Theme.accentFill : Theme.panel
                                     border.width: 1
                                     border.color: control.cropToRoi ? Theme.accent : Theme.controlBorder
@@ -496,14 +496,14 @@ Item {
                                 Rectangle {
                                     width: parent.width - 50
                                     height: 6
-                                    radius: 3
+                                    radius: Theme.radiusTag
                                     color: Theme.panel
                                     anchors.verticalCenter: parent.verticalCenter
 
                                     Rectangle {
                                         width: parent.width * control.progress
                                         height: parent.height
-                                        radius: 3
+                                        radius: Theme.radiusTag
                                         color: Theme.accent
                                     }
                                 }

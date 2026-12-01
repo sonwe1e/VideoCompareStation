@@ -59,13 +59,13 @@ Item {
         anchors.centerIn: parent
         width: 18
         height: 4
-        radius: 2
+        radius: Theme.radiusNano
         color: Theme.cropHandle
 
         Rectangle {
             anchors.fill: parent
             anchors.margins: -1
-            radius: 2
+            radius: Theme.radiusNano
             z: -1
             color: "transparent"
             border.color: Theme.cropHandleHalo
@@ -79,13 +79,13 @@ Item {
         anchors.centerIn: parent
         width: 4
         height: 18
-        radius: 2
+        radius: Theme.radiusNano
         color: Theme.cropHandle
 
         Rectangle {
             anchors.fill: parent
             anchors.margins: -1
-            radius: 2
+            radius: Theme.radiusNano
             z: -1
             color: "transparent"
             border.color: Theme.cropHandleHalo

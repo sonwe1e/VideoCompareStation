@@ -257,7 +257,7 @@ Rectangle {
                 color: Theme.warningPanel
                 border.color: Theme.warningBorder
                 border.width: 1
-                radius: 3
+                radius: Theme.radiusTag
                 Layout.alignment: Qt.AlignVCenter
 
                 Text {
@@ -392,7 +392,7 @@ Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: parent.width - 4
                         height: Math.max(24, cellRect.height - 61)
-                        radius: 3
+                        radius: Theme.radiusTag
                         color: Theme.thumbnailWell
                         clip: true
 
@@ -428,7 +428,7 @@ Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: parent.width - 4
                         height: 18
-                        radius: 3
+                        radius: Theme.radiusTag
                         color: {
                             if (cellRect.cellKind === "generated")
                                 return Theme.controlChecked;
@@ -482,7 +482,7 @@ Rectangle {
                             visible: cellRect.isAnchor
                             width: anchorTag.implicitWidth + 6
                             height: 14
-                            radius: 2
+                            radius: Theme.radiusNano
                             color: Theme.accentFill
 
                             Text {
@@ -502,7 +502,7 @@ Rectangle {
                             visible: cellRect.isSeam
                             width: seamTag.implicitWidth + 6
                             height: 14
-                            radius: 2
+                            radius: Theme.radiusNano
                             // The seam tag marks where a loop restarts, which a screen reader cannot infer.
                             Accessible.role: Accessible.StaticText
                             Accessible.name: seamTag.text

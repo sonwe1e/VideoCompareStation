@@ -185,7 +185,7 @@ Popup {
                                 Rectangle {
                                     width: 24
                                     height: 24
-                                    radius: 5
+                                    radius: Theme.radiusCardSmall
                                     color: Theme.sourceBackground(droppedRow.index)
                                     border.width: 1
                                     border.color: Theme.sourceBorder(droppedRow.index)

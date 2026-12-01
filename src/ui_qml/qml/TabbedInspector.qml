@@ -187,7 +187,7 @@ Rectangle {
             Rectangle {
                 visible: darkTabButton.checked
                 height: 2
-                radius: 1
+                radius: Theme.radiusHairline
                 color: Theme.accent
                 anchors {
                     left: parent.left
@@ -730,14 +730,14 @@ Rectangle {
                                 height: wipeSlider.horizontal ? implicitHeight : wipeSlider.availableHeight
                                 implicitWidth: 200
                                 implicitHeight: 4
-                                radius: 2
+                                radius: Theme.radiusNano
                                 color: Theme.menuBorder
 
                                 Rectangle {
                                     y: wipeSlider.horizontal ? 0 : wipeSlider.visualPosition * parent.height
                                     width: wipeSlider.horizontal ? wipeSlider.position * parent.width : 4
                                     height: wipeSlider.horizontal ? 4 : wipeSlider.position * parent.height
-                                    radius: 2
+                                    radius: Theme.radiusNano
                                     color: Theme.accent
                                 }
                             }
@@ -915,7 +915,7 @@ Rectangle {
                                         objectName: "timelineMarkerLegendSwatch-" + legendEntry.modelData.kind
                                         width: 10
                                         height: 10
-                                        radius: 2
+                                        radius: Theme.radiusNano
                                         anchors.verticalCenter: parent.verticalCenter
                                         // Share the timeline renderer's mapping, including its neutral fallback.
                                         color: Theme.timelineMarkerColor(legendEntry.modelData.kind)

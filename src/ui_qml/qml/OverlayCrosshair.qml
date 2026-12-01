@@ -75,7 +75,7 @@ Item {
         y: Math.round(crosshair.targetY - 2)
         width: 4
         height: 4
-        radius: 2
+        radius: Theme.radiusNano
         color: Theme.probePip
     }
 
@@ -101,7 +101,7 @@ Item {
                 visible: crosshair.verbose && crosshair.cardSample !== null
                 width: 14
                 height: 14
-                radius: 2
+                radius: Theme.radiusNano
                 color: crosshair.cardSample ? Qt.rgba(crosshair.cardSample.r / 255, crosshair.cardSample.g / 255, crosshair.cardSample.b / 255, 1) : "transparent"
                 border.width: 1
                 border.color: Theme.probe

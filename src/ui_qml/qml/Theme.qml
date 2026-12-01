@@ -116,6 +116,12 @@ QtObject {
     readonly property var markerOther: Base.markerOther
     readonly property var keycap: Base.keycap
     readonly property var keycapBorder: Base.keycapBorder
+    // Micro scale (below radiusMicro): small chrome whose radius tracks its own height.
+    readonly property var radiusHairline: Base.radiusHairline
+    readonly property var radiusNano: Base.radiusNano
+    readonly property var radiusTag: Base.radiusTag
+    readonly property var radiusCardSmall: Base.radiusCardSmall
+    readonly property var radiusOverlay: Base.radiusOverlay
     readonly property var radiusMicro: Base.radiusMicro
     readonly property var radiusSubtle: Base.radiusSubtle
     readonly property var radiusSmall: Base.radiusSmall

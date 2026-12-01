@@ -74,7 +74,7 @@ Rectangle {
             visible: badge.dotVisible && badge.glyph.length === 0
             width: 6
             height: 6
-            radius: 3
+            radius: Theme.radiusTag
             color: badge.dotHollow ? "transparent" : badge.dotColor
             border.width: badge.dotHollow ? 1 : 0
             border.color: badge.dotColor

@@ -111,7 +111,7 @@ MenuItem {
             visible: control.radioIndicator && control.checked
             width: 6
             height: 6
-            radius: 3
+            radius: Theme.radiusTag
             color: control.checkColor
             anchors.centerIn: parent
         }

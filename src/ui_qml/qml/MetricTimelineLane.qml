@@ -86,7 +86,7 @@ Item {
                 anchors.fill: parent
                 anchors.margins: -3
                 color: "transparent"
-                radius: 3
+                radius: Theme.radiusTag
                 border.width: laneToggle.activeFocus ? 2 : 0
                 border.color: Theme.focus
             }
@@ -188,7 +188,7 @@ Item {
 
                 width: 6
                 height: 6
-                radius: 3
+                radius: Theme.radiusTag
                 x: Math.max(0, Math.min(curveArea.width - width, markerX))
                 y: 1
                 // Same data colour as the curve so a peak marker reads as "this point of the

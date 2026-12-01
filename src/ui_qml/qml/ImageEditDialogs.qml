@@ -124,7 +124,7 @@ Item {
         }
 
         background: Rectangle {
-            radius: 5
+            radius: Theme.radiusCardSmall
             color: Theme.control
             // DS-01/DS-02: the U12 keyboard-only ring through the shared predicate. An
             // editable SpinBox forwards focus to its editor, where the control's own

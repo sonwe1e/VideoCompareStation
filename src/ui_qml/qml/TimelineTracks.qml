@@ -266,7 +266,7 @@ Item {
         x: Math.max(0, control.positionForFrame(bandIn) * control.width)
         width: bandOut < bandIn ? 0 : Math.max(2, (bandOut - bandIn) / Math.max(1, control.visibleFrameCount - 1) * control.width)
         height: 11
-        radius: 2
+        radius: Theme.radiusNano
         color: Theme.rangeBand
         y: mainRail.y - 3
     }
@@ -348,7 +348,7 @@ Item {
             height: 11
             x: Math.max(0, Math.min(control.width - width, trackPosition * control.width - width / 2))
             y: mainRail.y - (height - mainRail.height) / 2
-            radius: 2
+            radius: Theme.radiusNano
             color: Theme.timelineMarkerColor(kind)
 
             HoverHandler {

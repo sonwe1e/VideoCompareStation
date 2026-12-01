@@ -733,7 +733,7 @@ Rectangle {
                 color: "transparent"
                 border.color: control.accentColor
                 border.width: 2
-                radius: 2
+                radius: Theme.radiusNano
                 z: 9
             }
         }
@@ -1510,7 +1510,7 @@ Rectangle {
 
                         width: 18
                         height: 15
-                        radius: 3
+                        radius: Theme.radiusTag
                         color: Theme.sourceColor(pixelReadoutRow.index)
                         border.width: 1
                         border.color: Theme.sourceBorder(pixelReadoutRow.index)
@@ -2033,7 +2033,7 @@ Rectangle {
         objectName: "statusOverlay"
         width: Math.min(parent.width - 48, 560)
         height: overlayColumn.implicitHeight + 32
-        radius: 7
+        radius: Theme.radiusOverlay
         visible: control.overlayVisible
         color: control.hasErrors && !control.busy ? Theme.errorPanel : Theme.oscGlass
         border.color: control.hasErrors && !control.busy ? Theme.errorBorder : Theme.oscBorder

@@ -192,6 +192,14 @@ var keycapBorder = "#454548"
 // Shape and interaction tokens. Larger, more uniform radii follow Apple's continuous-corner
 // language: small controls round at 8, cards float at 18. The micro and subtle steps collect
 // the 4 and 6 px corners that chips, badges and inline wells already used.
+// The micro scale below radiusMicro is what small chrome actually uses: radius tracks the element's
+// height (a 6 px marker takes 2-3, a 24 px row takes 5, a stage overlay takes 7). Declaring it here
+// keeps those values from being re-invented per file, and the names state the class, not the number.
+var radiusHairline = 1
+var radiusNano = 2
+var radiusTag = 3
+var radiusCardSmall = 5
+var radiusOverlay = 7
 var radiusMicro = 4
 var radiusSubtle = 6
 var radiusSmall = 8

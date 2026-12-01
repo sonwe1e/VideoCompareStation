@@ -323,7 +323,7 @@ Item {
             y: Math.round(syncedCrosshair.targetY - 2)
             width: 4
             height: 4
-            radius: 2
+            radius: Theme.radiusNano
             color: Theme.probe
         }
 
@@ -354,7 +354,7 @@ Item {
                     visible: viewport.workspace.crosshairVerbose && syncedCrosshair.cardSample !== null
                     width: 14
                     height: 14
-                    radius: 2
+                    radius: Theme.radiusNano
                     color: syncedCrosshair.cardSample ? Qt.rgba(syncedCrosshair.cardSample.r / 255, syncedCrosshair.cardSample.g / 255, syncedCrosshair.cardSample.b / 255, 1) : "transparent"
                     border.width: 1
                     border.color: Theme.probe
@@ -394,7 +394,7 @@ Item {
             y: Math.round(syncedCrosshair.targetY - 2)
             width: 4
             height: 4
-            radius: 2
+            radius: Theme.radiusNano
             color: Theme.probePip
         }
     }
@@ -455,7 +455,7 @@ Item {
             anchors.centerIn: parent
             width: 2
             height: 2
-            radius: 1
+            radius: Theme.radiusHairline
             color: Theme.brushCursorRing
         }
     }
