@@ -7,10 +7,13 @@
 #include <QEventLoop>
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -305,6 +308,121 @@ INSTANTIATE_TEST_SUITE_P(
         InvalidExample{"TruncatedVfrCount", [](auto& value) { value.canonicalFrameCount = 3U; }},
         InvalidExample{"ExcessVfrCount", [](auto& value) { value.canonicalFrameCount = 5U; }}),
     [](const testing::TestParamInfo<InvalidExample>& info) { return info.param.name; });
+
+// The cancel button is a user action, so its handshake is part of the contract. The writer's
+// cooperative cancel and its temp-file cleanup are covered by ClipExportWriterTests; this covers
+// the controller half: cancel marks the running job, the worker reports kCanceled, the controller
+// returns to idle with the "canceled, no file" status, and the next export can start. The gate
+// holds the worker inside the keyframe scan, so the cancel is ordered before the release instead
+// of racing the exporter.
+class GatedExporter final : public application::IClipExporter {
+public:
+    std::vector<std::int64_t> keyframeTimes(const std::filesystem::path&,
+                                            const std::atomic_bool& cancelRequested) override {
+        {
+            const std::lock_guard lock{mutex_};
+            keyframeScanEntered_ = true;
+        }
+        keyframeScanCondition_.notify_all();
+
+        std::unique_lock lock{mutex_};
+        releaseCondition_.wait(lock, [this] { return released_; });
+        observedCancel_ = cancelRequested.load();
+        return {0, 40'000};
+    }
+
+    application::ClipExportReport perform(const application::ClipExportJob& job,
+                                          const std::atomic_bool&) override {
+        {
+            const std::lock_guard lock{mutex_};
+            ++performCalls_;
+        }
+        return application::ClipExportReport{
+            .requestId = job.requestId,
+            .outcome = application::ClipExportOutcome::kCompleted,
+        };
+    }
+
+    [[nodiscard]] bool waitUntilKeyframeScan() {
+        std::unique_lock lock{mutex_};
+        return keyframeScanCondition_.wait_for(
+            lock, std::chrono::seconds{2}, [this] { return keyframeScanEntered_; });
+    }
+
+    void releaseKeyframeScan() {
+        {
+            const std::lock_guard lock{mutex_};
+            released_ = true;
+        }
+        releaseCondition_.notify_all();
+    }
+
+    [[nodiscard]] bool observedCancel() {
+        const std::lock_guard lock{mutex_};
+        return observedCancel_;
+    }
+
+    [[nodiscard]] int performCalls() {
+        const std::lock_guard lock{mutex_};
+        return performCalls_;
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable keyframeScanCondition_;
+    std::condition_variable releaseCondition_;
+    bool keyframeScanEntered_ = false;
+    bool released_ = false;
+    bool observedCancel_ = false;
+    int performCalls_ = 0;
+};
+
+TEST_F(ClipExportControllerTests, CancelDuringTheKeyframeScanReportsCanceledWithoutAFile) {
+    auto gated = std::make_shared<GatedExporter>();
+    ClipExportController controller{{.snapshot = [this] { return snapshot; }, .exporter = gated}};
+    ASSERT_TRUE(controller.exportRange(target));
+    EXPECT_TRUE(controller.busy());
+    ASSERT_TRUE(gated->waitUntilKeyframeScan()) << "the worker never started the keyframe scan";
+
+    controller.cancelExport();
+    EXPECT_TRUE(controller.busy()) << "the dialog stays busy until the worker reports";
+    EXPECT_EQ(controller.lastStatus(), QStringLiteral("正在取消导出…"));
+
+    gated->releaseKeyframeScan();
+    ASSERT_TRUE(waitForExport(controller));
+    EXPECT_FALSE(controller.busy());
+    EXPECT_TRUE(gated->observedCancel()) << "the worker must see the cancel before it proceeds";
+    EXPECT_EQ(gated->performCalls(), 0) << "a canceled job never reaches the export";
+    EXPECT_EQ(controller.lastStatus(), QStringLiteral("已取消导出，未生成文件。"));
+    EXPECT_TRUE(controller.lastFailureDetail().isEmpty()) << "a cancel is not a failure";
+    EXPECT_TRUE(controller.lastOutputPath().isEmpty());
+}
+
+TEST_F(ClipExportControllerTests, AnExportStartedAfterACancelCompletes) {
+    auto gated = std::make_shared<GatedExporter>();
+    ClipExportController controller{{.snapshot = [this] { return snapshot; }, .exporter = gated}};
+    ASSERT_TRUE(controller.exportRange(target));
+    ASSERT_TRUE(gated->waitUntilKeyframeScan());
+    controller.cancelExport();
+    gated->releaseKeyframeScan();
+    ASSERT_TRUE(waitForExport(controller));
+    EXPECT_FALSE(controller.busy());
+
+    // exportRange resets the flag; a stale cancel would end this run before the export too.
+    ASSERT_TRUE(controller.exportRange(target));
+    ASSERT_TRUE(waitForExport(controller));
+    EXPECT_FALSE(controller.busy());
+    EXPECT_EQ(gated->performCalls(), 1) << "the second run must reach the export";
+    EXPECT_EQ(controller.lastStatus().left(3), QStringLiteral("已导出"));
+}
+
+TEST_F(ClipExportControllerTests, CancelWithoutARunningExportChangesNothing) {
+    ClipExportController controller{dependencies()};
+    controller.cancelExport();
+    EXPECT_FALSE(controller.busy());
+    EXPECT_TRUE(controller.lastStatus().isEmpty());
+    EXPECT_EQ(exporter->performCalls.load(), 0);
+}
 
 } // namespace
 } // namespace dvs::ui
