@@ -8,7 +8,44 @@
 发现尚不能直接定性当前版本；**待决策**不构成实现授权。产品取舍见
 [决策登记册](decision-register.md)，代码/测试路由见 [Agent 指南](../agent-guide.md)。
 
-## 会话状态（2026-12-01，第六十五批）
+## 会话状态（2026-12-01，第六十六批）
+
+- 基线：本轮起点 `d67748d`（工作区干净），当前 `e8f10fb`。
+- 本轮修复的真实缺陷（每条都有修复前失败、修复后通过的证据）：
+  - `9e9292c` **问题记录面板命令溢出**：关闭按钮用 `parent.width - 160` 硬编码弹簧，在所有窗口
+    宽度下都比面板右边多出 18 px（960 px 宽时越过窗口 2 px）；列表高度写死
+    `parent.height - 120`，命令行因此比内容底边低 4 px，状态/错误行换行后在 640 px 最小高度下
+    再下沉 44 px（离开面板底边 34 px）。改为 `ColumnLayout`：标题与关闭按钮各自锚定，状态/错误
+    行填宽换行，列表 `Layout.fillHeight`，命令行恒定贴在面板底边上方 10 px。新增
+    `ui.IssueLogPanel.scale-{1,1_25,1_5,2}`（每档 7 例，几何用场景坐标断言）。
+  - `0b1fb7a` **A/B 芯片点击后不回交键盘**：抽离时 `ImageSourceChip` 重复声明
+    `property Item focusTarget`，遮蔽了 `ReviewActionButton` 的同名属性，基类的点击后回交读到
+    自己的 null，键盘留在芯片上——下一次 Space 再次触发芯片而不是切换 A/B（抽离前实例直接绑
+    基类属性，行为正确）。删除遮蔽声明与自绑定；`tst_extracted_components.qml` 增加真实鼠标
+    点击用例，把遮蔽属性加回去该用例即失败（变异证据）。
+  - `2836f1c` / `e8f10fb` **QML lint 门禁在 HEAD 是红的**：`dvs_lint_qml`（`--max-warnings 0`）
+    在 `d67748d` 上失败——`CompactMoreMenu.qml` 148 处未限定 `context.*`、`WipePane.qml` 4 处
+    对 `Item` 读 `drawX/drawY/drawWidth/drawHeight` 动态属性、`ImageSourceChip.qml` 1 处属性遮蔽。
+    前两处按仓库既有写法修正（`menu.context.*`；`var` 动态契约），遮蔽随 `0b1fb7a` 消失；
+    现在全树 `dvs_lint_qml` 通过（只剩 `IssueLogPanel.qml` 的「未使用 import」Info，不触发
+    `--max-warnings 0`）。修复前日志：`out/verification/lint-qml-20261201.log`。
+- 验证范围：面板改动后 `ui.MainQmlContractTests` + `ui.ExtractedComponents` **203/203**；
+  焦点/芯片批次 12/12（含 `ui.ImageWorkspaceManual`）；擦拭/紧凑档批次 13/13；
+  `dvs_format_check_qml` 通过；改动文件单独 `qmllint --max-warnings 0` 退出 0。
+- **未跑**：完整 `lint`（C++ clang-tidy，477 文件）与全量套件；本轮只有 QML 与测试改动，按
+  影响范围选择定向验证。全量套件基线仍是 `0f65658` 的 1652/1652。
+- 代码缺陷 backlog：**空**（本轮发现的三类缺陷都已修复并留证）。
+- 需要外部条件才能推进：DS-03 真机高对比走查、A11Y-01 读屏器走查、BP-01 套件时长（结构性）。
+- 下一步候选：见[改进候选清单](improvement-candidates.md)。本轮揭示的共性是「组件抽离引入的
+  隐蔽契约破坏」——重复声明基类属性、硬编码布局算术、抽离后没跑 lint 与组件级几何用例。下一次
+  抽离（`Main.qml` 外壳接线）应在提交前跑 `dvs_lint_qml` 与组件级几何用例。
+- 文件规模（第六十七批盘点，总行数）：`Main.qml` 7215、`ImageWorkspace.qml` 6623、
+  `ComparisonViewport.qml` 2170、`ImageViewport.qml` 1522、`TabbedInspector.qml` 1286、
+  `TransportBar.qml` 1181、`PlayerOsc.qml` 1086、`CompareModeBar.qml` 1040。
+  下一个拆分候选是 `Main.qml`（外壳、菜单与快捷键都在里面），但它需要独立线程和完整回归，
+  不适合在收尾轮里顺手做。
+
+## 会话状态（2026-12-01，第六十五批，历史）
 
 - 本会话修复的真实缺陷：帮助浮层小窗口溢出、菜单封顶读父项高度导致全部菜单被压到 160 px、
   帮助重开后焦点丢失、连续播放分段仍吃 Space。每条都带负向控制（去掉修复即红）。
