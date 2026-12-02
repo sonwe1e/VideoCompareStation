@@ -140,7 +140,15 @@ var dropScrim = "#e00a0a0c"
 // The well matches the canvas surround (#111111): one quiet ground outside the material, with
 // video-black still owned by the displayed frames, not by chrome.
 var stageWell = "#111111"
-var stageDivider = "#bfd8e2f2"
+// The pane outline around each source in a comparison. It used to be #bfd8e2f2 (75 % alpha),
+// which measured luma 173-187 against the #111111 ground - the single brightest structural line
+// in the window, brighter than any chrome text, and it traced the *picture* rather than a
+// control. The picture has to own that contrast, so the outline is now a 30 % hairline (luma
+// ~80): each pane still reads as bounded, and because the two panels each draw their own 1 px
+// edge the seam between them stays the strongest line on the canvas. The still-image viewport
+// already frames its picture at Theme.border (luma ~54), so the two workspaces now frame the
+// canvas with one kind of line.
+var stageDivider = "#4dd8e2f2"
 var lineHalo = "#4d000000"
 var selectionFill = "#220a84ff"
 var cropFill = "#2214b8a6"
