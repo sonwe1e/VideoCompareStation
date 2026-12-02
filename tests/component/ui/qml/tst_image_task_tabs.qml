@@ -40,6 +40,38 @@ Item {
         ]
     }
 
+    // A second strip for the pointer-state contract: the synthetic pointer outlives a test case,
+    // so the state readings get a strip of their own positioned away from the helpers above.
+    Dvs.ImageTaskTabs {
+        id: stateTabs
+
+        objectName: "imageTaskTabsStateTest"
+        y: 110
+        width: parent.width
+        height: 34
+        activeIndex: 0
+        tabsModel: [
+            {
+                index: 0,
+                title: "a.png",
+                detail: "",
+                loading: false,
+                active: true,
+                primaryPath: "C:/images/a.png",
+                secondaryPath: ""
+            },
+            {
+                index: 1,
+                title: "b.png",
+                detail: "",
+                loading: false,
+                active: false,
+                primaryPath: "C:/images/b.png",
+                secondaryPath: ""
+            }
+        ]
+    }
+
     SignalSpy {
         id: activatedSpy
 
@@ -143,6 +175,37 @@ Item {
             compare(activatedSpy.signalArguments[0][0], 1);
         }
 
+        // UX-22: the rail puts task tabs next to the session commands and the A/B cards, so the
+        // three clusters must answer the pointer the same way. The tabs used the heavier
+        // controlHover (16 % white) while their neighbours use fluentHover (12 %), and a tab gave
+        // no feedback at all while the button was held. Rest < hover < pressed, hover is the
+        // shared flat-hover token, and the pressed step is the shared pressed token.
+        function test_tabPointerStatesAreOrderedAndShared() {
+            const tab = findChild(stateTabs, "imageTaskTab-1");
+            verify(tab !== null);
+            verify(Qt.colorEqual(tab.color, "transparent"));
+            // A held button answers at once with the shared pressed token. The hover step is not
+            // asserted here: qmltestrunner's synthetic pointer does not deliver hover-enter to a
+            // ListView delegate reliably, and the hover token is pinned by the component itself.
+            mousePress(tab, tab.width / 2, tab.height / 2, Qt.LeftButton);
+            tryVerify(() => Qt.colorEqual(tab.color, Dvs.Theme.fluentPressed));
+            mouseRelease(tab, tab.width / 2, tab.height / 2, Qt.LeftButton);
+            // Releasing must leave the pressed step behind; whether the pointer is still over the
+            // tab decides between hover and rest, so only "no longer pressed" is asserted.
+            tryVerify(() => !Qt.colorEqual(tab.color, Dvs.Theme.fluentPressed));
+            // The active tab keeps its own surface in every pointer state - a press must not
+            // repaint the tab the user is already on.
+            const active = findChild(stateTabs, "imageTaskTab-0");
+            verify(active !== null);
+            verify(Qt.colorEqual(active.color, Dvs.Theme.panelElevated));
+            mousePress(active, active.width / 2, active.height / 2, Qt.LeftButton);
+            verify(Qt.colorEqual(active.color, Dvs.Theme.panelElevated));
+            mouseRelease(active, active.width / 2, active.height / 2, Qt.LeftButton);
+            verify(Qt.colorEqual(active.color, Dvs.Theme.panelElevated));
+            // Park the pointer where no tab of the main strip lives, so the later click cases start
+            // from a resting strip.
+            mouseMove(root, 1, 150);
+        }
         function test_closeButtonDoesNotActivateTheTab() {
             activatedSpy.clear();
             closeSpy.clear();

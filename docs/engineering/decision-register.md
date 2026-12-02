@@ -357,3 +357,19 @@ UI 用例里用"等两次读数一致"来判断"布局稳定了"，看着稳妥�
   证据为 `immersive/video-immersive-1440.png` 与 `videoImmersive1440.*`。目标第 6 条在这一状态上**已达标**。
 - 对比度：7 个文字令牌 × 4 个表面的 WCAG 比值最低 4.62:1（disabledText on panelElevated），
   其余 ≥ 5.08:1；上一批的表面改动让 mutedText 在图片顶带上从 7.07 升到 7.51。目标第四条的这一项**已达标**。
+
+## D-055 · 标签族的悬停与其它可点面同强度，并带按下态（UX-22，临时假设）
+
+**问题**：标签族（任务标签 ×2、检查器页签）悬停用 `controlHover`（16 % 白），而与之同排的会话命令按钮、
+A/B 身份卡、菜单项用 `fluentHover`（12 % 白）；且所有标签实现都没有按下态——按住不放没有任何反馈。
+
+**结论：统一悬停到 `fluentHover`，并补 `fluentPressed`（33 % 白）；当前标签不参与重绘。** 依据：
+- 身份轨现在把三类聚类放在同一行，"扫过指针时一个更黑"是可感知的不一致；按下态缺失则是交互反馈的空洞。
+- 当前任务/当前页标签保持自身表面（`panelElevated` / 下划线），悬停与按下都不改写它——避免"指着的东西和
+  已选中的东西同时变亮"。
+- 契约：`tst_image_task_tabs.qml::test_tabPointerStatesAreOrderedAndShared` 断言静止透明 → 按住
+  `fluentPressed` → 松开不再按下，并断言当前标签在按下时仍是 `panelElevated`。
+
+**临时假设的原因**：12 % 悬停是否够明显、33 % 按下是否偏重，需要人眼判断；且 `qmltestrunner` 无法可靠驱动
+ListView delegate 的悬停进入，**悬停强度没有自动化契约**，只有按下态有。
+回退：把三处标签实现的 `color` 分支改回 `controlHover` 并去掉 `pressed` 分支。

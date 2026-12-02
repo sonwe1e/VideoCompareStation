@@ -5447,10 +5447,7 @@ Rectangle {
                 // The band is reserved (anti-jitter), so the content belongs in its middle: the
                 // shipped pair session used to leave 37 empty rows between the last readout ink
                 // and the window edge because a 16 px line sat at the top of a 32 px band.
-                topMargin: parent === statusBar
-                    ? statusHints.height + Theme.spaceMicro +
-                      Math.max(0, (Math.max(Theme.hitAreaMinimum, statusDetails.implicitHeight) - statusDetails.implicitHeight) / 2)
-                    : 0
+                topMargin: parent === statusBar ? statusHints.height + Theme.spaceMicro + Math.max(0, (Math.max(Theme.hitAreaMinimum, statusDetails.implicitHeight) - statusDetails.implicitHeight) / 2) : 0
             }
 
             // Structured two-line probe readout. The old single sentence carried the

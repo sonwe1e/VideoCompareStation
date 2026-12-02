@@ -17,7 +17,7 @@ Rectangle {
     implicitWidth: inspectorTabLabel.implicitWidth + 24
     implicitHeight: 30
     radius: Theme.radiusSubtle
-    color: inspectorTab.active ? Theme.controlChecked : (inspectorTabMouse.containsMouse ? Theme.controlHover : "transparent")
+    color: inspectorTab.active ? Theme.controlChecked : (inspectorTabMouse.pressed ? Theme.fluentPressed : (inspectorTabMouse.containsMouse ? Theme.fluentHover : "transparent"))
 
     // A local Motion instance: resolving the id from an enclosing scope works at
     // runtime but trips qmllint's unqualified-access gate, and it silently couples this

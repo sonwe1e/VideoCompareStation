@@ -1,3 +1,20 @@
+## 会话状态（2026-12-02，UI 精修第二十三批：标签族补"按下"反馈 + 悬停强度对齐）
+
+- 目标第 5 条（交互状态视觉反馈）第一次系统盘点：逐组件列出 18 处 `fluentHover`（12 % 白）与
+  17 处 `controlHover`（16 % 白）的分布，发现**标签族是唯一与邻居不同强度的一组**，且**所有标签实现都没有
+  按下态**：
+  - 任务标签（`ImageTaskTabs` / `VideoTaskTabs`）与检查器页签（`InspectorTabButton`）悬停用 16 %，
+    而紧挨着它们的会话命令按钮、A/B 身份卡、菜单项用 12 %——同一排上扫过指针会出现"一个更黑"的悬停；
+  - 按住标签到松手前没有任何视觉反馈（`pressed` 根本没有被读过）。
+- 实改（UX-22）：三处标签实现的悬停统一到 `fluentHover`，并补 `fluentPressed`（33 % 白）；
+  标签内部关闭按钮的悬停也一并对齐；`TabbedInspector` 内部的 `DarkTabButton` 同样补按下态。
+  当前任务/当前页标签保持自身表面（悬停与按下都不重绘它）。
+- **验证**：`tst_image_task_tabs.qml` 新增 `test_tabPointerStatesAreOrderedAndShared`，断言
+  "静止 = 透明 → 按住 = `fluentPressed` → 松开不再按下"，并断言当前标签在按下时仍是 `panelElevated`；
+  10/10 通过。过程中两个坑记档：`mousePress` 必须显式传 `Qt.LeftButton`（默认按钮不被 MouseArea 接受，
+  导致按下态永远读不到）；`"transparent"` 读回来是 `#00000000`，比较要用 `Qt.colorEqual`。
+- **未验证**：人工目视（12 % 悬停是否够明显、33 % 按下是否偏重）；`qmltestrunner` 无法可靠驱动
+  ListView delegate 的悬停进入，所以**悬停强度本身没有自动化契约**，只有按下态有。
 ## 会话状态（2026-12-02，UI 精修第二十二批：图片窗口底部 37 px 空白 → 13 px；沉浸模式与对比度核验）
 
 - 先把目标第 6 条（全屏/沉浸）与第四条（对比度）一次性核验掉：

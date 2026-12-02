@@ -164,7 +164,7 @@ Rectangle {
 
         background: Rectangle {
             radius: Theme.radiusSmall
-            color: darkTabButton.hovered && !darkTabButton.checked ? Theme.fluentHover : "transparent"
+            color: darkTabButton.checked ? "transparent" : (darkTabButton.down ? Theme.fluentPressed : (darkTabButton.hovered ? Theme.fluentHover : "transparent"))
             // Keyboard focus must be visible on the quiet tab chrome, same contract as the
             // compare mode buttons: a 2 px focus hairline when the tab holds focus.
             // DS-01: the U12 keyboard-only ring through the shared predicate.

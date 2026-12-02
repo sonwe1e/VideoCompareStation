@@ -115,7 +115,7 @@ Item {
             // translucent hover fill stays one veil (no alpha stacking) while the foot reads
             // flat - one glance separates a task tab from any source chip.
             radius: Theme.radiusSubtle
-            color: index === root.activeIndex ? Theme.panelElevated : (tabHoverArea.containsMouse ? Theme.controlHover : "transparent")
+            color: index === root.activeIndex ? Theme.panelElevated : (tabHoverArea.pressed ? Theme.fluentPressed : (tabHoverArea.containsMouse ? Theme.fluentHover : "transparent"))
 
             Rectangle {
                 anchors {
@@ -220,7 +220,7 @@ Item {
                 Accessible.name: qsTr("关闭任务：%1").arg(String(tabItem.modelData.title || ""))
                 onClicked: root.tabCloseRequested(tabItem.index)
                 background: Rectangle {
-                    color: tabCloseArea.hovered ? Theme.controlHover : "transparent"
+                    color: tabCloseArea.hovered ? Theme.fluentHover : "transparent"
                     radius: Theme.radiusMicro
                     border.width: tabCloseArea.visualFocus ? 2 : 0
                     border.color: Theme.focus
