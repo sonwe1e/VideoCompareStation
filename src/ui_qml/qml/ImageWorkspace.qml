@@ -1644,7 +1644,12 @@ Rectangle {
             id: imageTaskTabs
             // The rail's left half: the tabs keep everything the A/B cards do not claim, and
             // the horizontal list scrolls when a multi-task session runs out of room.
-            width: imageSourceStrip.visible ? Math.max(0, parent.width - imageSourceStrip.width - Theme.spaceMain) : parent.width
+            width: {
+                // The command half only exists in the wide tier; the compact tier re-parents
+                // its flow into the mode row below, so the tabs may then use the whole rail.
+                const commandRoom = !control.compactChrome && sourceRow.width > 0 ? sourceRow.width + Theme.spaceMain : 0;
+                return imageSourceStrip.visible ? Math.max(0, parent.width - imageSourceStrip.width - Theme.spaceMain - commandRoom) : parent.width;
+            }
             height: visible ? Math.min(implicitHeight, control.identityRailHeight) : 0
             visible: control.imageTabsModel && control.imageTabsModel.length > 0
             anchors {
@@ -1767,6 +1772,270 @@ Rectangle {
             }
         }
 
+        Item {
+            id: sourceRow
+
+            objectName: "imageSourceRow"
+            // The rail's command half: exactly as wide as its own buttons. The task tabs take
+            // whatever is left, so a long session shortens the tab list, never the commands.
+            width: Math.min(parent.width, fileRow.contentWidth + 24)
+            // Compact tier: the flow re-parents into the surviving band (the mode row, or the
+            // edit ribbon), so this band collapses to zero and the rail keeps only the tabs and
+            // the A/B cards.
+            height: control.compactChrome ? 0 : Math.min(32, control.identityRailHeight)
+            anchors {
+                right: imageSourceStrip.left
+                rightMargin: Theme.spaceMain
+                top: parent.top
+                topMargin: Math.max(0, (control.identityRailHeight - height) / 2)
+            }
+
+            Flow {
+                id: fileRow
+
+                objectName: "imageFileRow"
+                parent: control.compactChrome ? (control.editModeActive ? editRow : modeRowHost) : sourceRow
+                spacing: Theme.spaceMain
+                // Width derived ONE way, from the visible children - never from the Flow's own
+                // implicit geometry, which fed the wrap calculation back into width and looped
+                // ("Binding loop detected for width" on the first S2 gate run). The rail uses
+                // it to size the band; the compact tier hands it to the mode row's leftMargin.
+                readonly property real contentWidth: {
+                    let total = 0;
+                    for (let i = 0; i < children.length; ++i) {
+                        if (children[i].visible)
+                            total += (total > 0 ? spacing : 0) + children[i].width;
+                    }
+                    return total;
+                }
+                x: 12
+                y: (parent.height - height) / 2
+                width: fileRow.contentWidth
+                // See the forceLayout note in Component.onCompleted above.
+                onWidthChanged: {
+                    forceLayout();
+                    Qt.callLater(commandColumn.forceLayout);
+                }
+
+                ImageCommandButton {
+                    objectName: "imageOpenButton"
+                    // With nothing open this is the entry point; once an image is open
+                    // the same commands live behind 打开/添加 ▾ below.
+                    visible: !control.hasPrimary
+                    text: qsTr("打开图片…")
+                    // Edit mode has its own primary action (另存副本…); one filled button per view.
+                    prominent: !control.hasPrimary && !control.editModeActive
+                    leftPadding: 12
+                    rightPadding: 12
+                    onClicked: control.openImageRequested()
+                }
+                ImageCommandButton {
+                    id: imageOpenPairButton
+
+                    objectName: "imageOpenPairButton"
+                    // Give direct access back when the compact row has room for it and
+                    // the comparison modes. The menu remains the fallback at smaller widths.
+                    visible: !control.compactChrome || (!control.editModeActive && control.hasPrimary && modeRow.compactOpenFits)
+                    text: qsTr("打开/添加 ▾")
+                    leftPadding: 8
+                    rightPadding: 8
+                    onClicked: openPairMenu.open()
+
+                    VcsMenu {
+                        id: openPairMenu
+                        menuWidth: 220
+
+                        VcsMenuItem {
+                            objectName: "imageOpenSingleMenuItem"
+                            text: qsTr("打开图片…")
+                            onTriggered: control.openImageRequested()
+                        }
+                        VcsMenuItem {
+                            objectName: "imageOpenPairMenuItem"
+                            text: qsTr("打开图片对…")
+                            onTriggered: control.openPairRequested()
+                        }
+                        VcsMenuItem {
+                            objectName: "imageCompareFoldersMenuItem"
+                            text: qsTr("对比文件夹…")
+                            onTriggered: control.compareFoldersRequested()
+                        }
+                        VcsMenuSeparator {}
+                        VcsMenuItem {
+                            objectName: "imageAddMenuItem"
+                            text: qsTr("添加图片…")
+                            enabled: control.hasPrimary && !control.hasSecondary
+                            onTriggered: control.addImageRequested()
+                        }
+                    }
+                }
+                // Session commands read left-to-right in the redesign's order (§6):
+                // open/add first, then per-side replacement, then the slot swap - the
+                // rarer whole-pair action comes last.
+                ImageCommandButton {
+                    objectName: "imageReplaceSidesButton"
+                    text: qsTr("换图… ▾")
+                    leftPadding: 8
+                    rightPadding: 8
+                    visible: control.hasPrimary && !control.compactChrome
+                    flat: true
+                    enabled: control.hasPrimary
+                    helpText: qsTr("只替换其中一侧，另一侧保持不变。失败时原图保留。")
+                    onClicked: replaceSidesMenu.open()
+
+                    VcsMenu {
+                        id: replaceSidesMenu
+                        menuWidth: 180
+
+                        VcsMenuItem {
+                            objectName: "imageReplacePrimaryButton"
+                            text: qsTr("替换 A…")
+                            enabled: control.hasPrimary
+                            onTriggered: control.replacePrimaryRequested()
+                        }
+                        VcsMenuItem {
+                            objectName: "imageReplaceSecondaryButton"
+                            text: control.hasSecondary ? qsTr("替换 B…") : qsTr("添加 B…")
+                            enabled: control.hasPrimary
+                            onTriggered: control.replaceSecondaryRequested()
+                        }
+                        VcsMenuSeparator {}
+                        VcsMenuItem {
+                            objectName: "imageCloseMenuItem"
+                            text: qsTr("关闭图片")
+                            // Same guard as the chip's right-click menu: an edit session
+                            // with unsaved work refuses and explains, instead of dropping
+                            // the working copy silently.
+                            enabled: control.hasPrimary && control.closeSideBlockedReason.length === 0
+                            onTriggered: {
+                                if (control.closeSideBlockedReason.length > 0) {
+                                    control.showMarqueeNotice(control.closeSideBlockedReason);
+                                    return;
+                                }
+                                // The surviving side is closed last: closing B keeps A,
+                                // then closing A reaches the empty state through the same
+                                // single-side path - a closeAll is never used to stand in
+                                // for a single-side close.
+                                control.closeSide(3);
+                                control.closeSide(2);
+                            }
+                        }
+                    }
+                }
+                ImageCommandButton {
+                    objectName: "imageSwapSidesButton"
+                    visible: control.hasPair && !control.compactChrome
+                    flat: true
+                    leftPadding: 8
+                    rightPadding: 8
+                    text: qsTr("对调 A/B")
+                    helpText: qsTr("交换 A 与 B 的槽位方向。\n不改变文件夹配对身份；带符号差异、分割线与淡化会跟随新的 A/B 方向。")
+                    onClicked: control.swapSidesRequested()
+                }
+
+                ImageCommandButton {
+                    objectName: "imageEditStartButton"
+                    visible: control.hasPrimary && control.imageEdit !== null && !control.compactChrome
+                    flat: true
+                    // An action label, not a state: the filled button while editing is 另存副本….
+                    // §7 names the exit "return to viewing" - it restores the previous
+                    // comparison state without saving or discarding anything by itself.
+                    text: control.editModeActive ? qsTr("返回查看") : (control.hasEditSession || control.editComparisonTask ? qsTr("继续编辑") : qsTr("编辑画面"))
+                    helpText: control.editModeActive ? qsTr("返回查看模式；未保存的修改保留在编辑副本中。") : qsTr("在原图的副本上编辑；原文件保持不变，编辑结果必须另存为副本。")
+                    onClicked: {
+                        if (control.editModeActive)
+                            control.finishImageEdit();
+                        else
+                            control.beginImageEdit();
+                    }
+                }
+
+                ImageCommandButton {
+                    objectName: "imageCompareEditButton"
+                    visible: control.hasEditSession && !control.compactChrome && !control.editModeActive
+                    flat: true
+                    text: qsTr("与原图比较")
+                    onClicked: control.compareEditRequested()
+                }
+                ImageCommandButton {
+                    objectName: "imageDiscardEditButton"
+                    visible: control.hasEditSession && !control.compactChrome
+                    flat: true
+                    text: qsTr("放弃修改…")
+                    onClicked: control.requestDiscardEdit()
+                }
+
+                // Preserved objectName: the close action moved into the 换图 dropdown
+                // and the A/B chips' right-click menu; the standalone button stays in the
+                // tree (hidden) for compatibility and routes through the same guarded
+                // single-side close.
+                ImageCommandButton {
+                    objectName: "imageCloseButton"
+                    visible: false
+                    text: qsTr("关闭图片")
+                    enabled: control.hasPrimary
+                    onClicked: {
+                        control.closeSide(3);
+                        control.closeSide(2);
+                    }
+                }
+
+                ImageCommandButton {
+                    objectName: "imageToggleSidebarButton"
+                    // The label names the action it performs, so the button carries no checked tint.
+                    text: control.sidebarVisible ? qsTr("隐藏列表") : qsTr("显示列表")
+                    leftPadding: 10
+                    rightPadding: 10
+                    visible: control.hasFolders && !control.compactChrome
+                    flat: true
+                    onClicked: control.toggleSidebarRequested()
+                }
+
+                // Workspace redesign §2/§6: the inspector entry rides the command row's
+                // right cluster and toggles the shell's shared 检查器 state - the image
+                // inspector and the video inspector answer to the same switch. While
+                // editing the right column is the parameter home and needs no toggle.
+                ImageCommandButton {
+                    objectName: "imageInspectorToggleButton"
+                    text: control.imageInspectorOpen ? qsTr("隐藏检查器") : qsTr("检查器")
+                    leftPadding: 10
+                    rightPadding: 10
+                    visible: control.hasPrimary && !control.compactChrome && !control.editModeActive
+                    flat: true
+                    helpText: qsTr("显示或隐藏右侧检查器：差异统计与图像信息。")
+                    onClicked: {
+                        if (control.reviewShell)
+                            control.reviewShell.inspectorVisible = !control.imageInspectorOpen;
+                    }
+                }
+
+                // FLOW3: where the arrow keys are in the current directory. The count is not
+                // decoration - it says the image belongs to a sequence and how far it runs,
+                // which is what tells the user a neighbour exists before pressing a key.
+                Text {
+                    objectName: "imageFolderPositionLabel"
+                    visible: control.folderBrowseText.length > 0 && !control.compactChrome
+                    text: control.folderBrowseText
+                    color: Theme.secondaryText
+                    font.pixelSize: Theme.fontCaption
+                    verticalAlignment: Text.AlignVCenter
+                }
+
+                // UX-13 S2 compact tier: one on-demand menu carries the folded session,
+                // view and background clusters. Created on first open, cached afterwards -
+                // no resident scene cost (design doc §4).
+                ImageCommandButton {
+                    objectName: "imageCompactMoreButton"
+                    visible: control.compactChrome
+                    text: qsTr("更多 ▾")
+                    leftPadding: 8
+                    rightPadding: 8
+                    helpText: qsTr("会话、查看方式、背景与差异增益的其余命令")
+                    onClicked: control.openCompactMoreMenu(this)
+                }
+            }
+        }
+
         // The rail closes with one hairline across the whole panel width: the tab strip paints
         // its own under the tabs, and the A/B half would otherwise end without one.
         Rectangle {
@@ -1801,275 +2070,6 @@ Rectangle {
 
                 width: parent.width
                 height: control.identityRailHeight
-            }
-
-            // Row 1 — session commands only (workspace redesign §6): open/add,
-            // per-side replacement, the slot swap. The A/B identities live in the identity
-            // rail above (imageSourceStrip), so a source never reads as another toolbar
-            // button. Opening variants live behind one dropdown so the strip never grows
-            // past one band.
-            Item {
-                id: sourceRow
-
-                objectName: "imageSourceRow"
-                width: parent.width
-                // Compact tier: the flow re-parents into the surviving band (the mode row, or
-                // the edit ribbon) and right-aligns inside it, so the panel keeps ONE 40px
-                // line (normal) or tools+params (edit). The emptied band collapses to zero.
-                height: control.compactChrome ? 0 : Math.max(Theme.barRowHeight, fileRow.implicitHeight + 8)
-
-                Flow {
-                    id: fileRow
-
-                    objectName: "imageFileRow"
-                    parent: control.compactChrome ? (control.editModeActive ? editRow : modeRowHost) : sourceRow
-                    spacing: Theme.spaceMain
-                    // Compact tier derives the width ONE way, from the visible children, and
-                    // takes the LEFT partition of the surviving band (the mode row starts
-                    // after it via its leftMargin) - never reading the Flow's own implicit
-                    // geometry here: that fed the wrap calculation back into width and looped
-                    // ("Binding loop detected for width" on the first S2 gate run).
-                    readonly property real compactContentWidth: {
-                        let total = 0;
-                        for (let i = 0; i < children.length; ++i) {
-                            if (children[i].visible)
-                                total += (total > 0 ? spacing : 0) + children[i].width;
-                        }
-                        return total;
-                    }
-                    x: 12
-                    y: (parent.height - height) / 2
-                    width: control.compactChrome ? compactContentWidth : parent.width - 24
-                    // See the forceLayout note in Component.onCompleted above.
-                    onWidthChanged: {
-                        forceLayout();
-                        Qt.callLater(commandColumn.forceLayout);
-                    }
-
-                    ImageCommandButton {
-                        objectName: "imageOpenButton"
-                        // With nothing open this is the entry point; once an image is open
-                        // the same commands live behind 打开/添加 ▾ below.
-                        visible: !control.hasPrimary
-                        text: qsTr("打开图片…")
-                        // Edit mode has its own primary action (另存副本…); one filled button per view.
-                        prominent: !control.hasPrimary && !control.editModeActive
-                        leftPadding: 12
-                        rightPadding: 12
-                        onClicked: control.openImageRequested()
-                    }
-                    ImageCommandButton {
-                        id: imageOpenPairButton
-
-                        objectName: "imageOpenPairButton"
-                        // Give direct access back when the compact row has room for it and
-                        // the comparison modes. The menu remains the fallback at smaller widths.
-                        visible: !control.compactChrome || (!control.editModeActive && control.hasPrimary && modeRow.compactOpenFits)
-                        text: qsTr("打开/添加 ▾")
-                        leftPadding: 8
-                        rightPadding: 8
-                        onClicked: openPairMenu.open()
-
-                        VcsMenu {
-                            id: openPairMenu
-                            menuWidth: 220
-
-                            VcsMenuItem {
-                                objectName: "imageOpenSingleMenuItem"
-                                text: qsTr("打开图片…")
-                                onTriggered: control.openImageRequested()
-                            }
-                            VcsMenuItem {
-                                objectName: "imageOpenPairMenuItem"
-                                text: qsTr("打开图片对…")
-                                onTriggered: control.openPairRequested()
-                            }
-                            VcsMenuItem {
-                                objectName: "imageCompareFoldersMenuItem"
-                                text: qsTr("对比文件夹…")
-                                onTriggered: control.compareFoldersRequested()
-                            }
-                            VcsMenuSeparator {}
-                            VcsMenuItem {
-                                objectName: "imageAddMenuItem"
-                                text: qsTr("添加图片…")
-                                enabled: control.hasPrimary && !control.hasSecondary
-                                onTriggered: control.addImageRequested()
-                            }
-                        }
-                    }
-                    // Session commands read left-to-right in the redesign's order (§6):
-                    // open/add first, then per-side replacement, then the slot swap - the
-                    // rarer whole-pair action comes last.
-                    ImageCommandButton {
-                        objectName: "imageReplaceSidesButton"
-                        text: qsTr("换图… ▾")
-                        leftPadding: 8
-                        rightPadding: 8
-                        visible: control.hasPrimary && !control.compactChrome
-                        flat: true
-                        enabled: control.hasPrimary
-                        helpText: qsTr("只替换其中一侧，另一侧保持不变。失败时原图保留。")
-                        onClicked: replaceSidesMenu.open()
-
-                        VcsMenu {
-                            id: replaceSidesMenu
-                            menuWidth: 180
-
-                            VcsMenuItem {
-                                objectName: "imageReplacePrimaryButton"
-                                text: qsTr("替换 A…")
-                                enabled: control.hasPrimary
-                                onTriggered: control.replacePrimaryRequested()
-                            }
-                            VcsMenuItem {
-                                objectName: "imageReplaceSecondaryButton"
-                                text: control.hasSecondary ? qsTr("替换 B…") : qsTr("添加 B…")
-                                enabled: control.hasPrimary
-                                onTriggered: control.replaceSecondaryRequested()
-                            }
-                            VcsMenuSeparator {}
-                            VcsMenuItem {
-                                objectName: "imageCloseMenuItem"
-                                text: qsTr("关闭图片")
-                                // Same guard as the chip's right-click menu: an edit session
-                                // with unsaved work refuses and explains, instead of dropping
-                                // the working copy silently.
-                                enabled: control.hasPrimary && control.closeSideBlockedReason.length === 0
-                                onTriggered: {
-                                    if (control.closeSideBlockedReason.length > 0) {
-                                        control.showMarqueeNotice(control.closeSideBlockedReason);
-                                        return;
-                                    }
-                                    // The surviving side is closed last: closing B keeps A,
-                                    // then closing A reaches the empty state through the same
-                                    // single-side path - a closeAll is never used to stand in
-                                    // for a single-side close.
-                                    control.closeSide(3);
-                                    control.closeSide(2);
-                                }
-                            }
-                        }
-                    }
-                    ImageCommandButton {
-                        objectName: "imageSwapSidesButton"
-                        visible: control.hasPair && !control.compactChrome
-                        flat: true
-                        leftPadding: 8
-                        rightPadding: 8
-                        text: qsTr("对调 A/B")
-                        helpText: qsTr("交换 A 与 B 的槽位方向。\n不改变文件夹配对身份；带符号差异、分割线与淡化会跟随新的 A/B 方向。")
-                        onClicked: control.swapSidesRequested()
-                    }
-
-                    ImageCommandButton {
-                        objectName: "imageEditStartButton"
-                        visible: control.hasPrimary && control.imageEdit !== null && !control.compactChrome
-                        flat: true
-                        // An action label, not a state: the filled button while editing is 另存副本….
-                        // §7 names the exit "return to viewing" - it restores the previous
-                        // comparison state without saving or discarding anything by itself.
-                        text: control.editModeActive ? qsTr("返回查看") : (control.hasEditSession || control.editComparisonTask ? qsTr("继续编辑") : qsTr("编辑画面"))
-                        helpText: control.editModeActive ? qsTr("返回查看模式；未保存的修改保留在编辑副本中。") : qsTr("在原图的副本上编辑；原文件保持不变，编辑结果必须另存为副本。")
-                        onClicked: {
-                            if (control.editModeActive)
-                                control.finishImageEdit();
-                            else
-                                control.beginImageEdit();
-                        }
-                    }
-
-                    ImageCommandButton {
-                        objectName: "imageCompareEditButton"
-                        visible: control.hasEditSession && !control.compactChrome && !control.editModeActive
-                        flat: true
-                        text: qsTr("与原图比较")
-                        onClicked: control.compareEditRequested()
-                    }
-                    ImageCommandButton {
-                        objectName: "imageDiscardEditButton"
-                        visible: control.hasEditSession && !control.compactChrome
-                        flat: true
-                        text: qsTr("放弃修改…")
-                        onClicked: control.requestDiscardEdit()
-                    }
-
-                    // Preserved objectName: the close action moved into the 换图 dropdown
-                    // and the A/B chips' right-click menu; the standalone button stays in the
-                    // tree (hidden) for compatibility and routes through the same guarded
-                    // single-side close.
-                    ImageCommandButton {
-                        objectName: "imageCloseButton"
-                        visible: false
-                        text: qsTr("关闭图片")
-                        enabled: control.hasPrimary
-                        onClicked: {
-                            control.closeSide(3);
-                            control.closeSide(2);
-                        }
-                    }
-
-                    ImageCommandButton {
-                        objectName: "imageToggleSidebarButton"
-                        // The label names the action it performs, so the button carries no checked tint.
-                        text: control.sidebarVisible ? qsTr("隐藏列表") : qsTr("显示列表")
-                        leftPadding: 10
-                        rightPadding: 10
-                        visible: control.hasFolders && !control.compactChrome
-                        flat: true
-                        onClicked: control.toggleSidebarRequested()
-                    }
-
-                    // Workspace redesign §2/§6: the inspector entry rides the command row's
-                    // right cluster and toggles the shell's shared 检查器 state - the image
-                    // inspector and the video inspector answer to the same switch. While
-                    // editing the right column is the parameter home and needs no toggle.
-                    ImageCommandButton {
-                        objectName: "imageInspectorToggleButton"
-                        text: control.imageInspectorOpen ? qsTr("隐藏检查器") : qsTr("检查器")
-                        leftPadding: 10
-                        rightPadding: 10
-                        visible: control.hasPrimary && !control.compactChrome && !control.editModeActive
-                        flat: true
-                        helpText: qsTr("显示或隐藏右侧检查器：差异统计与图像信息。")
-                        onClicked: {
-                            if (control.reviewShell)
-                                control.reviewShell.inspectorVisible = !control.imageInspectorOpen;
-                        }
-                    }
-
-                    // FLOW3: where the arrow keys are in the current directory. The count is not
-                    // decoration - it says the image belongs to a sequence and how far it runs,
-                    // which is what tells the user a neighbour exists before pressing a key.
-                    Text {
-                        objectName: "imageFolderPositionLabel"
-                        visible: control.folderBrowseText.length > 0 && !control.compactChrome
-                        text: control.folderBrowseText
-                        color: Theme.secondaryText
-                        font.pixelSize: Theme.fontCaption
-                        verticalAlignment: Text.AlignVCenter
-                    }
-
-                    // UX-13 S2 compact tier: one on-demand menu carries the folded session,
-                    // view and background clusters. Created on first open, cached afterwards -
-                    // no resident scene cost (design doc §4).
-                    ImageCommandButton {
-                        objectName: "imageCompactMoreButton"
-                        visible: control.compactChrome
-                        text: qsTr("更多 ▾")
-                        leftPadding: 8
-                        rightPadding: 8
-                        helpText: qsTr("会话、查看方式、背景与差异增益的其余命令")
-                        onClicked: control.openCompactMoreMenu(this)
-                    }
-                }
-            }
-
-            Rectangle {
-                visible: !control.compactChrome
-                width: parent.width
-                height: 1
-                color: Theme.border
             }
 
             // Row 2 — comparison & observation. Mutually exclusive modes stay grouped; the

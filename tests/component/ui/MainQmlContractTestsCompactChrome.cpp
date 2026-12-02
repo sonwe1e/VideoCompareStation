@@ -85,9 +85,8 @@ TEST(MainQmlContractTests, ImageCommandPanelCompactTierCollapsesToBands) {
     // Self-explaining width diagnostics: a wrap in either flow is what pushes the band past
     // its budget, and the two numbers below name the offender directly.
     EXPECT_LE(panel->height(), 80.0)
-        << "compact viewing panel height " << panel->height() << "; fileRow compact width "
-        << fileRow->property("compactContentWidth").toDouble() << "; modeRow width "
-        << modeRow->width();
+        << "compact viewing panel height " << panel->height() << "; fileRow content width "
+        << fileRow->property("contentWidth").toDouble() << "; modeRow width " << modeRow->width();
 
     // Compact tier, edit state: the session line plus the fixed short row (workspace
     // redesign §7/§10.2 - the full parameter stack moved into the right panel, which is a
