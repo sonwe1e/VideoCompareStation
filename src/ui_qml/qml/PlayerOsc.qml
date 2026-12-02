@@ -508,7 +508,11 @@ Item {
         // The filename used to own a dedicated line even though the source strip above already
         // names the file for multi-source sessions; it stays readable here (elided) for the
         // single-source sessions where the strip is hidden.
-        Row {
+        // The info line is two clusters: what is playing at the left edge, how it measures at
+        // the right. Left-packed content under a full-width timeline read as an unfinished top
+        // edge - the row's right half was empty at every window width - so the measurement half
+        // closes the row at the panel's right edge and the empty middle becomes a real gap.
+        Item {
             id: readout
 
             objectName: "oscReadout"
@@ -517,7 +521,13 @@ Item {
             // needed) and paints above the transport; z keeps it there. The big window keeps
             // the stacked info line under the panel top.
             z: 2
-            spacing: control.readoutOverlay ? Theme.spaceMain : Theme.spaceGroup
+            readonly property real clusterGap: control.readoutOverlay ? Theme.spaceMain : Theme.spaceGroup
+            implicitWidth: leftCluster.width + (rightCluster.width > 0 ? clusterGap + rightCluster.width : 0)
+            implicitHeight: Math.max(leftCluster.height, rightCluster.height)
+            // Wide: the row spans the panel so the clusters sit on its edges. The compact
+            // overlay keeps the content width, because its left margin right-aligns the line.
+            width: control.readoutOverlay ? implicitWidth : Math.max(0, parent.width - 32)
+            height: implicitHeight
             anchors {
                 top: control.readoutOverlay ? transport.top : parent.top
                 left: parent.left
@@ -525,166 +535,233 @@ Item {
                 topMargin: control.readoutOverlay ? transport.rangeRowCenterY - Math.round(height / 2) : (control.compactChrome ? Theme.spaceMicro : 8)
             }
 
-            Text {
-                id: sourceLabelReadout
-                objectName: "sourceLabelReadout"
-                // Compact overlay drops the filename: the source strip above already names the
-                // session and the overlay line budget belongs to the readouts.
-                visible: control.sourceLabel !== "" && !control.readoutOverlay
-                text: control.sourceLabel
-                color: Theme.mutedText
-                font.family: Theme.fontFamilyMono
-                font.pixelSize: Theme.fontSecondary
-                // Elide long filenames instead of overflowing the panel edge (the panel has
-                // no clip); the hover tooltip carries the full name.
-                width: Math.min(implicitWidth, 180, control.compactChrome ? Math.max(0, panel.width - 32 - readout.spacing - control.compactCountersWidth(readout.spacing)) : 180)
-                elide: Text.ElideRight
+            Row {
+                id: leftCluster
+
+                anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-
-                HoverHandler {
-                    id: sourceLabelHover
+                spacing: readout.clusterGap
+                // The cluster's own size comes from a sum over its visible children, not from the
+                // positioner's implicit size: a Row only publishes that during polish, and a
+                // fixture where the cluster starts empty (no filename, no jog HUD) then kept
+                // reporting 0 after the first child appeared. The image workspace's command flow
+                // solved the same problem the same way.
+                readonly property real contentWidth: {
+                    let total = 0;
+                    for (let i = 0; i < children.length; ++i) {
+                        const child = children[i];
+                        if (child.visible && child.width > 0)
+                            total += (total > 0 ? spacing : 0) + child.width;
+                    }
+                    return total;
                 }
+                readonly property real contentHeight: {
+                    let tallest = 0;
+                    for (let i = 0; i < children.length; ++i) {
+                        const child = children[i];
+                        if (child.visible && child.height > tallest)
+                            tallest = child.height;
+                    }
+                    return tallest;
+                }
+                width: contentWidth
+                height: contentHeight
 
-                VcsToolTip {
-                    visible: sourceLabelHover.hovered && control.sourceLabel.length > 0
+                Text {
+                    id: sourceLabelReadout
+                    objectName: "sourceLabelReadout"
+                    // Compact overlay drops the filename: the source strip above already names the
+                    // session and the overlay line budget belongs to the readouts.
+                    visible: control.sourceLabel !== "" && !control.readoutOverlay
                     text: control.sourceLabel
+                    color: Theme.mutedText
+                    font.family: Theme.fontFamilyMono
+                    font.pixelSize: Theme.fontSecondary
+                    // Elide long filenames instead of overflowing the panel edge (the panel has
+                    // no clip); the hover tooltip carries the full name.
+                    width: Math.min(implicitWidth, 180, control.compactChrome ? Math.max(0, panel.width - 32 - readout.clusterGap - control.compactCountersWidth(readout.clusterGap)) : 180)
+                    elide: Text.ElideRight
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    HoverHandler {
+                        id: sourceLabelHover
+                    }
+
+                    VcsToolTip {
+                        visible: sourceLabelHover.hovered && control.sourceLabel.length > 0
+                        text: control.sourceLabel
+                    }
                 }
-            }
 
-            // The timecode and frame counter keep their compact-tier home on this line (the
-            // overlay and the stacked narrow-window variant both spend exactly this row). The
-            // big window moves them to the timeline's flanks instead - see the layer-1 clusters
-            // besides TimelineTracks below - so they do not render twice.
-            Text {
-                id: compactTimecode
+                // The timecode and frame counter keep their compact-tier home on this line (the
+                // overlay and the stacked narrow-window variant both spend exactly this row). The
+                // big window moves them to the timeline's flanks instead - see the layer-1 clusters
+                // besides TimelineTracks below - so they do not render twice.
+                Text {
+                    id: compactTimecode
 
-                visible: control.compactChrome
-                text: control.timecodeText
-                color: Theme.primaryText
-                font.family: Theme.fontFamilyMono
-                font.pixelSize: Theme.fontMono
-                font.weight: Font.DemiBold
-            }
-            Text {
-                id: compactFrameCounter
-
-                objectName: "frameCounterText"
-                visible: control.compactChrome
-                text: control.frameCounterLabel(control.currentFrame + 1, true, control.scrubbing && control.previewFrame >= 0)
-                width: Math.ceil(compactCounterMetrics.advanceWidth)
-                TextMetrics {
-                    id: compactCounterMetrics
-                    font: compactFrameCounter.font
-                    text: control.frameCounterLabel(control.totalFrames, true, true)
+                    visible: control.compactChrome
+                    text: control.timecodeText
+                    color: Theme.primaryText
+                    font.family: Theme.fontFamilyMono
+                    font.pixelSize: Theme.fontMono
+                    font.weight: Font.DemiBold
                 }
-                color: Theme.mutedText
-                font.pixelSize: Theme.fontSecondary
-                // Stepping re-writes these digits in place; tabular figures keep the row from
-                // shuffling sideways on every frame (UX-18).
-                font.features: Theme.fontFeaturesNumeric
-            }
-            // VP-03: the jog HUD. A held walk (E04) shows its direction, rate and — once the walk
-            // accelerates — the effective step here, on the same row as the frame counter it is
-            // stepping, so "which way, how fast, how far per interval" is one glance away without
-            // opening anything. One decimal always, so switching 1.0x to 2.0x does not reshuffle
-            // the row. Hidden outside a walk: the rate selector in the transport stays the place
-            // to *set* the rate, this is only the live readout.
-            Text {
-                id: jogHud
+                Text {
+                    id: compactFrameCounter
 
-                objectName: "jogHud"
-                visible: control.jogHudText.length > 0
-                text: control.jogHudText
-                color: Theme.primaryText
-                font.family: Theme.fontFamilyMono
-                font.pixelSize: Theme.fontSecondary
-                font.weight: Font.DemiBold
-                // Tabular figures: the digits change on every rate step and the row must not
-                // shuffle sideways while a walk is running (UX-18).
-                font.features: Theme.fontFeaturesNumeric
-                Accessible.name: control.jogHudAccessibleText
+                    objectName: "frameCounterText"
+                    visible: control.compactChrome
+                    text: control.frameCounterLabel(control.currentFrame + 1, true, control.scrubbing && control.previewFrame >= 0)
+                    width: Math.ceil(compactCounterMetrics.advanceWidth)
+                    TextMetrics {
+                        id: compactCounterMetrics
+                        font: compactFrameCounter.font
+                        text: control.frameCounterLabel(control.totalFrames, true, true)
+                    }
+                    color: Theme.mutedText
+                    font.pixelSize: Theme.fontSecondary
+                    // Stepping re-writes these digits in place; tabular figures keep the row from
+                    // shuffling sideways on every frame (UX-18).
+                    font.features: Theme.fontFeaturesNumeric
+                }
+                // VP-03: the jog HUD. A held walk (E04) shows its direction, rate and — once the walk
+                // accelerates — the effective step here, on the same row as the frame counter it is
+                // stepping, so "which way, how fast, how far per interval" is one glance away without
+                // opening anything. One decimal always, so switching 1.0x to 2.0x does not reshuffle
+                // the row. Hidden outside a walk: the rate selector in the transport stays the place
+                // to *set* the rate, this is only the live readout.
+                Text {
+                    id: jogHud
+
+                    objectName: "jogHud"
+                    visible: control.jogHudText.length > 0
+                    text: control.jogHudText
+                    color: Theme.primaryText
+                    font.family: Theme.fontFamilyMono
+                    font.pixelSize: Theme.fontSecondary
+                    font.weight: Font.DemiBold
+                    // Tabular figures: the digits change on every rate step and the row must not
+                    // shuffle sideways while a walk is running (UX-18).
+                    font.features: Theme.fontFeaturesNumeric
+                    Accessible.name: control.jogHudAccessibleText
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                // The in/out range readout moved into the transport's range row
+                // (`transportRangeLabel`): endpoints, their buttons and the frame count now sit in one
+                // cluster instead of being split between the status rail and the transport.
+            }
+
+            // The measurement half: the current frame's MAE/PSNR summary, the curve toggle and
+            // the playback-mode capsule. One right-aligned cluster, so the row reads balanced at
+            // any window width instead of leaving its right half empty.
+            Row {
+                id: rightCluster
+
+                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-            }
-            // The in/out range readout moved into the transport's range row
-            // (`transportRangeLabel`): endpoints, their buttons and the frame count now sit in one
-            // cluster instead of being split between the status rail and the transport.
-            // V-07 compact pair-metrics readout. Sits next to the timecode so the current
-            // frame's MAE/PSNR answer "how different is this frame" without opening the
-            // inspector. Hidden entirely when metrics are unavailable (single source or no
-            // service), including in standalone QML tests.
-            Text {
-                objectName: "metricsSummaryText"
-
-                // Compact tier hides the inline summary with the lane: the inspector carries
-                // the metrics surface there.
-                visible: control.metrics !== null && control.metrics.available && !control.compactChrome
-                text: {
-                    if (control.metrics === null)
-                        return "";
-                    if (!control.metrics.hasCurrentSample)
-                        return control.metrics.sampling ? qsTr("指标 采样中…") : qsTr("指标 未采样");
-                    if (!control.metrics.currentComparable)
-                        return qsTr("指标 不可比");
-                    const psnr = control.metrics.currentPsnrDb >= 999.0 ? qsTr("∞") : control.metrics.currentPsnrDb.toFixed(1) + qsTr(" dB");
-                    return qsTr("MAE %1 · PSNR %2").arg(control.metrics.currentMae.toFixed(2)).arg(psnr);
+                spacing: readout.clusterGap
+                // Same derivation as the left cluster: the sum over visible children, so the row
+                // knows its width without waiting for a positioner polish pass.
+                readonly property real contentWidth: {
+                    let total = 0;
+                    for (let i = 0; i < children.length; ++i) {
+                        const child = children[i];
+                        if (child.visible && child.width > 0)
+                            total += (total > 0 ? spacing : 0) + child.width;
+                    }
+                    return total;
                 }
-                // A measurement, not a warning: the warning yellow is reserved for playback
-                // alerts, and this panel shows those one row down.
-                color: Theme.secondaryText
-                font.pixelSize: Theme.fontSecondary
-                font.family: Theme.fontFamilyMono
-            }
-
-            // Phase-3: the metric curve rides behind an explicit toggle. Collapsed keeps the
-            // single-frame MAE/PSNR summary above as the always-on readout; the button is a
-            // Control, so its keyboard focus ring follows the visualFocus-only contract.
-            ReviewActionButton {
-                id: metricsLaneToggle
-
-                objectName: "oscMetricsLaneToggle"
-                visible: control.metrics !== null && control.metrics.available && !control.compactChrome
-                enabled: visible
-                // The theme's hit-area minimum, not a smaller literal: this is an interactive
-                // control sharing the info row with texts, the row's height is content-driven
-                // (nothing below anchors into a fixed band), and the token-literal gate keeps
-                // 26 px sites on a frozen baseline.
-                implicitHeight: Theme.hitAreaMinimum
-                leftPadding: 10
-                rightPadding: 10
-                text: control.metrics !== null && control.metrics.laneEnabled ? qsTr("收起指标曲线 ▴") : qsTr("展开指标曲线 ▾")
-                helpText: qsTr("展开或收起全时间轴的差异指标曲线（MAE 泳道）。\n收起时保留上方当前帧的 MAE / PSNR 摘要。")
-                onClicked: {
-                    if (control.metrics !== null)
-                        control.metrics.laneEnabled = !control.metrics.laneEnabled;
+                readonly property real contentHeight: {
+                    let tallest = 0;
+                    for (let i = 0; i < children.length; ++i) {
+                        const child = children[i];
+                        if (child.visible && child.height > tallest)
+                            tallest = child.height;
+                    }
+                    return tallest;
                 }
-            }
+                width: contentWidth
+                height: contentHeight
 
-            // C-07 quiet capsule, inline in the info line: a normal run keeps one calm summary
-            // on the same row as timecode, frame counter and metrics. Only a run that skipped
-            // FrameSets, is catching up or lags >= 200 ms expands the dedicated warning rail
-            // below; an unmeasured run is stated here instead, in the same neutral colour as
-            // the readouts it qualifies. The full text stays one hover away in both states.
-            Text {
-                id: statusQuiet
+                // V-07 pair-metrics readout. Answers "how different is this frame" without opening
+                // the inspector; it closes the row so the numbers sit at the panel's right edge.
+                // Hidden entirely when metrics are unavailable (single source or no service),
+                // including in standalone QML tests.
+                Text {
+                    objectName: "metricsSummaryText"
 
-                objectName: "playbackStatusQuiet"
-                visible: !control.playbackStatusAlert && control.playbackModeLabel.length > 0
-                text: control.playbackStatusQuietText()
-                color: Theme.mutedText
-                font.pixelSize: Theme.fontSecondary
-                // The placement guard accounts for the whole sentence, including the
-                // unmeasured qualification. If it cannot fit, the row moves above the track.
-                Accessible.name: text
-                Accessible.description: control.playbackStatusToolTipText()
-                anchors.verticalCenter: parent.verticalCenter
-
-                HoverHandler {
-                    id: statusQuietHover
+                    // Compact tier hides the inline summary with the lane: the inspector carries
+                    // the metrics surface there.
+                    visible: control.metrics !== null && control.metrics.available && !control.compactChrome
+                    text: {
+                        if (control.metrics === null)
+                            return "";
+                        if (!control.metrics.hasCurrentSample)
+                            return control.metrics.sampling ? qsTr("指标 采样中…") : qsTr("指标 未采样");
+                        if (!control.metrics.currentComparable)
+                            return qsTr("指标 不可比");
+                        const psnr = control.metrics.currentPsnrDb >= 999.0 ? qsTr("∞") : control.metrics.currentPsnrDb.toFixed(1) + qsTr(" dB");
+                        return qsTr("MAE %1 · PSNR %2").arg(control.metrics.currentMae.toFixed(2)).arg(psnr);
+                    }
+                    // A measurement, not a warning: the warning yellow is reserved for playback
+                    // alerts, and this panel shows those one row down.
+                    color: Theme.secondaryText
+                    font.pixelSize: Theme.fontSecondary
+                    font.family: Theme.fontFamilyMono
                 }
 
-                VcsToolTip {
-                    visible: statusQuietHover.hovered
-                    text: control.playbackStatusToolTipText()
+                // Phase-3: the metric curve rides behind an explicit toggle. Collapsed keeps the
+                // single-frame MAE/PSNR summary above as the always-on readout; the button is a
+                // Control, so its keyboard focus ring follows the visualFocus-only contract.
+                ReviewActionButton {
+                    id: metricsLaneToggle
+
+                    objectName: "oscMetricsLaneToggle"
+                    visible: control.metrics !== null && control.metrics.available && !control.compactChrome
+                    enabled: visible
+                    // The theme's hit-area minimum, not a smaller literal: this is an interactive
+                    // control sharing the info row with texts, the row's height is content-driven
+                    // (nothing below anchors into a fixed band), and the token-literal gate keeps
+                    // 26 px sites on a frozen baseline.
+                    implicitHeight: Theme.hitAreaMinimum
+                    leftPadding: 10
+                    rightPadding: 10
+                    text: control.metrics !== null && control.metrics.laneEnabled ? qsTr("收起指标曲线 ▴") : qsTr("展开指标曲线 ▾")
+                    helpText: qsTr("展开或收起全时间轴的差异指标曲线（MAE 泳道）。\n收起时保留上方当前帧的 MAE / PSNR 摘要。")
+                    onClicked: {
+                        if (control.metrics !== null)
+                            control.metrics.laneEnabled = !control.metrics.laneEnabled;
+                    }
+                }
+
+                // C-07 quiet capsule, inline in the info line: a normal run keeps one calm summary
+                // on the same row as timecode, frame counter and metrics. Only a run that skipped
+                // FrameSets, is catching up or lags >= 200 ms expands the dedicated warning rail
+                // below; an unmeasured run is stated here instead, in the same neutral colour as
+                // the readouts it qualifies. The full text stays one hover away in both states.
+                Text {
+                    id: statusQuiet
+
+                    objectName: "playbackStatusQuiet"
+                    visible: !control.playbackStatusAlert && control.playbackModeLabel.length > 0
+                    text: control.playbackStatusQuietText()
+                    color: Theme.mutedText
+                    font.pixelSize: Theme.fontSecondary
+                    // The placement guard accounts for the whole sentence, including the
+                    // unmeasured qualification. If it cannot fit, the row moves above the track.
+                    Accessible.name: text
+                    Accessible.description: control.playbackStatusToolTipText()
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    HoverHandler {
+                        id: statusQuietHover
+                    }
+
+                    VcsToolTip {
+                        visible: statusQuietHover.hovered
+                        text: control.playbackStatusToolTipText()
+                    }
                 }
             }
         }

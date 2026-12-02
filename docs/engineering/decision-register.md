@@ -270,3 +270,25 @@ UI 用例里用"等两次读数一致"来判断"布局稳定了"，看着稳妥�
 **临时假设的原因**：三个聚类同排是否过密、命令组与 A/B 卡是否该互换位置，都是审美判断。
 业主需对照 `out/verification/ui-design-20261202/real-after/image-pair-rail2.png` 与
 `real-baseline/image-pair-fit.png`。回退：把 `sourceRow` 移回 Column，恢复 `fileRow.width` 宽档分支。
+
+## D-051 · 播放信息行按"看什么 / 差多少"分成左右两组（UX-18，临时假设，待业主目视确认）
+
+**问题**：信息行（`oscReadout`）把六项读数全部左对齐，生产实测内容止于 x=737（行宽 1432），
+右半 705 px 恒空——时间线上方那条边因此像没做完，而它是播放控制区里眼睛最先落到的位置。
+
+**结论：信息行拆成左右两组，右组（MAE/PSNR 摘要 + 指标曲线开关 + 播放模式胶囊）贴面板右缘，
+行高与运输面板高度一处未动。** 依据与边界：
+- 实测：连通段 37..737 → **37..1416**；每行墨迹百分比不变，说明只改分布、没改内容量与高度。
+- 高度不变是刻意的：运输面板（宽屏 189 生产 / 173 宿主、紧凑 139）此前每一像素都有依据
+  （13 px 缩略图防撞、8 px 拖尾、8 px 面板内边距），这一批不碰它们，只改一处构图。
+- 实现边界：`Row` → `Item` + `leftCluster`/`rightCluster`；宽档行宽 = 面板宽 − 32；
+  紧凑档 `readoutOverlay` 仍是"内容宽 + 右对齐 leftMargin"，覆盖行不覆盖运输动作（有既有用例守）。
+- `readout.spacing` 已不存在，凡需要组间距处改为 `readout.clusterGap`。
+- **不得改回"读 positioner 隐式尺寸"**：两个簇的 `contentWidth/contentHeight` 必须由可见子项求和得出。
+  首版用 `leftCluster.implicitWidth` 时，一个左簇启动为空（无文件名、无 jog HUD）的场景在首个可见子项
+  出现后仍报 0（探针实测：4 个子项、HUD 宽 115.9、行宽 0，`settle()` 后不变），`Row` 的隐式尺寸只在
+  polish 通道发布。图片工作区的命令流（`fileWidth` 循环）是同一问题的既有解法。
+
+**临时假设的原因**：右组贴边是否与时间线右端读数"撞色"、中间的空是否读成有意留白，只能靠人眼。
+业主需对照 `real-after/video-2source-balanced.png` 与 `real-after/video-2source-quietframe.png`（同窗口同素材）。
+回退：把 `PlayerOsc.qml` 的 `oscReadout` 恢复成单个 `Row`（`git show` 上一版即可），行高不受影响。
