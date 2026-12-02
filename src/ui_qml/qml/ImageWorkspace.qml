@@ -5444,7 +5444,13 @@ Rectangle {
                 right: parent.right
                 rightMargin: 12
                 top: parent.top
-                topMargin: parent === statusBar ? statusHints.height + Theme.spaceMicro : 0
+                // The band is reserved (anti-jitter), so the content belongs in its middle: the
+                // shipped pair session used to leave 37 empty rows between the last readout ink
+                // and the window edge because a 16 px line sat at the top of a 32 px band.
+                topMargin: parent === statusBar
+                    ? statusHints.height + Theme.spaceMicro +
+                      Math.max(0, (Math.max(Theme.hitAreaMinimum, statusDetails.implicitHeight) - statusDetails.implicitHeight) / 2)
+                    : 0
             }
 
             // Structured two-line probe readout. The old single sentence carried the
@@ -5455,14 +5461,18 @@ Rectangle {
             // narrow window wraps them onto further lines instead of hiding them, and a
             // value 1 -> 255 or a coordinate gaining a digit reshapes nothing.
             // The readout row is reserved from the first sample (anti-jitter: growing it on
-            // hover would resize the picture under the pointer). Until a sample exists it was
-            // an empty band, while the pointer gestures had no room in the hints row above and
-            // were hidden below 1120 px - so the reserved line now carries them. The moment a
-            // sample (or an error) takes the row, the hint yields it.
+            // hover would resize the picture under the pointer). Until a readout occupies it the
+            // line carries the pointer gestures, so the reserved band is never an empty strip at
+            // the very bottom of the window - measured in the shipped pair session, that band was
+            // 32 px of surface with no ink at all below the hints row.
             Text {
                 objectName: "imageStatusGestureHint"
 
-                visible: control.readoutPairSample === null && !(control.editModeActive && control.hoverPoint) && !(control.statusPixel && control.statusPixel.valid) && control.errorText.length === 0
+                // Tied to the readouts' own visibility rather than to "is a sample available":
+                // in a pair session a sample exists before the pointer has chosen a pixel, and the
+                // old condition therefore left the band empty exactly in the state the user is
+                // looking at the picture.
+                visible: !pixelReadout.visible && !pairPixelReadout.visible && control.errorText.length === 0
                 text: qsTr("滚轮缩放 · 拖动平移 · Shift+拖动框选放大 · 右键取色")
                 color: Theme.mutedText
                 font.pixelSize: Theme.fontCaption

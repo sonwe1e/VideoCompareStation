@@ -819,6 +819,20 @@ TEST(MainQmlContractTests, ChromeGeometryAndScreenshotEvidence) {
     harness.settle();
     harness.settleAnimations();
 
+    // Immersion (the fullscreen/immersive budget had no capture until now): chrome collapses and
+    // the canvas takes the window. Recording the window plus the picture host makes "the canvas
+    // really owns the frame edge to edge" checkable instead of inferred from the margin code.
+    harness.shell->setChromeVisible(false);
+    harness.settle();
+    harness.settleAnimations();
+    shot("video-immersive-1440.png");
+    recordWindow(QStringLiteral("videoImmersive1440"));
+    recordItem("videoImmersive1440", QStringLiteral("mediaViewportFocusTarget"), true);
+    recordItem("videoImmersive1440", QStringLiteral("immersiveReviewHud"), false);
+    harness.shell->setChromeVisible(true);
+    harness.settle();
+    harness.settleAnimations();
+
     // Supported floor size.
     harness.window->resize(960, 640);
     harness.settle();
