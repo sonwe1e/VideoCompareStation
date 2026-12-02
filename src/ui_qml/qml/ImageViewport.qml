@@ -311,7 +311,7 @@ Item {
             y: Math.round(syncedCrosshair.targetY - 9)
             width: 18
             height: 18
-            radius: 9
+            radius: Theme.radiusMedium
             color: "transparent"
             border.color: Theme.probe
             border.width: 1.5
