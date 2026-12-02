@@ -2827,11 +2827,11 @@ Item {
                    "closing the last image must reach the empty state, not a fabricated side");
         }
 
-        // Workspace redesign §1/§2: the A/B identities live in their own strip directly
-        // above the canvas - never back in the session flow - and each chip carries its
-        // side's size. A source must not read as another toolbar button or a second tab
-        // language, so the containment is the contract, not just the look.
-        function test_source_strip_holds_identity_and_sizes_above_the_canvas() {
+        // UX-15: the A/B identities are the identity half of the 36 px rail at the panel's top
+        // edge - the same line the task tabs sit on (the video workspace's UX-14 anatomy) -
+        // and each chip carries its side's size. A source must not read as another toolbar
+        // button or a second tab language, so the containment is the contract, not the look.
+        function test_source_strip_holds_identity_and_sizes_in_the_identity_rail() {
             verify(fixture.openStandardPair());
             const strip = findChild(workspace, "imageSourceStrip");
             const chipA = findChild(workspace, "imageSourceChipA");
@@ -2857,12 +2857,15 @@ Item {
             verify(!hasAncestor(chipA, fileRow),
                    "the identity chips must not return to the session command flow");
 
-            // The strip sits below the mode band and above the stage: its mapped bottom is
-            // the command panel's bottom, so it is the band the canvas touches.
+            // The strip is the rail's right half: it sits on the panel's top edge, centred in
+            // the 36 px band, and right-aligned so the task tabs keep the left end.
             const commandPanel = findChild(workspace, "imageCommandPanel");
             verify(commandPanel !== null);
-            const stripBottom = strip.mapToItem(commandPanel, 0, strip.height).y;
-            compare(stripBottom, commandPanel.height);
+            compare(workspace.identityRailHeight, 36);
+            const stripTop = strip.mapToItem(commandPanel, 0, 0).y;
+            compare(stripTop, (workspace.identityRailHeight - strip.height) / 2);
+            compare(strip.mapToItem(commandPanel, strip.width, 0).x, commandPanel.width);
+            verify(strip.mapToItem(commandPanel, 0, strip.height).y <= workspace.identityRailHeight);
 
             // Each side's size follows its chip (the standard pair is 64x64).
             const sizeA = findChild(workspace, "imageSourceSizeA");

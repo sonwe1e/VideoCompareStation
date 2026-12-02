@@ -97,6 +97,18 @@ Rectangle {
     readonly property var cursorPixel: imageReview ? imageReview.cursorPixel : ({})
     readonly property string errorText: imageReview ? String(imageReview.errorText || "") : ""
     readonly property bool hasFolders: Boolean(pairModel && pairModel.pairCount > 0)
+    // UX-15 identity rail: the task tabs and the A/B source identities share one 36 px band at
+    // the top of the command panel, the same anatomy the video workspace uses (UX-14). The band
+    // exists whenever either half does, so a session without tabs still reserves the row its
+    // A/B cards sit in.
+    readonly property bool imageTabsVisible: Boolean(imageTabsModel && imageTabsModel.length > 0)
+    readonly property real identityRailHeight: (imageTabsVisible || hasPrimary) ? Theme.barRowHeightMin : 0
+    // Space the identity cards may claim in the rail: the panel minus its insets, minus one
+    // readable task tab when tabs are actually on screen. The limit must come from OUTSIDE the
+    // strip - the strip's own width follows its cards, so deriving this from that width would
+    // close a binding loop through the compact card width.
+    readonly property real identityChipSpaceLimit: Math.max(0, width - 24 - (imageTabsVisible ? identityTabReserve : 0))
+    readonly property real identityTabReserve: 280
     // FLOW3 single-directory browsing. The host owns the cursor and the open request; this
     // component only reports the key gesture and shows the position, so a failed decode is
     // decided in exactly one place.
@@ -1628,6 +1640,149 @@ Rectangle {
         height: commandColumn.implicitHeight
         color: Theme.panel
 
+        ImageTaskTabs {
+            id: imageTaskTabs
+            // The rail's left half: the tabs keep everything the A/B cards do not claim, and
+            // the horizontal list scrolls when a multi-task session runs out of room.
+            width: imageSourceStrip.visible ? Math.max(0, parent.width - imageSourceStrip.width - Theme.spaceMain) : parent.width
+            height: visible ? Math.min(implicitHeight, control.identityRailHeight) : 0
+            visible: control.imageTabsModel && control.imageTabsModel.length > 0
+            anchors {
+                left: parent.left
+                top: parent.top
+            }
+            tabsModel: control.imageTabsModel
+            activeIndex: control.imageTabsActiveIndex
+            dirtyIndex: control.imageTabsDirtyIndex
+            onTabActivated: index => control.imageTabActivated(index)
+            onTabCloseRequested: index => control.imageTabCloseRequested(index)
+        }
+
+        // UX-15: the A/B identity half of the rail - the two source cards close the 36 px
+        // band at its right edge, on the same line as the task tabs (workspace redesign
+        // §2/§5 keeps the cards' click / drop / right-click contract; only their place
+        // changes). Cards size to their own content, so the rail never pays them a full row.
+        Item {
+            id: imageSourceStrip
+            objectName: "imageSourceStrip"
+            // Exactly as wide as its cards plus the two 12 px insets; the task tabs take the
+            // remainder and scroll when a multi-task session runs out of room.
+            width: Math.min(parent.width, identityRow.implicitWidth + 24)
+            height: visible ? Math.min(32, control.identityRailHeight) : 0
+            visible: control.hasPrimary && control.identityRailHeight > 0
+            anchors {
+                right: parent.right
+                top: parent.top
+                topMargin: Math.max(0, (control.identityRailHeight - height) / 2)
+            }
+            Row {
+                id: identityRow
+
+                // The compact strip contains only the visible source chips. A short name
+                // yields its unused share to its neighbour; two long names split the row.
+                // The limit is the rail's own budget, never the strip's width: the strip is
+                // sized from these chips, so reading it here would close a binding loop.
+                readonly property real compactChipSpace: Math.max(0, control.identityChipSpaceLimit - (control.hasSecondary ? spacing : 0))
+                spacing: Theme.spaceMain
+                anchors {
+                    left: parent.left
+                    leftMargin: 12
+                    verticalCenter: parent.verticalCenter
+                }
+
+                ImageSourceChip {
+                    id: sourceA
+
+                    objectName: "imageSourceChipA"
+                    sourceSlot: 2
+                    compactWidthLimit: identityRow.compactChipSpace - (control.hasSecondary ? Math.min(sourceB.naturalChipWidth, identityRow.compactChipSpace / 2) : 0)
+                    visible: control.hasPrimary
+                    chipTitle: control.imageTitle(control.imageReview.primaryPath, control.imageReview.secondaryPath)
+                    chipPath: String((control.imageReview && control.imageReview.primaryPath) || "")
+                    hasPair: control.hasPair
+                    hasPrimary: control.hasPrimary
+                    hasSecondary: control.hasSecondary
+                    compareMode: control.compareMode
+                    singleViewShowSecondary: control.singleViewShowSecondary
+                    compactChrome: control.compactChrome
+                    editModeActive: control.editModeActive
+                    closeSideBlockedReason: control.closeSideBlockedReason
+                    isImageFileUrl: control.isImageFileUrl
+                    focusTarget: control
+                    onDirectLookRequested: {
+                        if (!control.canSwitchSingleSource)
+                            return;
+                        if (control.compareMode !== 0)
+                            control.modeButton(0);
+                        control.singleViewShowSecondary = false;
+                    }
+                    onCloseRequested: control.closeSide(2)
+                    onReplaceDropped: url => control.replacePrimaryDropped(url)
+                }
+                Text {
+                    objectName: "imageSourceSizeA"
+                    visible: control.hasPrimary && !control.compactChrome && control.imageReview && control.imageReview.primaryWidth > 0
+                    text: "%1×%2".arg(control.imageReview.primaryWidth).arg(control.imageReview.primaryHeight)
+                    color: Theme.mutedText
+                    font.pixelSize: Theme.fontSecondary
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                ImageSourceChip {
+                    id: sourceB
+
+                    objectName: "imageSourceChipB"
+                    sourceSlot: 3
+                    compactWidthLimit: identityRow.compactChipSpace - Math.min(sourceA.naturalChipWidth, identityRow.compactChipSpace / 2)
+                    visible: control.hasSecondary
+                    chipTitle: control.imageTitle(control.imageReview.secondaryPath, control.imageReview.primaryPath)
+                    chipPath: String((control.imageReview && control.imageReview.secondaryPath) || "")
+                    hasPair: control.hasPair
+                    hasPrimary: control.hasPrimary
+                    hasSecondary: control.hasSecondary
+                    compareMode: control.compareMode
+                    singleViewShowSecondary: control.singleViewShowSecondary
+                    compactChrome: control.compactChrome
+                    editModeActive: control.editModeActive
+                    closeSideBlockedReason: control.closeSideBlockedReason
+                    isImageFileUrl: control.isImageFileUrl
+                    focusTarget: control
+                    onDirectLookRequested: {
+                        if (!control.canSwitchSingleSource)
+                            return;
+                        if (control.compareMode !== 0)
+                            control.modeButton(0);
+                        control.singleViewShowSecondary = true;
+                    }
+                    onCloseRequested: control.closeSide(3)
+                    onReplaceDropped: url => control.replaceSecondaryDropped(url)
+                }
+                Text {
+                    objectName: "imageSourceSizeB"
+                    visible: control.hasSecondary && !control.compactChrome && control.imageReview && control.imageReview.secondaryWidth > 0
+                    text: "%1×%2".arg(control.imageReview.secondaryWidth).arg(control.imageReview.secondaryHeight)
+                    color: Theme.mutedText
+                    font.pixelSize: Theme.fontSecondary
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+        }
+
+        // The rail closes with one hairline across the whole panel width: the tab strip paints
+        // its own under the tabs, and the A/B half would otherwise end without one.
+        Rectangle {
+            objectName: "imageIdentityRailHairline"
+
+            visible: control.identityRailHeight > 0
+            height: 1
+            color: Theme.border
+            anchors {
+                left: parent.left
+                right: parent.right
+                bottom: parent.top
+                bottomMargin: control.identityRailHeight
+            }
+        }
+
         Column {
             id: commandColumn
 
@@ -1638,22 +1793,21 @@ Rectangle {
             }
             // Bands butt exactly: a Column's default spacing is 0, no literal needed.
 
-            ImageTaskTabs {
+            // The rail's height is reserved here so the panel's own height keeps adding up from
+            // one place; the tabs and the identity strip are positioned against the panel, not
+            // against this spacer.
+            Item {
+                objectName: "imageIdentityRailSpacer"
+
                 width: parent.width
-                height: visible ? implicitHeight : 0
-                visible: control.imageTabsModel && control.imageTabsModel.length > 0
-                tabsModel: control.imageTabsModel
-                activeIndex: control.imageTabsActiveIndex
-                dirtyIndex: control.imageTabsDirtyIndex
-                onTabActivated: index => control.imageTabActivated(index)
-                onTabCloseRequested: index => control.imageTabCloseRequested(index)
+                height: control.identityRailHeight
             }
 
             // Row 1 — session commands only (workspace redesign §6): open/add,
-            // per-side replacement, the slot swap. The A/B file identities live in
-            // their own strip directly above the canvas (imageSourceStrip below), so
-            // a source never reads as another toolbar button. Opening variants live
-            // behind one dropdown so the strip never grows past one band.
+            // per-side replacement, the slot swap. The A/B identities live in the identity
+            // rail above (imageSourceStrip), so a source never reads as another toolbar
+            // button. Opening variants live behind one dropdown so the strip never grows
+            // past one band.
             Item {
                 id: sourceRow
 
@@ -2475,121 +2629,6 @@ Rectangle {
                                 onTriggered: control.backgroundMode = 3
                             }
                         }
-                    }
-                }
-            }
-
-            // Row 3 — source identity strip (workspace redesign §2/§5): the A/B file
-            // identities sit in their own 32 px band at the panel's lower edge, directly
-            // above the canvas - a different shape and place from the task tabs and the
-            // session commands, so a source can no longer read as either. Click = direct
-            // look, drop = replace that slot, right-click = that side's close menu. The
-            // strip survives the compact tier (§10.3: the A/B identity must not vanish);
-            // only the size summaries fold away.
-            Item {
-                id: imageSourceStrip
-
-                objectName: "imageSourceStrip"
-                width: parent.width
-                visible: control.hasPrimary
-                height: visible ? 32 : 0
-
-                Rectangle {
-                    anchors {
-                        left: parent.left
-                        right: parent.right
-                        top: parent.top
-                    }
-                    height: 1
-                    color: Theme.border
-                }
-
-                Row {
-                    id: identityRow
-
-                    // The compact strip contains only the visible source chips. A short name
-                    // yields its unused share to its neighbour; two long names split the row.
-                    readonly property real compactChipSpace: Math.max(0, imageSourceStrip.width - 2 * anchors.leftMargin - (control.hasSecondary ? spacing : 0))
-                    spacing: Theme.spaceMain
-                    anchors {
-                        left: parent.left
-                        leftMargin: 12
-                        verticalCenter: parent.verticalCenter
-                    }
-
-                    ImageSourceChip {
-                        id: sourceA
-
-                        objectName: "imageSourceChipA"
-                        sourceSlot: 2
-                        compactWidthLimit: identityRow.compactChipSpace - (control.hasSecondary ? Math.min(sourceB.naturalChipWidth, identityRow.compactChipSpace / 2) : 0)
-                        visible: control.hasPrimary
-                        chipTitle: control.imageTitle(control.imageReview.primaryPath, control.imageReview.secondaryPath)
-                        chipPath: String((control.imageReview && control.imageReview.primaryPath) || "")
-                        hasPair: control.hasPair
-                        hasPrimary: control.hasPrimary
-                        hasSecondary: control.hasSecondary
-                        compareMode: control.compareMode
-                        singleViewShowSecondary: control.singleViewShowSecondary
-                        compactChrome: control.compactChrome
-                        editModeActive: control.editModeActive
-                        closeSideBlockedReason: control.closeSideBlockedReason
-                        isImageFileUrl: control.isImageFileUrl
-                        focusTarget: control
-                        onDirectLookRequested: {
-                            if (!control.canSwitchSingleSource)
-                                return;
-                            if (control.compareMode !== 0)
-                                control.modeButton(0);
-                            control.singleViewShowSecondary = false;
-                        }
-                        onCloseRequested: control.closeSide(2)
-                        onReplaceDropped: url => control.replacePrimaryDropped(url)
-                    }
-                    Text {
-                        objectName: "imageSourceSizeA"
-                        visible: control.hasPrimary && !control.compactChrome && control.imageReview && control.imageReview.primaryWidth > 0
-                        text: "%1×%2".arg(control.imageReview.primaryWidth).arg(control.imageReview.primaryHeight)
-                        color: Theme.mutedText
-                        font.pixelSize: Theme.fontSecondary
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    ImageSourceChip {
-                        id: sourceB
-
-                        objectName: "imageSourceChipB"
-                        sourceSlot: 3
-                        compactWidthLimit: identityRow.compactChipSpace - Math.min(sourceA.naturalChipWidth, identityRow.compactChipSpace / 2)
-                        visible: control.hasSecondary
-                        chipTitle: control.imageTitle(control.imageReview.secondaryPath, control.imageReview.primaryPath)
-                        chipPath: String((control.imageReview && control.imageReview.secondaryPath) || "")
-                        hasPair: control.hasPair
-                        hasPrimary: control.hasPrimary
-                        hasSecondary: control.hasSecondary
-                        compareMode: control.compareMode
-                        singleViewShowSecondary: control.singleViewShowSecondary
-                        compactChrome: control.compactChrome
-                        editModeActive: control.editModeActive
-                        closeSideBlockedReason: control.closeSideBlockedReason
-                        isImageFileUrl: control.isImageFileUrl
-                        focusTarget: control
-                        onDirectLookRequested: {
-                            if (!control.canSwitchSingleSource)
-                                return;
-                            if (control.compareMode !== 0)
-                                control.modeButton(0);
-                            control.singleViewShowSecondary = true;
-                        }
-                        onCloseRequested: control.closeSide(3)
-                        onReplaceDropped: url => control.replaceSecondaryDropped(url)
-                    }
-                    Text {
-                        objectName: "imageSourceSizeB"
-                        visible: control.hasSecondary && !control.compactChrome && control.imageReview && control.imageReview.secondaryWidth > 0
-                        text: "%1×%2".arg(control.imageReview.secondaryWidth).arg(control.imageReview.secondaryHeight)
-                        color: Theme.mutedText
-                        font.pixelSize: Theme.fontSecondary
-                        anchors.verticalCenter: parent.verticalCenter
                     }
                 }
             }
