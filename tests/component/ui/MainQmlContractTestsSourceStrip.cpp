@@ -1,5 +1,7 @@
 #include "MainQmlContractHarness.h"
 
+#include <algorithm>
+
 namespace dvs::ui {
 
 // A4. The active-source strip is a plain Row with fixed-width chips, so it can neither wrap nor
@@ -705,16 +707,37 @@ TEST(MainQmlContractTests, DrawerScrimTransportShrinkAndEscClose) {
 
     if (!grab.isNull() && grab.width() == expectedGrabWidth &&
         grab.height() == expectedGrabHeight) {
-        // The inspector occupies the right side. Sample a pixel in the expected
-        // inspector region (logical x near right edge, y near vertical center).
+        // The inspector occupies the right side. Sample the expected inspector region (logical
+        // x near right edge, y near vertical center). A single pixel is not a valid sample of
+        // "this region is the panel": the panel's own rows put labels and values on that
+        // baseline, so a 4 px chrome shift (UX-14 moved the inspector up by four) decides
+        // between a background gap and a glyph stroke. Judge the 7x7 logical block instead -
+        // the panel ground has to dominate it, which a bright canvas or a bright panel could
+        // never satisfy.
         const int inspectorSampleX = static_cast<int>((900.0 - 30.0) * dpr);
         const int inspectorSampleY = static_cast<int>(320.0 * dpr);
+        QList<int> blockSums;
+        for (int offsetX = -3; offsetX <= 3; ++offsetX) {
+            for (int offsetY = -3; offsetY <= 3; ++offsetY) {
+                const int sampleX =
+                    std::clamp(static_cast<int>((870.0 + offsetX) * dpr), 0, grab.width() - 1);
+                const int sampleY =
+                    std::clamp(static_cast<int>((320.0 + offsetY) * dpr), 0, grab.height() - 1);
+                const QColor pixel = grab.pixelColor(sampleX, sampleY);
+                blockSums.append(pixel.red() + pixel.green() + pixel.blue());
+            }
+        }
+        std::sort(blockSums.begin(), blockSums.end());
+        const int inspectorBlockMedian = blockSums.at(blockSums.size() / 2);
         const QColor inspectorPixel = grab.pixelColor(inspectorSampleX, inspectorSampleY);
         EXPECT_EQ(inspectorPixel.alpha(), 255)
             << "inspector area pixel should be opaque (alpha=" << inspectorPixel.alpha() << ")";
-        // The panel background is #111823. Accept any opaque dark pixel.
-        EXPECT_LT(inspectorPixel.red() + inspectorPixel.green() + inspectorPixel.blue(), 150)
-            << "inspector pixel should be a dark panel colour";
+        // The panel background is #111823. Accept any opaque dark field: the median of the
+        // block must be dark even though the centre pixel may sit on a row's own label.
+        EXPECT_LT(inspectorBlockMedian, 150)
+            << "inspector region should be a dark panel field (7x7 median sum="
+            << inspectorBlockMedian << ", centre pixel #" << std::hex
+            << static_cast<int>(inspectorPixel.rgb()) << ")";
 
         // Inspector left edge in device pixel coordinates.
         const QPointF inspectorLeftPx =

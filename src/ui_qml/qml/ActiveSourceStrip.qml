@@ -75,6 +75,14 @@ Rectangle {
     // ones. A plain property so standalone hosts pin the tier explicitly; Main.qml derives it
     // from the hosting window the same way PlayerOsc and ImageWorkspace do.
     property bool compactChrome: false
+    // The band the strip draws itself in. A strip that owns a chrome row of its own keeps the
+    // 40 px barRowHeight; a strip that shares one band with the task tabs (the identity rail,
+    // UX-14) takes that band's height and centres its 32 px chips in it instead of reserving
+    // the taller row's padding.
+    property real bandHeight: Theme.barRowHeight
+    // Widest a wide-tier chip may grow. The host lowers it when the strip shares its row with
+    // other content, so the chips shrink (eliding their filename) before the row runs out.
+    property real chipWidthCap: 280
     // Constant chip width in the compact tier (12 padding + 18 badge + 5 gap + 6 dot + 11
     // padding): the row budget below is pure arithmetic over constants, so a no-render host
     // (the contract harness) computes the same width a rendered window would - the S3 lesson
@@ -162,6 +170,38 @@ Rectangle {
         return cursor;
     }
 
+    // Width the strip's own controls occupy once the chips are placed: the trailing buttons
+    // plus their gaps. A host that shares the row with other content subtracts this (and the
+    // tray insets) to learn how much the chips themselves may claim.
+    readonly property real trailingControlsWidth: {
+        let total = 0.0;
+        let visibleCount = 0;
+        const buttons = [manageSourcesButton, addSourceChipButton, closeSessionChipButton, removeSelectedChipButton];
+        for (let index = 0; index < buttons.length; ++index) {
+            const button = buttons[index];
+            if (!button.visible || button.width <= 0.0)
+                continue;
+            total += button.width;
+            visibleCount += 1;
+        }
+        return visibleCount > 0 ? total + (visibleCount - 1) * control.chipSpacing : 0.0;
+    }
+
+    // Natural width of the row: the far edge of the last placed control plus the tray's two
+    // 12 px insets. Everything inside the tray is positioned by the bindings above, so this is
+    // the width the strip actually needs - a host can give it exactly that instead of a
+    // full-window band whose right end stays empty.
+    readonly property real rowContentWidth: {
+        let end = 0.0;
+        for (let index = 0; index < chips.children.length; ++index) {
+            const child = chips.children[index];
+            if (!child.visible || child.width <= 0.0)
+                continue;
+            end = Math.max(end, child.x + child.width);
+        }
+        return end > 0.0 ? end + 24.0 : 0.0;
+    }
+
     // V02 click semantics. Outside the management mode a plain click on the chip body is the
     // direct look of that source (enter or exit); only inside the explicit 管理 mode does the
     // same click toggle the management selection. The chip's overflow button and the add and
@@ -184,7 +224,7 @@ Rectangle {
     // EX-04: the strip stays for a single video too - it is the one place that names the
     // material on screen and carries that material's own actions, so it must not vanish with
     // the second source.
-    height: sourceCount >= 1 ? Theme.barRowHeight : 0
+    height: sourceCount >= 1 ? control.bandHeight : 0
     visible: sourceCount >= 1
     color: "transparent"
     border.color: "transparent"
@@ -208,12 +248,17 @@ Rectangle {
     Item {
         id: chips
 
+        // The 32 px chip band is centred in whatever height the host gave the strip: 4 px
+        // margins in the standalone 40 px row, 2 px in the 36 px identity rail. The chips
+        // themselves never shrink below the hit-area token.
+        readonly property real chipInset: Math.max(0, (control.bandHeight - Theme.hitAreaMinimum) / 2)
+
         anchors {
             fill: parent
             leftMargin: 12
             rightMargin: 12
-            topMargin: 4
-            bottomMargin: 4
+            topMargin: chips.chipInset
+            bottomMargin: chips.chipInset
         }
 
         Repeater {
@@ -238,8 +283,11 @@ Rectangle {
                 // §9 order (name first, roles after): the identity-to-roles separator joins
                 // whenever any role tag is on screen, then each visible tag adds itself.
                 readonly property real chipLabelTaggedWidth: chipLabelPlainWidth + ((chip.isCanvasFocus || chip.isTimelineMaster || chip.isReference) ? separatorTwo.implicitWidth + 10 : 0) + (chip.isCanvasFocus ? directLookTag.implicitWidth + 10 : 0) + (chip.isTimelineMaster ? masterTag.implicitWidth + separatorThree.implicitWidth + 10 : 0) + (chip.isReference ? referenceTag.implicitWidth + 10 : 0)
-                // Compact tier: the constant letter+dot width above. Wide row unchanged.
-                width: control.compactChrome ? control.compactChipWidth : Math.min(280, Math.max(128, ((chip.isReference || chip.isTimelineMaster || chip.isCanvasFocus) ? chipLabelTaggedWidth : chipLabelPlainWidth) + (control.singleMode ? 24 : 84)))
+                // Compact tier: the constant letter+dot width above. Wide row unchanged, except
+                // that the host may lower the cap when the strip shares its band with the task
+                // tabs: the chip then buys width for them and elides its own filename, and it
+                // never drops below the 128 px reading width (below that the tier should flip).
+                width: control.compactChrome ? control.compactChipWidth : Math.min(Math.max(control.chipWidthCap, 128), Math.max(128, ((chip.isReference || chip.isTimelineMaster || chip.isCanvasFocus) ? chipLabelTaggedWidth : chipLabelPlainWidth) + (control.singleMode ? 24 : 84)))
                 // Source-card shape (workspace redesign §3.3): a file row, not a pill - subtle
                 // radius, no thick colour frame. Identity lives in the letter badge, roles in
                 // their word tags and a hairline, and the live view state reuses the same

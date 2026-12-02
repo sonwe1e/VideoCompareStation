@@ -101,10 +101,33 @@ ApplicationWindow {
     // type cannot see that), so the shell reads its own height directly instead. Same
     // threshold, same meaning, no attached indirection.
     property bool compactChrome: height <= 680
-    // The video chrome budget everything below the top rows consumes: one merged 40 px row
-    // in the compact tier, the two stacked 40 px rows otherwise (both bars report height 0
-    // for an empty session, so the value collapses with them).
-    readonly property real videoChromeHeight: compactChrome ? Math.max(sourceBar.height, comparisonBar.height) : sourceBar.height + comparisonBar.height
+    // UX-14 identity rail: the task-tab strip and the active-source chips are ONE 36 px band
+    // above the command bar instead of two stacked 40 px strips. Before this the tab strip and
+    // the source strip each owned a full-window row, both left-packed, so a third of the first
+    // row and half of the second stood empty while 76 px of height went to two thin bands. The
+    // rail puts the tabs on the left and the chips on the right - the two halves the user
+    // needs to name the task and the material - and the band the source strip used to occupy
+    // now belongs to the canvas. The rail is the min bar row (36) so it is exactly the tab
+    // strip's own height: the tabs need no new geometry and the 32 px chips centre in it.
+    // The band exists whenever the strip or the tabs need a row, including immersive mode: the
+    // strip stays on screen there (EX-04: it is the silent record of what is being reviewed),
+    // and consumers that must follow the collapsing chrome guard themselves on chromeVisible.
+    readonly property real identityRailHeight: !root.imageWorkspaceActive && (root.videoTabsStripVisible || root.sourceCount > 0) ? Theme.barRowHeightMin : 0
+    // A 280 px reserve keeps one task tab readable next to the chips; below it the chips take
+    // the compact letter+dot presentation (52 px each) rather than starving the tabs.
+    readonly property real identityRailTabReserve: 280
+    readonly property real identityRailChipWidthCap: {
+        const count = root.sourceCount;
+        if (count <= 0)
+            return 280;
+        const available = root.width - root.identityRailTabReserve - Theme.spaceMain - 24 - sourceBar.trailingControlsWidth;
+        return Math.min(280, (available - (count - 1) * sourceBar.chipSpacing) / count);
+    }
+    readonly property bool identityRailCompactChips: root.compactChrome || root.identityRailChipWidthCap < 128
+    // The video chrome budget everything below the top rows consumes: the identity rail plus
+    // the command bar (both report height 0 for an empty session, so the value collapses with
+    // them).
+    readonly property real videoChromeHeight: root.identityRailHeight + comparisonBar.height
     // The file sidebar has a fixed width; the inspector retains its session width preference.
     // The canvas guard can temporarily suppress the sidebar without losing its visible flag.
     readonly property real videoFolderSidebarWidth: Theme.fileSidebarWidthDefault
@@ -5790,22 +5813,21 @@ ApplicationWindow {
         selectedIdentities: root.shell ? root.shell.selectedSourceIdentities : []
         // V02: the chip highlights the source the whole canvas is focused on; pure mirror.
         canvasFocusIdentity: root.shell ? root.shell.canvasFocusIdentity : ""
-        compactChrome: root.compactChrome
+        compactChrome: root.identityRailCompactChips
         z: 30
         borderColor: root.borderColor
         accentColor: root.accentColor
         textColor: root.primaryTextColor
         mutedTextColor: root.mutedTextColor
-        // UX-13 S4: explicit geometry instead of the old top/left/right anchors, so the
-        // compact tier can switch the strip from full-width to its chip-content width
-        // without tearing an anchor line mid-flip. The wide values are the exact anchor
-        // arithmetic they replace (x = singleMode leftMargin, width = window width minus
-        // that margin); the compact value narrows to the letter+dot chips so the mode bar
-        // can share the row's remainder. Workspace redesign §2: the source strip is the band
-        // closest to the canvas - the command bar sits above it, the tabs above that.
-        x: root.singleMode ? 8 : 0
-        y: (root.videoTabsStripVisible ? videoTabs.height : 0) + (root.compactChrome ? 0 : comparisonBar.height)
-        width: root.compactChrome ? compactRowWidth : root.width - (root.singleMode ? 8 : 0)
+        bandHeight: root.identityRailHeight
+        chipWidthCap: root.identityRailChipWidthCap
+        // UX-14: the chips close the identity rail at its far end, over the canvas's right
+        // edge, so the band's left end is free for the task tabs and the row reads as one
+        // rail instead of two left-packed strips with two empty right ends. The strip is
+        // exactly as wide as its own controls need; the tab list keeps the remainder.
+        x: Math.max(0, root.width - width - (root.singleMode ? 8 : 0))
+        y: 0
+        width: root.identityRailCompactChips ? compactRowWidth : rowContentWidth
         onAddRequested: root.requestAddVideo()
         onCloseSessionRequested: root.closeCurrentTask()
         onRemoveRequested: sourceIdentity => root.removeSelectedSource(sourceIdentity)
@@ -5857,14 +5879,14 @@ ApplicationWindow {
         borderColor: root.borderColor
         accentColor: root.accentColor
         textColor: root.primaryTextColor
-        // UX-13 S4: explicit geometry instead of the old stacked anchors. Wide values are
-        // the anchor arithmetic exactly (x = 0, width = window width); compact shares the
-        // source strip's top edge and starts one spaceGroup gap right of the strip's chip
-        // content, so the two 40 px bars read as one merged row. Workspace redesign §2: the
-        // command bar is the band under the task tabs, above the source strip.
-        x: root.compactChrome ? sourceBar.x + sourceBar.width + Theme.spaceGroup : 0
-        y: root.videoTabsStripVisible ? videoTabs.height : 0
-        width: root.compactChrome ? root.width - x : root.width
+        // UX-14: the command bar owns the whole row under the identity rail at every tier.
+        // It no longer shares the row with the source chips, so the wide and the compact tier
+        // place it identically and its Flow gets the widest band the window can give it.
+        // Workspace redesign §2: the command bar is the band directly under the identity rail
+        // and directly above the canvas.
+        x: 0
+        y: root.identityRailHeight
+        width: root.width
         onModeRequested: mode => root.selectComparisonMode(mode)
         onEdgeRequested: edge => root.applyDifferenceEdge(edge)
         // qmllint disable unqualified
@@ -5893,10 +5915,10 @@ ApplicationWindow {
         onAddVideoRequested: root.requestAddVideo()
     }
 
-    // Video task-tab strip (video task tabs design §6 + workspace redesign §2): inside the
-    // video workspace the tabs sit directly under the menu bar, above the command chrome -
-    // the same stacking the image workspace uses, so a task tab always reads as the window's
-    // top-level switch and never as chrome under the source strip.
+    // Video task-tab strip (video task tabs design §6 + workspace redesign §2): the tabs and
+    // the active-source chips share the identity rail directly under the menu bar (UX-14), so
+    // a task tab always reads as the window's top-level switch and the material it names sits
+    // on the same line, at the far end.
     readonly property bool videoTabsStripVisible: !root.imageWorkspaceActive && root.chromeVisible && root.videoTabCount > 0
     VideoTaskTabs {
         id: videoTabs
@@ -5905,11 +5927,13 @@ ApplicationWindow {
         visible: root.videoTabsStripVisible
         z: 15
         height: implicitHeight
+        // UX-14: the rail's left partition. The tabs keep everything the chips do not claim
+        // and the list scrolls when it runs out - a task tab can never be pushed under a chip.
+        width: root.videoTabsStripVisible && root.sourceCount > 0 ? Math.max(0, sourceBar.x - Theme.spaceMain) : root.width
         tabsModel: root.videoTabList
         activeIndex: root.videoTabActiveIndex
         anchors {
             left: parent.left
-            right: parent.right
             top: parent.top
         }
         onTabActivated: index => root.activateVideoTab(index)
@@ -5929,9 +5953,9 @@ ApplicationWindow {
             top: parent.top
             // EX-03/EX-04: both chrome rows now stay on screen for a single video, so the
             // drawer starts below them in every video session (both report height 0 when the
-            // session is empty). UX-13 S4: the compact tier spends one merged row here.
-            // Workspace redesign §2: the task tabs sit above the chrome when present.
-            topMargin: (root.videoTabsStripVisible ? videoTabs.height : 0) + root.videoChromeHeight
+            // session is empty). UX-14: videoChromeHeight already names the whole top stack -
+            // identity rail (tabs + chips) plus command bar - so nothing is added per band.
+            topMargin: root.videoChromeHeight
         }
 
         MouseArea {
@@ -5986,9 +6010,9 @@ ApplicationWindow {
             top: parent.top
             // EX-03/EX-04: both chrome rows now stay on screen for a single video, so the
             // drawer starts below them in every video session (both report height 0 when the
-            // session is empty). UX-13 S4: the compact tier spends one merged row here.
-            // Workspace redesign §2: below the task tabs when present.
-            topMargin: (root.videoTabsStripVisible ? videoTabs.height : 0) + root.videoChromeHeight
+            // session is empty). UX-14: videoChromeHeight already names the whole top stack -
+            // identity rail (tabs + chips) plus command bar.
+            topMargin: root.videoChromeHeight
             right: parent.right
             bottom: parent.bottom
             bottomMargin: 0
@@ -6113,7 +6137,10 @@ ApplicationWindow {
         playbackHudRevealed: transport.revealActive
         anchors {
             top: parent.top
-            topMargin: root.chromeVisible ? root.videoChromeHeight + 6 + (root.videoTabsStripVisible ? videoTabs.height + 4 : 0) : 0
+            // UX-14: one gap under the whole top stack. 6 px of separation plus the 4 px the
+            // canvas already kept below the tab strip, so the picture's top edge keeps the
+            // same breathing room at both tiers.
+            topMargin: root.chromeVisible ? root.videoChromeHeight + 10 : 0
             bottom: parent.bottom
             bottomMargin: root.transportDocked ? root.transportDockHeight : 0
             left: parent.left
@@ -6158,7 +6185,7 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.leftMargin: LayoutMetrics.fileSidebarLoaderMargin
         anchors.top: parent.top
-        anchors.topMargin: root.imageWorkspaceActive ? 0 : (root.chromeVisible ? (root.videoTabsStripVisible ? videoTabs.height : 0) + root.videoChromeHeight + 6 : 0)
+        anchors.topMargin: root.imageWorkspaceActive ? 0 : (root.chromeVisible ? root.videoChromeHeight + 6 : 0)
         anchors.bottom: parent.bottom
         anchors.bottomMargin: !root.fileSidebarDrawerOpen && !root.imageWorkspaceActive && root.transportDocked ? root.transportDockHeight : 0
         sourceComponent: VideoFolderSidebar {

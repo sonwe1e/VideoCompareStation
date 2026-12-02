@@ -18,13 +18,14 @@ TEST(MainQmlContractTests, DesignTokensGovernKeyControlMetrics) {
             .toReal();
     };
 
-    // Chrome rows share one 40 px band (36-40 token range).
+    // Chrome rows share one 36-40 px band: the identity rail (task tabs + source chips, UX-14)
+    // is the min bar row, the command bar under it the full bar row.
     auto* const sourceBar =
         harness.root->findChild<QQuickItem*>(QStringLiteral("activeSourceStrip"));
     auto* const compareBar = harness.root->findChild<QQuickItem*>(QStringLiteral("compareModeBar"));
     ASSERT_NE(sourceBar, nullptr);
     ASSERT_NE(compareBar, nullptr);
-    EXPECT_EQ(sourceBar->height(), 40.0);
+    EXPECT_EQ(sourceBar->height(), 36.0);
     EXPECT_EQ(compareBar->height(), 40.0);
 
     // Common controls sit on the 32 px hit-area token with 14 px body labels.

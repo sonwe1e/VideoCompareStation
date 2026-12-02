@@ -311,20 +311,22 @@ TEST(MainQmlContractTests, ImageStatusBarCompactTierCollapsesToSingleBand) {
     EXPECT_FALSE(details->isVisible());
 }
 
-// UX-13 S4 (docs/plans/ux13-narrow-window-redesign.md §2 D4, rulings Q2 + the folded-entry
-// EX-04 ruling): below the 680 px window-height tier the video source strip and the mode bar
-// merge into ONE 40 px row. The strip's chips collapse to letter + status dot - identity
-// colours intact, the folded long name and role tags on the chip's tooltip - and the click /
-// direct-look semantics are exactly the wide-row ones. The mode bar keeps the four daily
-// tasks as two-character segmented labels and folds the direct-look group, the layout
-// submenu, the candidate switch and the exports into the on-demand 更多
-// menu; every folded entry drives the exact signal its wide-row twin drives, carries its
-// shortcut in the trailing column and its hover explanation in helpText. The pair-edge
-// button group is the one pair entry that does NOT fold: it stays on the merged row with
-// letter captions ("任意比较对一步切换"). The hold-to-peek
-// GT entry stays on the row too - a menu row cannot be held down. The wide window is the
-// zero-regression witness: two stacked 40 px rows and the full labels.
-TEST(MainQmlContractTests, CompactTierMergesVideoSourceStripAndModeBar) {
+// UX-14 (docs/engineering/visual-review-backlog.md, "identity rail" session): the task-tab
+// strip and the active-source chips share ONE 36 px band above the command bar at every tier,
+// tabs on the left and chips closing the band at the window's right edge. Before this the two
+// bands were stacked - the tab strip (36) over the source strip (40) - and both were
+// left-packed, so each row's right half stood empty while 76 px of height went to two thin
+// strips. The command bar below now owns the whole row at both tiers.
+//
+// What this test still protects (all of it UX-13 S4 behaviour, unchanged): the compact tier
+// collapses the chips to letter + status dot with the folded name on the chip's tooltip, keeps
+// the four daily mode tasks as two-character labels, and folds the direct-look group, the
+// layout submenu, the candidate switch and the exports into the on-demand 更多 menu; every
+// folded entry drives the exact signal its wide-row twin drives. The pair-edge button group and
+// the hold-to-peek GT entry stay on the row (a menu row cannot be held down). What changed is
+// only WHERE the strip lives: it is no longer a second full-width row, so the placement
+// assertions below name the rail contract instead of a stacked-row contract.
+TEST(MainQmlContractTests, CompactTierCollapsesSourceChipsIntoTheIdentityRail) {
     ThreeSourceFocusHarness harness;
     ASSERT_TRUE(harness.create()) << harness.error;
     // Self-explaining tier diagnostics (the S4 gate lesson): the failure message names the
@@ -345,30 +347,39 @@ TEST(MainQmlContractTests, CompactTierMergesVideoSourceStripAndModeBar) {
     auto* const wipeButton = findItemByName(bar, QStringLiteral("wipeModeButton"));
     ASSERT_NE(wipeButton, nullptr);
 
-    // Wide witness (1440x900): the two stacked 40 px rows and the full 分割线 label.
-    // Workspace redesign §2: the mode bar (command band) is the upper row, the source strip
-    // the band directly above the canvas.
+    // Wide witness (1440x900): the identity rail (chips closing it at the right edge) and the
+    // command bar underneath owning the full row, with the full 分割线 label.
     EXPECT_FALSE(harness.root->property("compactChrome").toBool()) << tierDiagnostics();
-    EXPECT_DOUBLE_EQ(bar->y(), 0.0);
+    EXPECT_DOUBLE_EQ(strip->y(), 0.0);
+    EXPECT_DOUBLE_EQ(strip->height(), 36.0) << "the identity rail is the minimum bar row";
+    EXPECT_DOUBLE_EQ(bar->y(), 36.0) << "the command bar sits directly under the rail";
     EXPECT_DOUBLE_EQ(bar->height(), 40.0);
-    EXPECT_DOUBLE_EQ(strip->y(), 40.0);
-    EXPECT_DOUBLE_EQ(strip->height(), 40.0);
     EXPECT_DOUBLE_EQ(bar->x(), 0.0);
+    EXPECT_DOUBLE_EQ(bar->width(), static_cast<double>(harness.window->width()))
+        << "the command bar owns the whole row: it no longer shares it with the chips";
+    EXPECT_GT(strip->x(), 0.0) << "the chips close the rail; they do not open it";
+    EXPECT_NEAR(strip->x() + strip->width(), harness.window->width(), 1.0)
+        << "the strip ends at the rail's right edge";
     EXPECT_TRUE(wipeButton->property("text").toString().contains(QStringLiteral("分割线")));
 
-    // Compact tier (960x640 floor): one merged 40 px row, the strip narrowed to its chip
-    // content and the mode bar starting right of it - never on top of it.
+    // Compact tier (960x640 floor): the same rail contract, only the chip presentation
+    // collapses - the command bar still owns the full row, so the folded entries have more
+    // room than they had when the strip shared it.
     harness.window->resize(960, 640);
     harness.settle();
     harness.settleAnimations();
     EXPECT_TRUE(harness.root->property("compactChrome").toBool())
         << "the floor-size window must sit inside the compact tier; " << tierDiagnostics();
-    EXPECT_DOUBLE_EQ(strip->height(), 40.0);
+    EXPECT_DOUBLE_EQ(strip->height(), 36.0) << "the rail does not change height with the tier";
     EXPECT_DOUBLE_EQ(bar->height(), 40.0);
     EXPECT_DOUBLE_EQ(strip->y(), 0.0);
-    EXPECT_DOUBLE_EQ(bar->y(), 0.0) << "the mode bar must share the strip's top edge";
-    EXPECT_GE(bar->x(), strip->x() + strip->width())
-        << "the mode bar must start right of the strip's chip content";
+    EXPECT_DOUBLE_EQ(bar->y(), 36.0) << "the command bar sits under the rail, never beside it";
+    EXPECT_DOUBLE_EQ(bar->x(), 0.0);
+    EXPECT_DOUBLE_EQ(bar->width(), static_cast<double>(harness.window->width()));
+    EXPECT_LE(strip->y() + strip->height(), bar->y())
+        << "the rail must not overlap the command bar it sits on";
+    EXPECT_NEAR(strip->x() + strip->width(), harness.window->width(), 1.0)
+        << "the strip still ends at the window's right edge";
     EXPECT_LT(strip->width(), static_cast<double>(harness.window->width()) / 2.0)
         << "the compact strip narrows to its letter+dot chips";
     // S4-2 arithmetic pin: the strip width must be the EXACT value of the component's
@@ -536,7 +547,8 @@ TEST(MainQmlContractTests, CompactTierMergesVideoSourceStripAndModeBar) {
     harness.settle();
     harness.settleAnimations();
     EXPECT_FALSE(harness.root->property("compactChrome").toBool()) << tierDiagnostics();
-    EXPECT_DOUBLE_EQ(bar->y(), 0.0);
+    EXPECT_DOUBLE_EQ(bar->y(), 36.0)
+        << "the rail keeps the command bar at the same y in both tiers";
     EXPECT_DOUBLE_EQ(bar->x(), 0.0);
     EXPECT_TRUE(wipeButton->property("text").toString().contains(QStringLiteral("分割线")));
     // The direct-look buttons are Repeater delegates: like the strip chips, they live in the
@@ -748,19 +760,24 @@ TEST(MainQmlContractTests, ChromeGeometryAndScreenshotEvidence) {
     shot("video-default-1440.png");
     recordWindow(QStringLiteral("video1440"));
     {
-        // Workspace redesign §2 zero-regression witness: the wide window keeps two stacked
-        // 40 px chrome rows - the mode bar (the command band) at y=0 and the source strip
-        // directly above the canvas at y=40; task tabs, when present, sit above both,
-        // right under the menu bar (this harness runs without the task host, so none show).
+        // UX-14 identity rail: the chips close a 36 px band directly under the menu bar and the
+        // command bar owns the full row under it (this harness runs without the task host, so
+        // the rail holds the chips alone here; the sequence widgets/UI 1440 production capture
+        // adds a task tab at the rail's left end). The strip keeps only the width its own
+        // controls need, so nothing right of it is reserved.
         auto* const stripItem = recordItem("video1440", QStringLiteral("activeSourceStrip"), true);
         auto* const modeBarItem = recordItem("video1440", QStringLiteral("compareModeBar"), true);
         ASSERT_NE(stripItem, nullptr);
         ASSERT_NE(modeBarItem, nullptr);
-        EXPECT_DOUBLE_EQ(modeBarItem->y(), 0.0);
+        EXPECT_DOUBLE_EQ(stripItem->y(), 0.0);
+        EXPECT_DOUBLE_EQ(stripItem->height(), 36.0);
+        EXPECT_DOUBLE_EQ(modeBarItem->y(), 36.0);
         EXPECT_DOUBLE_EQ(modeBarItem->height(), 40.0);
-        EXPECT_DOUBLE_EQ(stripItem->y(), 40.0);
-        EXPECT_DOUBLE_EQ(stripItem->height(), 40.0);
         EXPECT_DOUBLE_EQ(modeBarItem->x(), 0.0);
+        EXPECT_DOUBLE_EQ(modeBarItem->width(), 1440.0);
+        EXPECT_GT(stripItem->x(), 0.0) << "the chips close the rail at its far end";
+        EXPECT_NEAR(stripItem->x() + stripItem->width(), 1440.0, 1.0);
+        EXPECT_LT(stripItem->width(), 720.0) << "the rail gives the chips only what they need";
     }
     recordItem("video1440", QStringLiteral("transport"), true);
     recordItem("video1440", QStringLiteral("mediaViewportFocusTarget"), true);
@@ -803,11 +820,10 @@ TEST(MainQmlContractTests, ChromeGeometryAndScreenshotEvidence) {
     // narrow-window chrome budget (two top rows + docked transport) had no measured baseline.
     // Mirror the video1440 anchors exactly - same names, same requiredness - so the S1
     // before/after comparison covers every chrome row at 960x640 too.
-    // UX-13 S4: at the floor size the compact tier (window height <= 680) merges the two
-    // bars into ONE 40 px row - both required anchors stay live and now record the merged
-    // geometry: same top edge (y=0), the strip narrowed to its chip content, the mode bar
-    // starting right of it, and the top chrome budget dropping from the stacked rows to a
-    // single band. The wide-window witness above pins the two-row layout this replaces.
+    // UX-14: the rail contract above holds at the floor size as well. The compact tier no
+    // longer merges two rows - there is only one top band plus the command bar at every tier -
+    // and the reduction now shows up as the strip's compact letter+dot width, not as a shared
+    // row. The command bar keeps the whole width, which is also where the 更多 fold lives.
     {
         auto* const stripItem = recordItem("video960", QStringLiteral("activeSourceStrip"), true);
         auto* const modeBarItem = recordItem("video960", QStringLiteral("compareModeBar"), true);
@@ -818,12 +834,14 @@ TEST(MainQmlContractTests, ChromeGeometryAndScreenshotEvidence) {
             << "window " << harness.window->width() << "x" << harness.window->height() << " at DPR "
             << harness.window->devicePixelRatio();
         EXPECT_DOUBLE_EQ(stripItem->y(), 0.0);
-        EXPECT_DOUBLE_EQ(stripItem->height(), 40.0);
-        EXPECT_DOUBLE_EQ(modeBarItem->y(), 0.0) << "the mode bar must share the strip's row";
-        EXPECT_DOUBLE_EQ(modeBarItem->height(), 40.0) << "the merged row is one 40 px band";
-        EXPECT_GE(modeBarItem->x(), stripItem->x() + stripItem->width())
-            << "the mode bar must start right of the strip's chip content, not on it";
-        EXPECT_LT(stripItem->width(), static_cast<double>(harness.window->width()) / 2.0)
+        EXPECT_DOUBLE_EQ(stripItem->height(), 36.0);
+        EXPECT_DOUBLE_EQ(modeBarItem->y(), 36.0) << "the command bar sits under the rail";
+        EXPECT_DOUBLE_EQ(modeBarItem->height(), 40.0);
+        EXPECT_DOUBLE_EQ(modeBarItem->x(), 0.0);
+        EXPECT_DOUBLE_EQ(modeBarItem->width(), 960.0);
+        EXPECT_LE(stripItem->y() + stripItem->height(), modeBarItem->y());
+        EXPECT_NEAR(stripItem->x() + stripItem->width(), 960.0, 1.0);
+        EXPECT_LT(stripItem->width(), 480.0)
             << "the compact strip narrows to its letter+dot chips instead of the full width";
     }
     recordItem("video960", QStringLiteral("transport"), true);
