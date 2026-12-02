@@ -1638,7 +1638,13 @@ Rectangle {
             right: parent.right
         }
         height: commandColumn.implicitHeight
-        color: Theme.panel
+        // UX-19: the same surface the video workspace's top chrome sits on. Both workspaces now
+        // read "chrome is the window (#202020), panels are surfaces (#252525)": measured in
+        // production, this strip used to be a #252525 panel while the video's rail and command
+        // bar were the #202020 window, so switching workspaces lightened the whole top band by
+        // one step. The translucent chip fills (Theme.control and friends) follow the surface
+        // automatically; the opaque identity cards keep their own step, which they need.
+        color: Theme.window
 
         ImageTaskTabs {
             id: imageTaskTabs

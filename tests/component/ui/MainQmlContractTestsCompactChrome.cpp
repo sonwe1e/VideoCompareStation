@@ -964,6 +964,18 @@ TEST(MainQmlContractTests, ChromeGeometryAndScreenshotEvidence) {
     harness.settle();
     EXPECT_TRUE(harness.imageEdit.property("active").toBool())
         << "the edit capture must show an active edit session";
+    // The edit workspace's primary surface is the parameter panel. Record whether the wide
+    // window docks it on entry - a viewer with a ribbon and no parameters is not an editor, and
+    // at 1440x900 the dock rule has room for it.
+    {
+        auto* const paramsPanel =
+            harness.root->findChild<QQuickItem*>(QStringLiteral("imageParamsPanel"));
+        ASSERT_NE(paramsPanel, nullptr);
+        EXPECT_TRUE(paramsPanel->isVisible())
+            << "entering edit mode must show the parameter panel at the wide size";
+        recordItem("imageEdit1440", QStringLiteral("imageParamsPanel"), true);
+        recordItem("imageEdit1440", QStringLiteral("imageEditToolRail"), true);
+    }
     shot("image-edit-1440.png");
     recordStageArea("imageEdit1440",
                     recordItem("imageEdit1440", QStringLiteral("imageWorkspaceRoot"), true),
