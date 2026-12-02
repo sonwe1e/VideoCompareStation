@@ -5448,6 +5448,23 @@ Rectangle {
             // fields are now separate fixed-width monospace Texts laid out as a Flow, so a
             // narrow window wraps them onto further lines instead of hiding them, and a
             // value 1 -> 255 or a coordinate gaining a digit reshapes nothing.
+            // The readout row is reserved from the first sample (anti-jitter: growing it on
+            // hover would resize the picture under the pointer). Until a sample exists it was
+            // an empty band, while the pointer gestures had no room in the hints row above and
+            // were hidden below 1120 px - so the reserved line now carries them. The moment a
+            // sample (or an error) takes the row, the hint yields it.
+            Text {
+                objectName: "imageStatusGestureHint"
+
+                visible: control.readoutPairSample === null && !(control.editModeActive && control.hoverPoint) && !(control.statusPixel && control.statusPixel.valid) && control.errorText.length === 0
+                text: qsTr("滚轮缩放 · 拖动平移 · Shift+拖动框选放大 · 右键取色")
+                color: Theme.mutedText
+                font.pixelSize: Theme.fontCaption
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+            }
+
             Item {
                 id: pixelReadout
                 objectName: "imagePixelReadout"
@@ -6207,15 +6224,6 @@ Rectangle {
                     visible: compactErrorHover.hovered
                     text: control.errorText
                 }
-            }
-
-            Text {
-                // Hidden below 1120: a positioner skips invisible items, so the caption takes no
-                // space without the width/height overrides that coupled its size back to the row.
-                visible: statusBar.width >= 1120
-                text: qsTr("滚轮缩放 · 拖动平移 · Shift+拖动框选放大")
-                color: Theme.mutedText
-                font.pixelSize: Theme.fontCaption
             }
         }
     }

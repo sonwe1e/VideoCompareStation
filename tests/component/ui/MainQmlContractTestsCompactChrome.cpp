@@ -804,6 +804,21 @@ TEST(MainQmlContractTests, ChromeGeometryAndScreenshotEvidence) {
     harness.preferences.setViewMode(ReviewPreferencesController::ViewMode::SideBySide);
     harness.settle();
 
+    // Docked inspector: the third major surface after the canvas and the transport, and the only
+    // one no capture covered. Recorded at the wide window so the panel's claim on the canvas
+    // width, its own tab strip and the splitter are all in the picture and in the geometry file.
+    harness.shell->setInspectorVisible(true);
+    harness.settle();
+    harness.settleAnimations();
+    ASSERT_TRUE(harness.root->property("inspectorDocked").toBool())
+        << "the wide window must dock the inspector rather than drawer it";
+    shot("video-inspector-1440.png");
+    recordItem("videoInspector1440", QStringLiteral("tabbedInspector"), true);
+    recordItem("videoInspector1440", QStringLiteral("mediaViewportFocusTarget"), true);
+    harness.shell->setInspectorVisible(false);
+    harness.settle();
+    harness.settleAnimations();
+
     // Supported floor size.
     harness.window->resize(960, 640);
     harness.settle();
