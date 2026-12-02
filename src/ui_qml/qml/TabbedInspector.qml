@@ -282,7 +282,13 @@ Rectangle {
                 implicitHeight: 40
                 padding: 4
                 background: Rectangle {
-                    color: Theme.menu
+                    // UX-20: the panel's own surface, not the floating-surface colour. Measured
+                    // docked at 1440x900, this 40 px strip used to be #333333 - lighter than both
+                    // neighbours (the #202020 chrome above it and the #252525 body below), i.e.
+                    // the brightest large surface in an auxiliary panel. The tab idiom already
+                    // marks the active tab with its accent underline and label weight ("the row
+                    // stays quiet" below), so the filled strip was weight without a job.
+                    color: Theme.panel
 
                     Rectangle {
                         anchors {
