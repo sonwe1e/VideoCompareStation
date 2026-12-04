@@ -1041,7 +1041,7 @@ TEST(MainQmlContractTests, ChromeGeometryAndScreenshotEvidence) {
     }
 }
 
-// UX ledger 2026-11-26 (docs/plans/ux-polish-2026-11-26.md): the 960x640 chrome evidence measured
+// Compact layout evidence (docs/engineering/ui-layout.md): the 960x640 capture measured
 // transport.height = 139, and 139 - 80 - 42 = 17 left 17 px unexplained. The 80 px bar figure was
 // measured in the wide tier, where the row spacing is spaceMain = 8; at the 960 px design floor
 // the compact tier runs the same bar at spaceMicro = 4, and the measured decomposition is:

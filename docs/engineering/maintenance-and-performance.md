@@ -1,146 +1,30 @@
-# Maintenance and Performance Notes
+# 播放性能与维护
 
-This note records the maintenance and hot-path changes in the current work and, just as
-importantly, the boundary of the evidence available for them. It is not a claim that the full
-playback roadmap or the hardware performance gates have completed.
+报告用[证据方法](reproducible-baseline.md)绑定提交、构建、素材、GPU 和显示路径。
+[硬件 runner](../self-hosted-runner.md)定义门禁，待测项记在[台账](visual-review-backlog.md)。
 
-## Structural maintenance
+## 调度、缓存和上传
 
-Repeated test and gate plumbing has been consolidated without moving product responsibilities
-across architecture boundaries:
+- 默认 Contextual 解析为流畅优先 RealTime。ReviewEveryFrame 显式保留完整帧组，追赶、丢弃、暂停、
+  换代与设备恢复均保留每组身份。分别解读源内重复、播放器跳组、ACK 间隙和物理呈现。
+- `SourceFrameCache` 由解码 actor 持有，以完整源身份、帧号、格式和尺寸索引有界 LRU。
+  替换与淘汰同步更新索引和字节计数。现行播放池 224 MiB，见 `ReviewRuntime`。反向窗口预算含 seed
+  的精确解码，最新精确定位可取消旧预热。检查 `SourceFrameCacheTests` 与 `SoftwareDecoderTests`。
+- 源文件健康探测逐代在后台执行，GUI 消费缓存结果。慢文件系统可拉长状态更新，关闭使用共享有界预算。
+  `ReviewControllerTests` 覆盖旧代结果、空闲轮询和析构后完成。
+- `GpuTransferActor` 可复用 CPU 上传暂存，发布帧组独立持有资源。等待 fence 先短时让步轮询，
+  再回退到可取消等待。RTX 4090 的 120 帧组探针（`6871a5b` → `df2f7db`）显示 Windows 计时等待
+  主导旧延迟；慢设备在讨论更换等待机制前另测。`GpuTransferActorTests` 保护不可变发布与暂存复用。
 
-- `tests/support/include/dvs/test/ScopedTemporaryDirectory.h` provides the one owned temporary
-  directory implementation used by persistence, platform, and shell tests. The
-  `dvs::test_support` interface target exposes it only to test targets.
-- `tools/testing/PlaybackTraceGate.psm1` owns playback-gate process launch, environment
-  restoration, process affinity/priority inheritance, exit-code capture, and whole-file structural
-  trace validation. The navigation and comparison-semantics scripts remain parameter-compatible
-  thin entry points.
-- `tools/testing/CommandLineArgument.psm1` owns the one CRT/`CommandLineToArgvW` command-line
-  quoting implementation. The playback gates, the performance gate, and the popup-pixel smoke
-  script all import it instead of carrying local copies, so quoting fixes apply everywhere at
-  once.
-- The shared trace helper restores the caller's prior `DVS_PLAYBACK_TRACE` value, including the
-  distinction between an unset variable and a set variable. Its validation requires a versioned
-  header, parses every record, requires at least one event, and fails closed on overflow; it is not
-  a semantic trace analyzer.
+## 诊断入口
 
-These helpers remove duplicated lifecycle code while keeping runtime code out of the test and
-tooling layers.
-
-## `SourceFrameCache` lookup path
-
-`SourceFrameCache` retains its byte-bounded least-recently-used list and now pairs it with an
-`std::unordered_map` from the complete cache key to the corresponding list iterator. Lookup,
-promotion, replacement, and index removal are therefore average-case `O(1)` operations
-instead of scanning the list. This is not a worst-case complexity guarantee for a hash table.
-
-The key still includes the source fingerprint, source frame, pixel format, normalized width,
-and normalized height. Promotion still moves a hit to the most-recently-used end, replacement
-updates byte accounting, and eviction removes both the list entry and its index entry. The cache
-remains actor-owned and intentionally has no internal synchronization.
-
-`SourceFrameCacheTests` covers key separation, hit promotion and eviction, replacement and byte
-accounting, oversize/zero-capacity behavior, clear, and an index rehash/splice stress case. These
-tests establish cache semantics; they do not measure decoder throughput or target-GPU behavior.
-
-## GUI projection filesystem checks
-
-The immutable snapshot projection can be published at display cadence. Source `exists`, size, and
-last-modified checks now run as generation-scoped background tasks, with at most one current
-request for the active comparison and a configured 250 ms minimum launch interval. A revision can
-start its task while a stale task from the prior comparison finishes. A single-shot scheduler keeps
-polling in event-driven/idle mode and retries a failed probe. The GUI thread reads only cached
-results keyed by normalized source path; it neither waits for the task nor performs those
-filesystem calls. Workers publish plain data to a shared mailbox and never dereference the
-controller. A comparison revision invalidates the cache and generation so a late result cannot
-update the replacement session, and a task may safely finish after controller destruction.
-`ReviewControllerTests` covers eventual local-file detection, event-driven idle polling and retry,
-late-generation rejection, post-destruction completion, and the path-only fallback when an adapter
-omits frozen identity.
-
-The launch interval is not a completion deadline. A global-thread-pool queue or slow filesystem,
-especially a network path, can delay detection; the current contract is eventual status reporting,
-not bounded detection latency. Once the controller stops, runtime shutdown waits for any active
-metadata probe within the shared seven-second shutdown budget. If a filesystem call remains stuck,
-shutdown returns false and the executable uses its fail-closed immediate-termination path rather
-than enter normal Qt/CRT static destruction with a global-pool task still active.
-
-## Playback-trace hot path
-
-Playback tracing remains disabled by default. In the disabled case, the global record path reads
-the installed clock atomically and returns when no clock is installed. When enabled:
-
-- multiple producer threads submit to a fixed-capacity queue;
-- a producer uses a mutex `try_lock` and never waits for the queue lock;
-- contention and full-queue conditions drop the event and increment an atomic overflow count;
-- the shutdown consumer copies bounded batches from the queue, releases the queue lock, and only
-  then performs sink I/O; and
-- failed sink writes conservatively add the affected dequeued events to the loss count; and
-- successfully reported loss is emitted as a JSON overflow marker.
-
-This is a bounded MPSC queue with non-blocking producer attempts, not a lock-free queue. The
-runtime disables tracing and drains it after playback producers stop during orderly shutdown.
-The file sink batches bytes into a fixed 64 KiB buffer, flushes and closes a same-directory
-transaction, and only then atomically publishes the final JSONL path. A finalize failure leaves the
-capture unavailable instead of exposing a partial new output, so the gate fails closed. There is no
-periodic streaming drain, and abnormal process termination can leave the new trace missing (or
-retain a prior target). See
-[the trace schema](trace-schema.md) for the exact format and gate contract.
-
-`PlaybackTraceTests` covers bounded overflow reporting, sink-failure accounting, producer progress
-while sink I/O is blocked, safe sink removal during a drain, and the disabled/enabled global path.
-`TraceSinkTests` covers the JSON header, identity fields (including `dev`), event and overflow
-records and Unicode output paths. The superseded memory sink has been removed. `PlaybackTraceGateTests.ps1` covers
-header/event types, uint64 boundaries, event-kind ranges, nullable commands, malformed input, and
-overflow rejection.
-
-## Verification entry points
-
-Use [the build wrapper and impact-based validation table](../building.md). For changes to the
-cache or trace path, select the affected `SourceFrameCacheTests`, `PlaybackTraceTests`,
-`TraceSinkTests` and direct callers; do not append an unrelated full suite by default.
-
-`tools/testing/run-navigation-gate.ps1` and `run-comparison-semantics-gate.ps1` retain their
-trace checks. They reject missing, malformed, empty and overflowing captures; see
-[the trace schema](trace-schema.md) for semantic limits. Hardware evidence follows
-[the runner protocol](../self-hosted-runner.md).
-
-## Outstanding evidence and follow-up
-
-The following work remains open or requires the intended Windows/D3D11VA runner:
-
-- Stale-arrival analysis now compares optional incoming identity (`is`/`ie`/`igen`/`idev`/`ireq`)
-  against the live identity and fails a published stale `FrameSetReady`. Further hardening would
-  associate provider terminals and commits with the exact request id that produced them.
-- Decide separately whether crash-resilient or continuously streamed traces are required. The
-  current shutdown-drained diagnostic was not designed to provide either property.
-- Measure tracing enabled versus disabled under contention. Loss is observable through overflow
-  markers, but the tests do not establish an acceptable hardware-run loss rate or tracing cost.
-- Schema-v1 playback-trace kinds are `0`–`24`; `SourceDecodeStarted` (`23`) and
-  `SourceDecodeCompleted` (`24`) record the source-decode stage. The maximum is defined by
-  `kSchemaV1MaxTraceEventKind` in [PlaybackTrace.h](../../src/application/include/dvs/application/PlaybackTrace.h);
-  `Test-PlaybackTraceFile` and the C++/PowerShell round-trip tests keep that range aligned.
-  Timing summaries separate prepare
-  (`FrameSetReady`→`RenderDrawStarted`), draw submit (`RenderDrawStarted`→`RenderAckPublished`),
-  and final present (`RenderAckPublished`→`PresentationAcknowledged`→`SnapshotCommitted`).
-  `RenderAckPublished` is CPU-side ack admission, not GPU completion or screen present. Software
-  observation of those hops is sufficient to attribute most late frames; only escalate to DXGI
-  Present / physical display-side sampling when the software stage split cannot explain the
-  stall.
-- Continuous playback defaults to smoothness-first RealTime (`Contextual` resolves to RealTime
-  for every source count). `ReviewEveryFrame` is the explicit retain-every-FrameSet review
-  option. Catch-up drops whole FrameSets on the comparison pair together, never per source.
-- Reverse-window fill budget covers the complete work including the seed `decodeExact`; a seed
-  that exceeds the budget skips the sequential walk. New exact seeks / playback preempts stale
-  reverse warmup.
-- On the interactive-desktop D3D11VA runner with a physical 120 Hz display, run the active
-  `hardware-d3d11` and `performance-d3d11` presets described in
-  [the runner guide](../self-hosted-runner.md). The matrix includes five-minute 1080p60 and
-  60-second 1080p120 profiles. For the 2--3 source 1080p60 evidence, exclude the first two seconds
-  and seek/pause intervals and verify no partial/split frame-set publication, set-level drop rate
-  (at most 0.5%), seek P95 (at most 500 ms), UI response (at most 100 ms), and decoded-frame cache
-  use (at most 256 MiB).
-- Confirm with target-hardware measurements that the cache index reduces lookup cost without
-  regressing decode, memory, or frame-set behavior. Unit/component coverage alone is not that
-  performance evidence.
+- [Trace schema](trace-schema.md)定义身份和事件。先对齐 `FrameSetReady`、`RenderDrawStarted`、
+  `RenderAckPublished`、`PresentationAcknowledged`、`SnapshotCommitted`；kind 23/24 单列解码。
+  ACK 入队是 CPU 侧事件。临时文件捕获完整关闭后才发布，`--ui-performance` 由后台采样线程周期排空。
+- `tools/testing/PlaybackTraceGate.psm1` 管进程和追踪验证，`CommandLineArgument.psm1` 提供
+  CRT/CommandLineToArgvW 参数引用。导航和比较语义门禁复用这些入口。
+- `run-performance-gate.ps1` 输出 `DVS_BENCHMARK_SUMMARY` 与 `DVS_PERFORMANCE_RESULT`。
+  脚本把 `DVS_PERFORMANCE_SETTINGS_FILE` 指向本次输出，隔离最近素材与续播。查看分源解码、帧组
+  计数、`peak_frame_bytes` 和 JOG 结构。提前结束时记录实际时长；预热内没有帧组时丢帧率未知。
+- 支持的 H.264 有机会走软件回退。历史 1080p60 High10 单源短测用 `all_d3d11va=false` 和分源 backend
+  确认路径。所有硬解是发布门禁条件，软件数据作为专门证据记录。

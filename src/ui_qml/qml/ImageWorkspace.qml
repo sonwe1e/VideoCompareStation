@@ -1293,12 +1293,8 @@ Rectangle {
         };
     }
 
-    // UX-13 S2 compact-chrome tier (docs/plans/ux13-narrow-window-redesign.md §2 D2): the
-    // small-window tier collapses the command panel to one 40px band (normal) or a
-    // tools+params pair (edit). 680, not 640: same threshold rule as PlayerOsc's tier - the
-    // window minimum clamps smaller requests and the settled height dithers 640/641 (S2
-    // gate run evidence). Same derivation and test override contract as PlayerOsc. S4 moves
-    // the switch up to the shell.
+    // Use the same 680 px height threshold as Main.qml and PlayerOsc. Standalone tests
+    // can set this property directly. See docs/engineering/ui-layout.md.
     property bool compactChrome: Window.window !== null && Window.window.height <= 680
     // UX-13 S3: the readout tables lift into a panel above the bar while this is open. The
     // panel is the existing details block re-anchored (no new resident object); the chip in
@@ -1319,7 +1315,7 @@ Rectangle {
     // resident scene cost, no timer.
     property var compactMoreMenu: null
 
-    // Workspace redesign §2/§6/§7 (P3 second cut): the right parameter / inspector column.
+    // The right parameter and inspector column.
     // While editing it carries the tool parameter stack; while viewing it is the image
     // inspector. The inspector follows the shell's shared 检查器 toggle so one concept spans
     // both workspaces; the edit panel is its own always-there home while a session is open.
@@ -1997,7 +1993,7 @@ Rectangle {
                     onClicked: control.toggleSidebarRequested()
                 }
 
-                // Workspace redesign §2/§6: the inspector entry rides the command row's
+                // The inspector entry rides the command row's
                 // right cluster and toggles the shell's shared 检查器 state - the image
                 // inspector and the video inspector answer to the same switch. While
                 // editing the right column is the parameter home and needs no toggle.
@@ -2518,7 +2514,7 @@ Rectangle {
                     // ---- Background selector under transparent regions --------------------------
                     // One group boundary per observation concern (§6): modes | channel view |
                     // background. The separator keeps the band readable without adding a row.
-                    // Workspace redesign §5: the four mutually exclusive backgrounds are ONE
+                    // The four mutually exclusive backgrounds share one
                     // labelled selector ("背景·棋盘格 ▾" states the current value), not four
                     // quick chips - the wide mode row already carries ten controls and a
                     // checked chip among them never says which ground is active as plainly as
@@ -2696,7 +2692,7 @@ Rectangle {
                             hairlineHeight: 20
                         }
 
-                        // Workspace redesign §7: the top ribbon carries only the session
+                        // The top ribbon carries the session
                         // actions of the edit (history and the one submit). Tool selection
                         // lives in the left rail (imageEditToolRail); whole-image geometry
                         // opens the parameter plate below (editParamsRow).
@@ -3746,7 +3742,7 @@ Rectangle {
                     // image://vcs-review/4 otherwise makes the provider fail (slot 4 has no
                     // source image) and pollutes the hover chain with load errors.
                     imageUrl: visible && control.imageReview && control.imageReview.contentGeneration >= 0 ? control.imageReview.imageUrl(4) : ""
-                    // Workspace redesign §6 (P3 second cut): the canvas keeps only the mode
+                    // The canvas keeps the mode
                     // identity, one headline number and the honesty warnings; the full metric
                     // table, the scope wording and the 16-bit converted statistics live in
                     // the image inspector's 对比 page, so the long sentence no longer parks

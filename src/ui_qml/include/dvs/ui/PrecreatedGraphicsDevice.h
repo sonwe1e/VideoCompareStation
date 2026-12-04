@@ -1,6 +1,6 @@
 #pragma once
 
-// C4-a startup optimization (docs/plans/startup-optimization-2026-11.md §5): the composition
+// Startup optimization (docs/engineering/startup-performance-v2.md): the composition
 // root pre-creates the D3D11 device on a worker thread (overlapping the QML load) and injects
 // it into Qt Quick via QQuickWindow::setGraphicsDevice before show(). This header holds the
 // pure injection decision so the failure / timeout -> fallback semantics are unit-testable

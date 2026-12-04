@@ -7,8 +7,8 @@
 （不超过继承可用处理器的一半，至少 1 个）。编译／静态检查使用 `BelowNormal` 优先级，
 编译最多 2 个任务；测试在同一 CPU 范围内使用 `Normal` 优先级，为 Qt/WARP 启动和关闭
 保留调度余量，启动／关闭门禁时限不变。构建显式传入并行数；
-带选择器（`-TestRegex` / `-TestGroup`）的测试默认使用 **2 个 CTest 任务**（BP-01：受影响
-套件循环是日常墙时间的主要去处），无选择器的完整 `-Test` 与 CI 仍为 1；
+同名测试 preset 中，带选择器（`-TestRegex` / `-TestGroup`）的测试默认使用最多 **2 个 CTest 任务**。
+无选择器的完整 `-Test` 与 CI 仍为 1；
 `-TestJobs 0` 恢复 preset 的串行值，`-TestJobs N` 强制 N。并行度不会解除 CPU 限制，
 `RUN_SERIAL` 真实窗口套件仍逐个运行。此策略覆盖配置、编译、格式检查、静态分析和测试；退出或失败后恢复调用者的
 环境、PATH、亲和性及优先级。单逻辑处理器环境只能靠低优先级让出资源。
@@ -24,9 +24,7 @@ configure 与 `-Fresh` 持有仓库级锁，保护共享依赖树；普通构建
 项目当前没有 C++20 modules，因此关闭每个翻译单元的额外模块扫描；MSVC `/showIncludes`
 头文件跟踪和相应依赖验证不变。以后引入 modules 时再针对对应目标启用扫描。
 
-本地存在 SAM2 模型时，智能抠图集成测试包含冷加载和 CPU 推理；两核环境实测约 17–18 秒，
-该单项使用 60 秒超时，其他图片编辑测试仍为 10 秒。测试名称、命令、断言及性能门禁未改变，
-CTest 发现列表必须恰好包含这一项，不能通过过滤掉模型测试来适应资源限制。
+SAM2 集成测试包含冷加载和 CPU 推理，单项使用 60 秒超时。有模型时保留此项覆盖。
 
 ## 日常使用
 
@@ -49,10 +47,7 @@ pwsh tools/quality/check-global-define-duplicates.ps1
 pwsh tools/quality/run-gates.ps1
 ```
 
-`run-gates.ps1` has two speeds: the default runs all four gates including the binding-loop witness
-(measured 63.8 s on this checkout); `-SkipWitness` keeps the fast three (47.9 s) for the edit loop
-and prints why the witness was skipped, so a handoff that only ran the fast set is visible in its
-own output.
+`run-gates.ps1` 默认包含绑定循环的窗口验证。编辑时可用 `-SkipWitness` 跳过此项，脚本会在结果中标明。
 
 `-Doctor` 只读检查所选工具、缓存路径、已有生产对象的头文件依赖和下方环境自检结论；没有对象时
 仍需首次构建。`-Doctor` 在环境自检发现错误时以非 0 退出并打印修复指令——这是**这台机器当前
@@ -66,8 +61,7 @@ own output.
 `-Define` 把 `-D` 定义透传给 configure（例如 `-Define 'DVS_UI_TESTS_PARALLEL=ON'` 用于
 `RUN_SERIAL` 并行实验，默认 OFF 保持当前串行行为），不需要为一次测量手跑 cmake。
 `check-qml-resources.ps1` 双向核对 `src/ui_qml/qml` 与模块 qrc（`quality.qml-resources`）：
-未登记的 QML/JS 文件、以及指向已删文件的条目都会失败——漏登记在运行时表现为整窗加载失败，
-而构建仍然绿（批次 B 教训 1）。
+未登记的 QML/JS 文件及指向已删文件的条目都会报错。编译通过后仍须验证主窗能加载资源。
 
 ### 开发循环与完整验收
 
@@ -95,12 +89,10 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestGroup Images -TestJobs 2
 pwsh tools/build/build.ps1 -Preset dev -Test -TestGroup Sidebar -FullMatrix -TestJobs 2
 ```
 
-`-TestJobs N` 只改变本次 CTest 并行度；默认仍遵循 preset 的单线程设置。真实窗口输入测试
-保持 `RUN_SERIAL`，不会同时争抢焦点。不要自行并发启动**同一构建目录**的多个 wrapper；
-不同 preset（`dev`／`dev2`）的并行构建与测试是允许的，见下节。
+`-TestJobs N` 覆盖本次 CTest 并行度，`-TestJobs 0` 用于沿用 preset。真实窗口的 `RUN_SERIAL`
+用例逐个运行。同一构建目录的任务串行，不同 preset 可按下一节并行。
 
-自 2026-10-22 起，**小改动允许以相关验证完成交付**，不再要求每项修改最后追加全套。
-按行为、依赖和风险选择，不能以改动行数代替影响分析。以下规则同时适用于开发循环和最终交付：
+开发和交付按行为、依赖和风险选择验证范围。
 
 | 改动范围 | 最终交付所需验证 |
 |---|---|
@@ -124,13 +116,9 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestGroup Sidebar -FullMatrix -Tes
   `dvs_format_check_cpp`／`dvs_format_check_qml` 仍扫描该语言的全仓文件；不想付全仓扫描时
   用 `format-check-changed`（与 `lint-changed` 同模式：按工作区 diff 自计数，空选择合法通过），
   交付前仍以全量 `format-check` 为准。
-- 全量 `lint` 先完成生产构建和适用的前置检查，再逐个调度纳入范围的生产 C++ 翻译单元。
-  每次调用都重新分析，clang-tidy 和编译、链接共享 Ninja 的两个作业槽。日志逐项显示源文件。
-  2026-11-28 在本机四逻辑 CPU 的 dev 配置中，118 个文件从首项开始到末项结束耗时
-  818 秒，之前串行运行耗时 1255 秒。并行这一轮期间另一个 preset 同时运行回归测试。
-  检查失败后按 Ninja 默认行为停止调度。开发循环可用 `lint-changed`（见下节）只分析工作区改动的 C++ 文件；全量 `lint`
-  是否需要在本次交付运行由上方选择表决定；没有按头文件依赖的缓存，涉及头文件时不能用
-  `lint-changed` 冒充依赖调用者的检查。
+- 全量 `lint` 先完成生产构建与前置检查，每次重新分析纳入范围的生产 C++ 翻译单元。
+  clang-tidy 与编译、链接共享两个作业槽，源文件逐项写入日志。涉及头文件时检查受影响调用者，
+  `lint-changed` 按直接改动选择生产 C++ 文件。
 - 默认 `-Test` 先构建全部目标；已明确测试二进制及其依赖时，可用 `-Target` 限定构建目标后
   搭配 `-TestRegex`。必须确认所选测试依赖均已重建，不能为省时运行旧二进制。
 - 已经对最终源码构建通过，仅重跑测试时可用 `-TestOnly`；源码或依赖变化后先重新构建。
@@ -163,37 +151,29 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestGroup Sidebar -FullMatrix -Tes
   空选择（纯头文件／纯 QML 改动）合法通过并明示。全量 `lint` 语义不变，是否必跑按上方选择表。
 - **单用例迭代约定**：迭代期用 `-TestRegex` 精确到单个用例（秒级反馈），每片改动结束时
   跑一次受影响套件全量，交付前按上方选择表补齐门禁；不要每轮编辑都跑整套套件。
-- **单函数迭代（`-TestFunction`）**：QML 套件在 CTest 里是"一个文件一个测试"，整届要跑
-  19–21 秒（`MainQmlContractTests` 整套约 426 秒）。`-TestFunction 'TestSuite::test_function'`
-  让包装器只运行选中的一个函数：命令、工作目录和环境仍从 CTest 元数据读取，函数名先与测试
-  宿主的 `-functions` 列表比对，拼错立即失败，不会伪装成产品失败。函数名不带末尾括号。
+- **单函数迭代**使用 `-TestFunction 'TestSuite::test_function'`。包装器从 CTest 读取 QML 套件的
+  命令、工作目录和环境，再校验函数名。函数名不带括号。
 
   ```powershell
   pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex '^ui.ImageWorkspaceManual$' -TestFunction 'ImageWorkspaceManual::test_arrow_keys_pan_a_magnified_picture_and_report_the_edge'
   ```
 
-  实测同一函数 467–509 ms（整套 19–21 s）。C++ 用例本来就按 gtest 拆成独立 CTest 名，直接用
-  `-TestRegex 'ui.<Suite>.<Case>'` 即可（`MainQmlContractTests` 单例约 10 s）。`-TestFunction`
-  只用于迭代；结束时仍跑受影响套件全量，交付门禁不因此减少。
+  C++ 用例按 gtest 拆成独立 CTest 名，可直接用 `-TestRegex 'ui.<Suite>.<Case>'`。
+  完成交付前运行受影响套件。
 
   Windows 下，Qt Quick 测试将断言详情写入标准错误。整套失败时，终端及
   `out/build/<preset>/Testing/Temporary/LastTest.log` 会保留失败函数、断言和位置。
-- **陈旧依赖记录（每次构建都重编同一批对象）**：`sccache` 命中时编译器不会重放
-  `/showIncludes`，头文件搬家后 Ninja 的依赖记录会继续指向已不存在的路径，相关对象因此
-  “永远脏”。实测症状：连续三次 `-Preset dev` 都重编 15 个对象、重链 14 个 EXE 并重生成
-  qmltypes（9.35 s/次）。`quality.msvc_dependencies` 现在会诊断这种记录并给出修复命令；
-  修复一次即可：
+- **陈旧依赖记录**会表现为每次构建都重编同一批对象。`sccache` 命中时编译器不重放
+  `/showIncludes`，Ninja 可能保留搬移前的路径。按 `quality.msvc_dependencies` 提示单次重建依赖记录。
 
   ```powershell
-  $env:SCCACHE_RECACHE='1'; pwsh tools/build/build.ps1 -Preset dev
+  $env:SCCACHE_RECACHE = '1'
+  try { pwsh tools/build/build.ps1 -Preset dev }
+  finally { Remove-Item Env:SCCACHE_RECACHE }
   ```
 
-  之后普通构建应只剩 `Re-checking globbed directories`（实测 9.35 s → 2.50 s）。这不是仓库
-  缺陷，是每个启用了 sccache 的既有构建目录都可能积累的本地状态。
-- **头文件依赖检查（BP-13）**：普通构建和 `-Fresh` 在构建后检查，`-TestOnly` 与 `-Doctor` 检查已有对象。
-  非 Fresh 重配（`-Configure`、`-UseInstalledDependencies` 或缺少缓存）可能复用已有对象，重配前也会检查。
-  正常构建日志里 `MSVC header dependencies verified` 从 2 次降为 1 次（单次约 0.74 s）；`lint-changed`
-  目标内部的重复依赖也已移除，包装器驱动的 `lint-changed` 同样只剩构建后那一次。
+- **头文件依赖检查**在构建后执行。`-TestOnly`、`-Doctor` 及可能复用对象的非 Fresh 重配
+  同样检查已有依赖记录。
 
 慢检查应读取**本次任务**日志，比较进程 CPU 时间／I/O 在两个采样点之间是否变化，并核对当前
 命令和子进程；不能仅凭进程存在或累计 CPU 时间断言正常推进，也不能把 Ninja 的总步骤数当作
@@ -330,6 +310,8 @@ domain 正常、UI 仍混用旧类布局。尚未构建的可选目标跳过检�
 `versions/baseline.json` 都一致（VS 会附带一份自带 vcpkg），则视为可互换，不触发无谓的全量重编。
 
 ## ZIP 只打包必要运行时
+
+标准命令和交付证据见[打包与发布清单](engineering/release-checklist.md)。
 
 这是后续所有发布的固定规则：**只随包交付当前产品实际需要的程序、运行时、资源及许可证**。
 Qt／CMake 自动复制了某个文件，不等于该文件已获准进入发布包；也不能只为缩小体积删除依赖。

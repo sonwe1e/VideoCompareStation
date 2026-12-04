@@ -67,13 +67,9 @@ Rectangle {
     signal closeSessionRequested
     readonly property real chipSpacing: 7
 
-    // UX-13 S4 compact tier (docs/plans/ux13-narrow-window-redesign.md §2 D4): below 680 px
-    // window height this strip shares one 40 px row with the mode bar, so the chips collapse
-    // to "letter + status dot" - the identity colour pair (sourceBackground/sourceBorder and
-    // the sourceAccent badge) survives untouched, the long name and every role tag move into
-    // the chip's tooltip, and the click/right-click/drop semantics are exactly the wide-row
-    // ones. A plain property so standalone hosts pin the tier explicitly; Main.qml derives it
-    // from the hosting window the same way PlayerOsc and ImageWorkspace do.
+    // Main.qml sets the compact chip tier from the space in the shared task/source row.
+    // Compact chips retain the source colour and letter/status dot. The tooltip carries
+    // the name and roles, and click, context-menu and drop handling stay available.
     property bool compactChrome: false
     // The band the strip draws itself in. A strip that owns a chrome row of its own keeps the
     // 40 px barRowHeight; a strip that shares one band with the task tabs (the identity rail,
@@ -503,7 +499,7 @@ Rectangle {
                         color: control.mutedTextColor
                         font.pixelSize: Theme.fontBody
                     }
-                    // Workspace redesign §9: identity leads, roles annotate - the filename
+                    // The source identity leads and the roles annotate it. The filename
                     // follows the letter badge and the role tags close the chip, so the row
                     // reads "A 文件名 [主时间线] [参考]" and a role never gets read as part
                     // of the file's name. The fillWidth label keeps the tags right-aligned

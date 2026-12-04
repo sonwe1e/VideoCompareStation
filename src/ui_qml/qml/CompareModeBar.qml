@@ -25,8 +25,7 @@ Rectangle {
     // bindings once Main.qml wires them.
     property int canvasFocusSlot: -1
     property int referenceSourceSlot: -1
-    // UX-13 S4 compact tier (docs/plans/ux13-narrow-window-redesign.md §2 D4, ruling Q2):
-    // below 680 px window height this bar shares one 40 px row with the source strip. The
+    // In the compact tier the command bar keeps its own row below the task/source row. The
     // four daily tasks stay on the row as two-character segmented labels (并排/分割/局部/
     // 差异, the UX-10 vocabulary shortened, each keeping its wide-row helpText); the
     // direct-look buttons, the layout submenu, the candidate switch and both comparison

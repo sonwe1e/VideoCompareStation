@@ -100,9 +100,9 @@ Constraints discovered while validating on the pinned Qt 6.11.1 (vcpkg):
   `quality.qmltypes_contract` runs the same script against a valid baseline plus eight
   counterexamples (missing/duplicate component, missing member, flipped creatability,
   leftover C++ spelling, empty, truncated, already-normalized).
-- The tooling description is build-tree-only: no new runtime files, DLLs or install rules;
-  the release payload is unchanged by construction. The verification record lists the
-  packaging checks explicitly instead of inferring them.
+- The tooling description lives in the build tree. Verify the packaged QML import tree with
+  the [release checklist](../engineering/release-checklist.md).
 
-See [QML interface pilot verification](../engineering/qml-interface-pilot.md) for the probe
-logs, mutation evidence and the residual gaps.
+When adapting services, preserve their typed initial-property wiring and the custom QuickTest
+runner that supplies real controllers to the image workspace. The initial probe and mutation
+logs can be traced through this ADR and the original pilot document in Git history.

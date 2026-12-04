@@ -1,36 +1,10 @@
 # Windows self-hosted runner
 
-2026-10-17 调度调整：常规构建、完整软件回归、format/lint 和发布软件任务迁移到 GitHub
-托管 `windows-2022`。self-hosted 仅保留手动 Hardware and Performance；标签发布不再间接
-调用它，手动发布核验同提交的成功运行。迁移条件与操作见
-[Windows 云端 CI](engineering/hosted-windows-ci.md)。下文工作站配置为硬件门禁及历史部署参考，
-不代表普通提交仍需本机接单。
+`dvs-gpu` runner 运行手动 Hardware and Performance。常规构建、完整软件回归和 format/lint
+在 [GitHub 托管 Windows](engineering/hosted-windows-ci.md) 执行。发布核验同提交的成功硬件运行。
 
-CompareStation 的手动 D3D11VA 与性能门禁需要一台处于登录状态的 Windows x64 工作站，
-使用 `dvs-gpu` 标签。常规 Debug/Release、format/lint 在 GitHub 托管 Windows 执行；
-个人电脑不再配置普通软件调度标签 `dvs-toolchain-4.4`。
-
-## 本机基线（2026-07-30）
-
-当前工作站已具备项目编译和硬件门禁所需的软件：
-
-- Windows x64、NVIDIA GeForce RTX 4090，驱动 `32.0.16.1074`；
-- Visual Studio 2022 Build Tools 与 MSVC v143；
-- CMake 4.4.0、Ninja 1.13.2、Git 2.47.1；
-- vcpkg 位于 `G:\Workspaces\vcpkg`（安装树：`G:\Workspaces\CompareStation\out\vcpkg`）。
-
-本机原先缺少的 CI 基础设施只有 GitHub Actions runner 本体、runner 注册和九个长时素材的
-稳定目录。
-
-发布包只有 Windows x64 ZIP，不再有 MSI：免安装打包、`packaged-smoke` 与 `shutdown-soak`
-都不需要管理员权限、.NET SDK 或 WiX。资源管理器右键命令由应用自身在启动时按用户注册到
-`HKCU\Software\Classes`（并随目录移动自愈，`DVS_DISABLE_SHELL_REGISTRATION=1` 可跳过），
-随 ZIP 一起发布的 `tools/shell/RegisterExplorerCommand.ps1` 保留给无人值守安装与显式卸载。
-历史上的
-MSI 升级门禁（下载 `CompareStation-1.2.0-windows-x64.msi`，验证启动/关闭与设置保留，再检查
-旧 `.dvsproj` 注册消失以及 ARP、快捷方式、文件关联和版本化 Explorer Shell COM 注册）随之
-移除；过期版本不再维护。`v1.4.5` 的发布合同明确为无 Authenticode 签名，runner 仍然不需要
-签名证书或 `signtool.exe`。
+准备 Windows x64、交互式登录、支持 D3D11VA 的 GPU 和物理显示输出。MSVC、CMake 4.4.x、
+Ninja、LLVM 和 vcpkg 要求见[构建指南](building.md)。运行产物按[真实环境走查](engineering/real-environment-verification.md)记录。
 
 ## 固定下载
 
@@ -92,7 +66,7 @@ Diff 门禁不会使用可能与 A 像素相同的通用 B 素材。首次准备
   -FixtureRoot $env:DVS_PERFORMANCE_FIXTURE_ROOT
 ```
 
-它按默认 300 s 生成 1080p60/120 的 a/b/c、用 90° 显示矩阵生成 `gate-1080p60-rot90-a.mp4`，
+它按默认 300 s 加 5 s 余量生成 1080p60/120 的 a/b/c、用 90° 显示矩阵生成 `gate-1080p60-rot90-a.mp4`，
 最后调用下面的 diff 生成器做出配对与契约；每个文件都用 ffprobe 核对编码器、画面尺寸、帧率与
 帧数，一个检查都没做就拒绝报成功，并写出 `fixtures.manifest.json`（大小、SHA-256、帧数、帧率、
 旋转）。清单里的哈希描述**本机这份 FFmpeg 构建**的产物，换构建后重新生成即可；门禁只校验 diff
@@ -134,9 +108,8 @@ GameViewer、Oray 等虚拟/间接显示适配器时，即使 D3D11VA 解码成�
 桌面，应先在本机物理显示输出上登录，或把物理输出加入当前扩展桌面，再启动 runner；
 不得通过删除预检、降低刷新率或继续使用纯虚拟桌面来绕过门禁。
 
-此仓库是 public。self-hosted job 已限制为仓库内分支的 PR，fork PR 不会被发送到
-工作站；硬件性能 workflow 仅允许维护者手动 dispatch。不要移除这些限制，也不要在
-runner 上保存 GitHub token、签名证书或其他长期密钥。
+硬件性能 workflow 仅接收维护者手动 dispatch。保留这个路由边界，runner 上不保存
+GitHub token、签名证书或其他长期密钥。
 
 runner 控制台显示 `Listening for Jobs` 后，GitHub 的 runner API 应显示：
 
@@ -150,5 +123,5 @@ BelowNormal 低影响配置运行；D3D11VA 硬件和性能 CTest 则以 Normal 
 CPU affinity 运行，同时保持 CTest 串行。这样 500 ms cold-seek P95 和 100 ms UI 响应
 门槛衡量的是交互式用户环境，而不是后台构建限速造成的调度尖峰。
 
-阻断门槛包括 1080p60 运行 300 秒，以及 2 路和 3 路 1080p120 各运行 60 秒。所有工作流
-日志作为 artifact 保留 14 天。
+阻断门槛包含 1、2、3 路 1080p60 各 300 秒及 1、2、3 路 1080p120 各 60 秒。
+完整 profile 包括 Wipe、Diff、旋转和模式切换。工作流日志保留 14 天。

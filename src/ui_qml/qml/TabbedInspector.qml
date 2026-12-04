@@ -356,7 +356,7 @@ Rectangle {
                             font.weight: Font.DemiBold
                         }
 
-                        // Workspace redesign §9: the compare page reads as named groups -
+                        // The compare page reads as named groups -
                         // 对齐 (mode, per-pair times, inexactness), then the comparison
                         // objects, then 差异参数, then the metrics table. Group captions use
                         // the muted caption face so they organize without shouting.

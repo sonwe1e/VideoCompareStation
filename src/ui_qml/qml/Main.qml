@@ -89,17 +89,9 @@ ApplicationWindow {
     readonly property int canonicalSourceIndex: controller ? Number(controller.canonicalSourceIndex) : -1
     readonly property bool inspectorOpen: shell ? Boolean(shell.inspectorVisible) : false
     readonly property bool chromeVisible: shell ? Boolean(shell.chromeVisible) : true
-    // UX-13 S4 compact-chrome tier (docs/plans/ux13-narrow-window-redesign.md §2 D4): same
-    // threshold and derivation as PlayerOsc (S1) and ImageWorkspace (S2) - the hosting
-    // window's height decides, 680 gives the 960x640 window minimum + frame rounding a
-    // stable band (plan §1). Below it the video source strip and the mode bar merge into one
-    // 40 px row; every other layout stays exactly as the wide window renders it. A plain
-    // property so the contract tests can pin either tier explicitly.
-    // The S1/S2 consumers write `Window.window.height <= 680` because their roots are Items;
-    // this root IS the window, and the Window attached property only resolves to a window
-    // for Item attachees - on the window itself it reads null at runtime (qmllint's static
-    // type cannot see that), so the shell reads its own height directly instead. Same
-    // threshold, same meaning, no attached indirection.
+    // Share the 680 px compact threshold with PlayerOsc and ImageWorkspace.
+    // Read this Window's height directly. Item-based consumers use the attached Window.
+    // The contract tests can pin either tier explicitly. See docs/engineering/ui-layout.md.
     property bool compactChrome: height <= 680
     // UX-14 identity rail: the task-tab strip and the active-source chips are ONE 36 px band
     // above the command bar instead of two stacked 40 px strips. Before this the tab strip and
@@ -5882,8 +5874,6 @@ ApplicationWindow {
         // UX-14: the command bar owns the whole row under the identity rail at every tier.
         // It no longer shares the row with the source chips, so the wide and the compact tier
         // place it identically and its Flow gets the widest band the window can give it.
-        // Workspace redesign §2: the command bar is the band directly under the identity rail
-        // and directly above the canvas.
         x: 0
         y: root.identityRailHeight
         width: root.width
@@ -6291,8 +6281,7 @@ ApplicationWindow {
                     root.focusActiveWorkspace();
             }
             colorClipboard: root.colorClipboardService
-            // Workspace redesign §6: the image inspector answers to the shell's shared
-            // 检查器 toggle, so one switch spans both workspaces.
+            // Share the inspector toggle between the video and image workspaces.
             reviewShell: root.shell
         }
     }

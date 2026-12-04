@@ -1,7 +1,7 @@
 # Windows 云端 CI 与手动物理验收
 
-2026-10-17。构建、完整软件回归与 lint 使用 GitHub 托管的 `windows-2022`，
-个人电脑只承担明确手动触发的硬件与物理显示验收。此变更不降低既有测试和发布门禁。
+构建、完整软件回归和 lint 使用 GitHub 托管的 `windows-2022`。
+带 GPU 的工作站运行手动硬件与物理显示验收。
 
 ## 调度边界
 
@@ -17,7 +17,7 @@
 普通软件 job 不含 self-hosted 路由；共享准备 action 还会检查 `RUNNER_ENVIRONMENT`，
 误路由到个人电脑时在安装、构建和测试前失败。仅创建 PR 不触发硬件测试。
 
-## 迁移前提与固定工具
+## 固定工具与依赖缓存
 
 官方 Windows 2022 镜像具备 VS 2022/v143、PowerShell 7、Git LFS 与 Ninja，但预装
 CMake/LLVM 版本不满足本项目要求，所以不只替换 `runs-on`。
@@ -68,28 +68,12 @@ component/e2e 标签筛选。preset 已有 hardware/performance/packaged/soak �
 多命令 PowerShell 步骤开启原生命令失败传播，第一条失败立即终止，防止后面的成功命令
 掩盖测试失败。云端脚本检查另用两个空命令退出码探针验证此行为，不构建产品。
 
-轻量路由检查解析 YAML，并对四个 workflow 计数。十六个反例覆盖自动任务误回 self-hosted、
-硬件自动触发/可复用调用、发布漏依赖、完整套件被筛选、漏 workflow、漏准备、漏质量门禁，
-完整/UI 最小配置的源清单检查被移除、发布标签与不可变提交身份丢失，以及缓存失败保存、
-精确缓存键、多命令失败传播、依赖短路径和完整测试清单核对丢失。硬件证据检查另有
-正例及五个字段反例；两类检查都在
-云端 Quality 执行。ui-dev 的既有构建守卫修复只将 GUI/适配器源与依赖移入适配器条件，
-不减少 dev/release 测试。生成的 compile_commands 必须分别包含 9 个模型源、或全部 19 个源，
-空清单、完整配置漏适配器、最小配置混入 GUI 的反例均失败。
+Quality 的路由契约校验工作流触发、运行位置、完整测试选择、发布的提交身份与缓存失败路径。
+构建后核对实际 CTest 清单。需要硬件 VIDEO_SUPPORT 或 D3D11VA 的用例走
+`hardware-d3d11`，完整软件套件保留 UI 样式和 DPI。以当前枚举为准。
 
-首轮完整云端回归还揭示五个真实硬件用例被误标为 WARP／media_software：四个
-`GpuTransferActorTests` 用例显式创建硬件 VIDEO_SUPPORT 设备及 DECODER 纹理，另一个
-`SoftwareDecoderHardwareTests` 用例要求 D3D11VA。现保留这些测试的身份、实现和断言，
-通过独立发现过滤将它们登记为 `hardware`，交给原手动 `hardware-d3d11` preset。
-构建后实际枚举全部 1409 项、完整软件 preset 的 1387 项和手动硬件 preset，验证软件集合
-恰好排除原硬件／性能／打包／soak 标签、五个用例完整保留在硬件集合，四个反例拒绝漏测。
-这五项不再由 PR 自动启动；其余软件测试与全部 UI style/DPI 配置继续运行。
-
-model-only 的 Qt Core 显式要求 `thread` feature，避免无线程构建的定时器／事件循环不能完成
-异步文件夹测试；测试编译时核对该能力。路径错误消息使用现有 UTF-8 转换，不依赖系统 ANSI
-代码页。文字变换断言跟踪真实字形像素，仍验证其旋转／镜像坐标、命中、删除和撤销；尺寸
-边界测试分别验证两轴上限，避免为验证 clamp 临时分配最大面积图像。菜单 style/DPI 测试
-同时输出文本日志到 `Testing/`，保留云端空 stdout 失败的诊断证据，不删除失败用例。
+最小 ui-dev 的源清单只含模型，完整配置包含其适配器和 GUI 源；model-only Qt Core 使用
+`thread` feature。源清单与路由守卫会在缺失、空选择或越界时失败。
 
 ## 手动硬件和发布步骤
 
@@ -102,8 +86,4 @@ model-only 的 Qt Core 显式要求 `thread` feature，避免无线程构建的�
 4. Release 通过仓库 API 验证指定运行的 workflow 路径、事件、终态、结论和提交身份，
    之后才允许创建草稿。缺少或不匹配的硬件结果会阻止发布，但不会自动启动个人电脑。
 
-此迁移不暂停或改装个人电脑 runner，也不自动执行任何 GPU 测试。部署前若有旧配置的自动任务
-排队，应单独取消；仅合入新 YAML 不会把旧运行转移到云端。
-
-2026-10-17 已取消两条旧排队的软件运行，并从 `Sonwe-RTX4090` 移除 `dvs-toolchain-4.4`
-标签，保留 `dvs-gpu`。旧软件 workflow 在合入前也不能再匹配该机；不要重新加回普通软件标签。
+发布交付见[打包与发布清单](release-checklist.md)，硬件环境和素材见 [runner 协议](../self-hosted-runner.md)。

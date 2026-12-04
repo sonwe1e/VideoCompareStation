@@ -26,7 +26,7 @@
   标题行固定，只有条目滚动。
 - 菜单：Up/Down 导航并滚动，Esc 关闭，关闭后焦点归还；高度按**窗口**封顶（不是父项高度）。
 
-### 指针动词（第五十八批审计）
+### 指针操作
 
 帮助表里的鼠标动词与实际实现逐项核对，两个工作区保持一致：
 
@@ -39,7 +39,7 @@
 | Alt+拖拽 / 框选区域按钮 | 框选比较 ROI |
 | 右键 | 查看器命令；图片侧 A/B 标签右键关闭该侧 |
 
-### Escape 审计（第五十七批）
+### Escape
 
 全仓 `Key_Escape` / `CloseOnEscape` 逐项核对：ClipExport、DropConfirmation、FileAssociation、ImageEditDialogs、
 SampleExport、ShortcutHelp、ToolbarCombo、Main 的弹层都声明 `CloseOnEscape`；菜单用 Qt 默认的

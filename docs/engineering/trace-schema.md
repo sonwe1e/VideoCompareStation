@@ -1,9 +1,9 @@
 # Playback Trace Schema
 
 The playback trace is a versioned diagnostic JSON Lines file. Multiple playback producers submit
-events to one bounded in-process buffer; the runtime exports the buffer to one sink during
-orderly shutdown. The schema records identity fields for invariant analysis, and the Phase 0
-analyzer checks the invariants that the current emission contract can prove. The emission
+events to a bounded buffer. Runtime shutdown drains the buffer, and the performance harness also
+drains it on the background telemetry sampler during playback. The schema records identity fields
+for invariant analysis. The Phase 0 analyzer checks the invariants the current emission can prove. The emission
 contract alone is still not a complete proof of every asynchronous identity rejection.
 
 The navigation and comparison-semantics gate scripts validate that the child process succeeds,
@@ -36,9 +36,9 @@ unrecoverable partial-replacement case, the publisher preserves the previous tar
 as explicit same-directory recovery artifacts rather than silently losing either copy; the final
 path may then be absent and the gate fails closed.
 
-The sink is not continuously streamed and a crash or forced termination may therefore leave the
-new trace missing (or preserve the previous target), rather than publish the in-progress partial.
-If no event or overflow record is drained, the lazily opened transaction is not created.
+The performance harness drains to the same temporary transaction. Only orderly completion
+publishes the final file. A crash or forced termination may leave the new trace missing or
+preserve the previous target. The transaction opens on the first event or overflow record.
 
 ## JSON Lines format
 
@@ -235,12 +235,11 @@ The implementation is a 65,536-event fixed-capacity MPSC queue guarded by a mute
 - playback coordination and source-decode actors may both be producers;
 - producers serialize briefly on the queue lock for a single-event copy (nanoseconds) and never
   touch the sink or perform I/O, so a short wait cannot stall playback;
-- the queue drops only when its fixed capacity is exhausted; 64K fills in under 20 s only at
-  three 60 fps sources with pathological event rates, so an overflow marker is a genuine anomaly
-  rather than the norm for evidence-length traces;
+- the queue drops when its fixed capacity is exhausted; long multi-source captures can exceed it
+  without periodic draining;
 - lost-event accounting is atomic; and
-- the single shutdown consumer copies batches of at most 256 events, releases the mutex, and
-  performs sink I/O outside the producer critical section;
+- the consumer copies batches of at most 256 events, releases the queue mutex, and performs sink
+  I/O outside the producer critical section;
 - the file sink batches JSONL bytes into bounded 64 KiB writes; and
 - failed sink writes are counted as lost, while finalize/transaction failures prevent publication
   so the trace gate fails closed without misclassifying the runtime as a shutdown timeout.
