@@ -14,13 +14,12 @@ CompareStation 是 Windows 上的静音视觉审查工具。它支持单视频�
 - **图片**支持同目录自然序翻页、双文件夹配对、A/B 切换、分割、淡化、RGB/Alpha 差异及像素取样。
   编辑作用于副本，支持撤销、另存和与原图比较。
 - **格式与精度**取决于编码、像素格式和容器。视频接受 H.264、HEVC 和 MPEG-4 Part 2 的 SDR 素材。
-  图片扩展名、PNG 精度、TIFF 限制及色彩口径见[媒体支持](docs/media-support.md)。
 
-[产品目标与工作流](docs/product/visual-review.md)记录快捷操作、任务行为和输出边界。
+产品范围与边界见[产品目标](docs/product/visual-review.md)。
 
 ## 开发与打包
 
-本地使用 PowerShell 7 和仓库包装器。工具版本、安装方式和验证范围见[构建指南](docs/building.md)。
+本地使用 PowerShell 7 和仓库包装器：
 
 ```powershell
 pwsh tools/build/build.ps1 -Preset dev -Doctor
@@ -29,10 +28,10 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex 'ui.ImageReviewControlle
 ```
 
 开发程序位于 `out/build/dev/bin`。本地 ZIP 使用 `pwsh tools/build/build.ps1 -Preset release -Target package` 生成。
-路径、包内校验、硬件和物理显示门禁见[打包与发布清单](docs/engineering/release-checklist.md)。
 
 ## 项目文档
 
-- [文档导航](docs/README.md)覆盖产品、架构、运行与发布。
-- [代码与测试地图](docs/architecture/repository-map.md)按功能定位生产入口和验证入口。
-- [贡献约定](AGENTS.md)说明分层、风格、构建和测试约束。
+- [领域与架构不变量](docs/domain-invariants.md)
+- [决策登记册](docs/engineering/decision-register.md)
+- [问题台账](docs/engineering/visual-review-backlog.md)
+- [贡献约定](AGENTS.md)
