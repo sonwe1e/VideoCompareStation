@@ -47,7 +47,7 @@ $machineRoots = @(
 $absoluteMachinePath = '[A-Za-z]:' + $separator + '(' + ($machineRoots -join '|') + ')' + $separator
 $legacyRepositoryName = 'DualVideo' + 'Tool'
 
-$scannedExtensions = @('.ps1', '.psm1', '.cmd', '.bat', '.cmake', '.json')
+$scannedExtensions = @('.ps1', '.psm1', '.cmd', '.bat', '.cmake', '.json', '.py', '.yml', '.yaml')
 $skipSegments = @('\out\', '\.git\', '\node_modules\')
 
 # Only repository sources are scanned: git-ignored files such as CMakeUserPresets.json exist
@@ -104,6 +104,10 @@ foreach ($path in $candidates) {
             $errors.Add("$relative($lineNumber) references the legacy repository name.")
         }
     }
+}
+
+if ($scannedFiles -lt 50) {
+    throw "Self-count guard failed: inspected only $scannedFiles executable files (expected at least 50)."
 }
 
 if ($errors.Count -gt 0) {

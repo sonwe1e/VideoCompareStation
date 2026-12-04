@@ -100,6 +100,6 @@ Checks: >-
   performance-*,
   cppcoreguidelines-pro-type-member-init
 WarningsAsErrors: '*'
-HeaderFilterRegex: '(^|.*[\/])src[\/](app|application|domain|media_ffmpeg|persistence_json|ui_qml)[\/](?!third_party[\/]).*'
+HeaderFilterRegex: '(^|.*[\/])src[\/](app|application|domain|media_ffmpeg|persistence_json|presentation_contract|shell_windows|ui_qml)[\/](?!third_party[\/]).*'
 SystemHeaders: false
 ...

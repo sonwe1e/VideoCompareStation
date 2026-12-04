@@ -68,6 +68,45 @@ enum class ThresholdPolicy : std::uint8_t {
     AllChannels = 2,
 };
 
+// Persisted QML/settings wire values (ADR 0001): never renumber existing enumerators.
+static_assert(static_cast<std::uint8_t>(ViewMode::SideBySide) == 0U);
+static_assert(static_cast<std::uint8_t>(ViewMode::ThreeUp) == 1U);
+static_assert(static_cast<std::uint8_t>(ViewMode::ReferenceFocus) == 2U);
+static_assert(static_cast<std::uint8_t>(ViewMode::Difference) == 3U);
+static_assert(static_cast<std::uint8_t>(ViewMode::AnalysisGrid) == 4U);
+static_assert(static_cast<std::uint8_t>(ViewMode::Wipe) == 5U);
+static_assert(static_cast<std::uint8_t>(ViewMode::Single) == 6U);
+static_assert(static_cast<std::uint8_t>(ViewMode::Fade) == 7U);
+static_assert(static_cast<std::uint8_t>(ViewMode::RoiTriplet) == 8U);
+static_assert(static_cast<std::uint8_t>(ViewMode::DualDifference) == 9U);
+
+static_assert(static_cast<std::uint8_t>(DifferenceMetric::RgbAbsolute) == 0U);
+static_assert(static_cast<std::uint8_t>(DifferenceMetric::Luma) == 1U);
+static_assert(static_cast<std::uint8_t>(DifferenceMetric::Chroma) == 2U);
+static_assert(static_cast<std::uint8_t>(DifferenceMetric::Heatmap) == 3U);
+static_assert(static_cast<std::uint8_t>(DifferenceMetric::ExactPlanes) == 4U);
+static_assert(static_cast<std::uint8_t>(DifferenceMetric::SignedSubtract) == 5U);
+static_assert(static_cast<std::uint8_t>(DifferenceMetric::Highlight) == 6U);
+static_assert(static_cast<std::uint8_t>(DifferenceMetric::Crossfade) == 7U);
+
+static_assert(static_cast<std::uint8_t>(DifferenceGain::Gain1x) == 0U);
+static_assert(static_cast<std::uint8_t>(DifferenceGain::Gain2x) == 1U);
+static_assert(static_cast<std::uint8_t>(DifferenceGain::Gain4x) == 2U);
+static_assert(static_cast<std::uint8_t>(DifferenceGain::Gain8x) == 3U);
+static_assert(static_cast<std::uint8_t>(DifferenceGain::Gain16x) == 4U);
+
+static_assert(static_cast<std::uint8_t>(DifferenceEdge::Between0And1) == 0U);
+static_assert(static_cast<std::uint8_t>(DifferenceEdge::Between0And2) == 1U);
+static_assert(static_cast<std::uint8_t>(DifferenceEdge::Between1And2) == 2U);
+
+static_assert(static_cast<std::uint8_t>(DifferenceFilter::Nearest) == 0U);
+static_assert(static_cast<std::uint8_t>(DifferenceFilter::Bilinear) == 1U);
+static_assert(static_cast<std::uint8_t>(DifferenceFilter::Bicubic) == 2U);
+
+static_assert(static_cast<std::uint8_t>(ThresholdPolicy::LumaOnly) == 0U);
+static_assert(static_cast<std::uint8_t>(ThresholdPolicy::AnyChannel) == 1U);
+static_assert(static_cast<std::uint8_t>(ThresholdPolicy::AllChannels) == 2U);
+
 struct ComparisonModeDescriptor final {
     ViewMode mode = ViewMode::SideBySide;
     std::uint8_t minimumSourceCount = 2U;

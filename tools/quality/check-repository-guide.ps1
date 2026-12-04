@@ -1,4 +1,15 @@
 #requires -Version 7.0
+<#
+.SYNOPSIS
+Validates repository guide hygiene, relative Markdown links, and executable code contracts.
+
+.DESCRIPTION
+Replaces brittle prose-token matching in AGENTS.md with structural enforcement:
+  1. AGENTS.md exists, is non-empty, has no legacy repository name, and has no hardcoded machine paths.
+  2. Every relative Markdown link in AGENTS.md, README.md, and docs/**/*.md resolves to an existing file.
+  3. All executable architecture, naming, sync, and integrity contracts pass (with counterexamples)
+     via tools/quality/check-code-contracts.ps1 -SelfTest.
+#>
 [CmdletBinding()]
 param(
     [string]$GuidePath
@@ -7,8 +18,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+$repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 if ([string]::IsNullOrWhiteSpace($GuidePath)) {
-    $GuidePath = Join-Path $PSScriptRoot '..\..\AGENTS.md'
+    $GuidePath = Join-Path $repoRoot 'AGENTS.md'
 }
 
 if (-not (Test-Path -LiteralPath $GuidePath -PathType Leaf)) {
@@ -19,99 +31,65 @@ if (-not (Test-Path -LiteralPath $GuidePath -PathType Leaf)) {
 $content = Get-Content -LiteralPath $GuidePath -Raw
 $errors = [System.Collections.Generic.List[string]]::new()
 
-$firstLine = ($content -split '\r?\n', 2)[0]
-if ($firstLine -cne '# Repository Guidelines') {
-    $errors.Add("Expected exact first line '# Repository Guidelines'.")
-}
-
-# Check the engineering contract, not a word count: useful routing and tool setup guidance
-# must be allowed to grow without weakening the architecture or performance requirements.
-$requiredTokens = @(
-    'docs/agent-guide.md',
-    'docs/product/visual-review.md',
-    'docs/engineering/visual-review-backlog.md',
-    'domain',
-    'application',
-    'presentation_contract',
-    'platform_windows',
-    'media_ffmpeg',
-    'persistence_json',
-    'ui_qml',
-    '80%',
-    '0.5%',
-    '500 ms',
-    '100 ms',
-    '256 MiB',
-    'PascalCase',
-    'lowerCamelCase',
-    'kPascalCase',
-    'dvs::<module>',
-    'qmlformat',
-    'qmllint',
-    'clang-format',
-    '19.1.5',
-    'clang-tidy',
-    'PowerShell 7',
-    'pwsh',
-    'tools/build/env.ps1',
-    'tools/build/build.ps1',
-    'outer types',
-    'never enter core',
-    'Never block GUI/render threads',
-    'session/generation/request',
-    'transactionally',
-    'Preserve approved tests and performance gates',
-    'Conventional Commits',
-    'FFmpeg',
-    'D3D11',
-    # Enforced because each one records a detour this repository actually took.
-    'docs/building.md',
-    'never a second copy of a suite',
-    'clang-format reads an unknown extension as C++',
-    'check-script-integrity.ps1',
-    'check-hardcoded-paths.ps1',
-    'An assertion is coverage only if it can detect broken behaviour',
-    'assert its own check count'
-)
-
-foreach ($token in $requiredTokens) {
-    if ($content.IndexOf($token, [System.StringComparison]::Ordinal) -lt 0) {
-        $errors.Add("Missing required token: $token")
-    }
-}
-
-$requiredCommands = @(
-    'pwsh tools/build/build.ps1 -Preset dev',
-    'pwsh tools/build/build.ps1 -Preset release -Test',
-    'pwsh tools/build/build.ps1 -Preset dev -Target format-check',
-    'pwsh tools/build/build.ps1 -Preset dev -Target lint',
-    'cmake --preset dev',
-    'cmake --build --preset dev',
-    'ctest --preset dev --output-on-failure',
-    '.\out\build\dev\bin\CompareStationCli.exe --startup-check',
-    'cmake --build --preset dev --target format-check',
-    'cmake --build --preset dev --target lint',
-    'cmake --preset release',
-    'cmake --build --preset release',
-    'cpack --preset release-zip',
-    'pwsh tools/release/verify-release-package.ps1',
-    'pwsh tools/shell/RegisterExplorerCommand.ps1 -InstallRoot out\build\release\bin'
-)
-
-if ($requiredTokens.Count -ne 44 -or $requiredCommands.Count -ne 15) {
-    throw 'Expected 44 required contract terms and 15 commands.'
-}
-
-foreach ($command in $requiredCommands) {
-    $linePattern = '(?m)^[ \t]*' + [regex]::Escape($command) + '[ \t]*\r?$'
-    if (-not [regex]::IsMatch($content, $linePattern)) {
-        $errors.Add("Missing required command line: $command")
-    }
+if ([string]::IsNullOrWhiteSpace($content)) {
+    $errors.Add('AGENTS.md must not be empty.')
 }
 
 $forbiddenRepositoryName = 'DualVideo' + 'Tool'
 if ($content.IndexOf($forbiddenRepositoryName, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
-    $errors.Add('The guide references the legacy repository.')
+    $errors.Add('AGENTS.md references the legacy repository name.')
+}
+
+$machinePathPattern = '[A-Za-z]:[\\/](Work' + 'spaces|Work' + 'Stations|Us' + 'ers|GitHub' + 'Actions)[\\/]'
+if ([regex]::IsMatch($content, $machinePathPattern)) {
+    $errors.Add('AGENTS.md contains a hardcoded machine-specific path.')
+}
+
+# Verify every relative markdown file link across AGENTS.md, README.md, and docs/**/*.md resolves.
+$markdownFiles = [System.Collections.Generic.List[string]]::new()
+$markdownFiles.Add($GuidePath)
+$readmePath = Join-Path $repoRoot 'README.md'
+if (Test-Path -LiteralPath $readmePath -PathType Leaf) {
+    $markdownFiles.Add($readmePath)
+}
+$docsRoot = Join-Path $repoRoot 'docs'
+if (Test-Path -LiteralPath $docsRoot -PathType Container) {
+    foreach ($md in Get-ChildItem -LiteralPath $docsRoot -Recurse -File -Filter '*.md') {
+        $rel = $md.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
+        if ($rel.StartsWith('docs/releases/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            continue
+        }
+        $markdownFiles.Add($md.FullName)
+    }
+}
+
+$checkedLinks = 0
+$linkRegex = [regex]'\[[^\]]*\]\(([^)]+)\)'
+$codeBlockRegex = [regex]'(?s)```.*?```'
+foreach ($mdPath in $markdownFiles) {
+    $raw = [System.IO.File]::ReadAllText($mdPath)
+    $stripped = $codeBlockRegex.Replace($raw, '')
+    $mdDir = [System.IO.Path]::GetDirectoryName($mdPath)
+    foreach ($match in $linkRegex.Matches($stripped)) {
+        $target = $match.Groups[1].Value.Trim()
+        if ($target -match '^(https?://|mailto:|#|file://)') {
+            continue
+        }
+        $pathPart = ($target -split '#', 2)[0]
+        if ([string]::IsNullOrWhiteSpace($pathPart)) {
+            continue
+        }
+        $checkedLinks++
+        $resolved = [System.IO.Path]::GetFullPath((Join-Path $mdDir $pathPart))
+        if (-not (Test-Path -LiteralPath $resolved)) {
+            $relMd = $mdPath.Substring($repoRoot.Length + 1).Replace('\', '/')
+            $errors.Add("Broken relative Markdown link in ${relMd}: '$target'")
+        }
+    }
+}
+
+if ($markdownFiles.Count -lt 2) {
+    throw "Self-count guard failed: scanned only $($markdownFiles.Count) markdown files."
 }
 
 if ($errors.Count -gt 0) {
@@ -121,7 +99,12 @@ if ($errors.Count -gt 0) {
     exit 1
 }
 
+& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'check-code-contracts.ps1') -RepositoryRoot $repoRoot -SelfTest
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
+
 Write-Host (
-    "Repository guide checks passed ($($requiredTokens.Count) required contract terms, " +
-    "$($requiredCommands.Count) commands)."
+    "Repository guide & doc-link checks passed ($($markdownFiles.Count) markdown files, " +
+    "$checkedLinks relative links verified)."
 )

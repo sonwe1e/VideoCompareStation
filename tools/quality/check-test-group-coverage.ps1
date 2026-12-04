@@ -24,6 +24,12 @@ Set-StrictMode -Version Latest
 if (-not (Test-Path -LiteralPath $BuildScript)) { throw "missing build script: $BuildScript" }
 
 $buildText = Get-Content -LiteralPath $BuildScript -Raw
+$validateSetMatch = [regex]::Match($buildText, '\[ValidateSet\(([^\)]+)\)\]\s*\r?\n\s*\[string\]\$TestGroup')
+if (-not $validateSetMatch.Success) { throw 'the -TestGroup ValidateSet attribute is not in the build script any more' }
+$validateSetNames = @([regex]::Matches($validateSetMatch.Groups[1].Value, "'([^']+)'") |
+    ForEach-Object { $_.Groups[1].Value })
+if ($validateSetNames.Count -lt 8) { throw "parsed only $($validateSetNames.Count) ValidateSet groups; the attribute format changed" }
+
 $tableMatch = [regex]::Match($buildText, '(?s)\$testGroups\s*=\s*@\{(.*?)\r?\n\}')
 if (-not $tableMatch.Success) { throw 'the -TestGroup table is not in the build script any more' }
 $groups = [ordered]@{}
@@ -31,6 +37,14 @@ foreach ($m in [regex]::Matches($tableMatch.Groups[1].Value, "(?m)^\s*(\w+)\s*=\
     $groups[$m.Groups[1].Value] = $m.Groups[2].Value
 }
 if ($groups.Count -lt 8) { throw "parsed only $($groups.Count) groups; the table format changed" }
+
+$missingFromValidateSet = @($groups.Keys | Where-Object { $validateSetNames -cnotcontains $_ })
+$missingFromTable = @($validateSetNames | Where-Object { -not $groups.Contains($_) })
+if ($missingFromValidateSet.Count -gt 0 -or $missingFromTable.Count -gt 0) {
+    throw ("-TestGroup ValidateSet and `$testGroups table drifted apart. " +
+        "Missing from ValidateSet: [$($missingFromValidateSet -join ', ')]; " +
+        "missing from `$testGroups: [$($missingFromTable -join ', ')].")
+}
 
 $listing = & $CTestExecutable --test-dir $BinaryDir -N 2>&1 | Out-String
 if ($LASTEXITCODE -ne 0) { throw "ctest -N failed in $BinaryDir" }

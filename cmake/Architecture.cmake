@@ -55,6 +55,9 @@ function(_dvs_allowed_dependencies target outputVariable)
     elseif(target STREQUAL "dvs_shell_registration")
         # Leaf adapter: the per-user Explorer registration depends on nothing else in the project.
         set(allowed)
+    elseif(target STREQUAL "dvs_hlsl_header_compiler")
+        # Build-time shader bytecode generator: leaf executable with no project dependencies.
+        set(allowed)
     elseif(target MATCHES "^CompareStation(Cli)?$")
         set(
             allowed
@@ -76,14 +79,55 @@ function(_dvs_allowed_dependencies target outputVariable)
 endfunction()
 
 function(_dvs_reject_forbidden_core_dependency target dependency)
-    if(target MATCHES "^dvs_(domain|application)$" AND
+    if(target MATCHES "^dvs_(domain|application|presentation_contract)$" AND
        dependency MATCHES
-       "(Qt[0-9]+::|PkgConfig::DVS_FFMPEG|nlohmann_json::|GTest::|dvs(::|_)(qt|ffmpeg|json|test)_dependencies|(^|[^A-Za-z0-9_])(d3d11|dxgi|d2d1|user32|shell32)([^A-Za-z0-9_]|$))")
+       "(Qt[0-9]+::|PkgConfig::DVS_FFMPEG|nlohmann_json::|GTest::|ZLIB::ZLIB|dvs(::|_)(qt|ffmpeg|json|test)_dependencies|(^|[^A-Za-z0-9_])(avcodec|avformat|avutil|swscale|d3d11|dxgi|d2d1|dwmapi|gdiplus|user32|shell32|advapi32|ole32|psapi|shlwapi|windowscodecs)([^A-Za-z0-9_]|$))")
         message(
             FATAL_ERROR
             "Framework/native dependency is forbidden in ${target}: ${dependency}"
         )
     endif()
+    if(target STREQUAL "dvs_ui_models" AND
+       dependency MATCHES
+       "(Qt[0-9]+::(Quick|Qml|Gui|Widgets|Network|ShaderTools)|dvs(::|_)(qt_dependencies|ffmpeg_dependencies)|(^|[^A-Za-z0-9_])(avcodec|avformat|avutil|swscale|d3d11|dxgi|d2d1|dwmapi|gdiplus|user32|shell32)([^A-Za-z0-9_]|$))")
+        message(
+            FATAL_ERROR
+            "Graphics/Quick/native dependency is forbidden in ${target}: ${dependency}"
+        )
+    endif()
+endfunction()
+
+function(_dvs_verify_all_src_targets_registered registered)
+    get_directory_property(processedSubdirs DIRECTORY "${CMAKE_SOURCE_DIR}" SUBDIRECTORIES)
+    foreach(subdir IN LISTS processedSubdirs)
+        cmake_path(NORMAL_PATH subdir)
+        if(NOT subdir MATCHES "^${CMAKE_SOURCE_DIR}/src/")
+            continue()
+        endif()
+        get_directory_property(dirTargets DIRECTORY "${subdir}" BUILDSYSTEM_TARGETS)
+        if(NOT dirTargets)
+            continue()
+        endif()
+        foreach(dirTarget IN LISTS dirTargets)
+            get_target_property(targetType "${dirTarget}" TYPE)
+            if(targetType STREQUAL "UTILITY")
+                continue()
+            endif()
+            if(dirTarget MATCHES "_(autogen|qmltyperegistration|qmllint|tooling|resources|qmlcache)" OR
+               dirTarget MATCHES "^(qt_|Qt6::)" OR
+               dirTarget MATCHES "^dvs_.*_dependencies$")
+                continue()
+            endif()
+            if(NOT dirTarget IN_LIST registered)
+                message(
+                    FATAL_ERROR
+                    "Production target '${dirTarget}' in '${subdir}' was not registered with "
+                    "dvs_register_architecture_target(). Every target under src/ must declare "
+                    "its allowed dependency edges in cmake/Architecture.cmake."
+                )
+            endif()
+        endforeach()
+    endforeach()
 endfunction()
 
 function(dvs_validate_architecture)
@@ -91,6 +135,7 @@ function(dvs_validate_architecture)
     if(NOT registered)
         message(FATAL_ERROR "No production targets were registered for architecture validation.")
     endif()
+    _dvs_verify_all_src_targets_registered("${registered}")
 
     foreach(target IN LISTS registered)
         _dvs_allowed_dependencies("${target}" allowed)

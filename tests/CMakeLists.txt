@@ -215,6 +215,19 @@ if(DVS_BUILD_DESKTOP)
             -NoProfile
             -File "${PROJECT_SOURCE_DIR}/tools/quality/check-qml-token-literals.ps1"
     )
+    # Executable architecture, naming, sync, and fixture-manifest contracts replacing prose rules.
+    dvs_add_test(
+        NAME quality.code-contracts
+        LAYER unit
+        MODULE app
+        TIMEOUT 60
+        COMMAND
+            "${DVS_POWERSHELL_EXECUTABLE}"
+            -NoLogo
+            -NoProfile
+            -File "${PROJECT_SOURCE_DIR}/tools/quality/check-code-contracts.ps1"
+            -SelfTest
+    )
 endif()
 
 # The generated Dvs.Ui .qmltypes feeds qmllint/qmlls; the generation step itself must

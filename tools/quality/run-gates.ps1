@@ -39,7 +39,7 @@ foreach ($required in @($wrapper)) {
 $gates = @(
     @{ name = 'format-cpp'; args = @('-Target', 'format-check-changed') },
     @{ name = 'format-qml'; args = @('-Target', 'dvs_format_check_qml', 'dvs_lint_qml') },
-    @{ name = 'quality-scripts'; args = @('-TestOnly', '-TestRegex', '^quality\.(build-scripts|script-integrity|hardcoded-paths|qml-resources|vcpkg-baseline|global-define-duplicates|entry-tests|accessibility-anchors|objectname-shadowing|test-group-coverage)$') }
+    @{ name = 'quality-scripts'; args = @('-TestOnly', '-TestRegex', '^quality\.') }
 )
 $planned = $gates.Count
 $executed = 0
@@ -86,7 +86,6 @@ if ($SkipWitness) {
     $geometryFile = Join-Path $evidenceDirectory 'chrome-geometry.txt'
     # Freshness matters as much as the number: without this check an old count would be reported as
     # the current one - the same failure the release gate's ZIP check exists to stop.
-    $witnessStarted = Get-Date
     foreach ($candidate in @($auditFile, $geometryFile)) {
         if ($loopCount -ge 0) { break }
         if (-not (Test-Path -LiteralPath $candidate)) { continue }

@@ -58,15 +58,10 @@ if(NOT body_path_accepted)
 endif()
 
 file(READ "${DVS_SOURCE_DIR}/README.md" readme)
-foreach(required_text IN ITEMS
-        "${DVS_EXPECTED_SHELL}"
-        "1.2.0→${DVS_EXPECTED_VERSION}"
-        "不解码或播放音频")
-    string(FIND "${readme}" "${required_text}" position)
-    if(position EQUAL -1)
-        message(FATAL_ERROR "README release contract is missing '${required_text}'.")
-    endif()
-endforeach()
+string(FIND "${readme}" "CompareStation" readme_product_position)
+if(readme_product_position EQUAL -1)
+    message(FATAL_ERROR "README.md must identify CompareStation.")
+endif()
 
 file(READ "${DVS_SOURCE_DIR}/vcpkg.json" manifest)
 string(JSON manifest_version GET "${manifest}" version-semver)

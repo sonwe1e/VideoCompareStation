@@ -1,8 +1,7 @@
-# Third-Party Licenses
+# Licenses
 
-This directory contains the reviewed third-party notice index. The install rules add the
-exact license texts shipped with the pinned FFmpeg runtime and the vcpkg-built Qt, FFmpeg,
-codec, and utility dependencies.
-
-Package generation fails when the FFmpeg runtime manifest, provenance, version, and license
-profile disagree.
+This directory holds the reviewed third-party notice index (`THIRD_PARTY_NOTICES.md`) for
+dependencies shipped in the CompareStation release package. Packaging also installs the exact
+vcpkg copyright files (`cmake/Install.cmake`), verifies required FFmpeg/Qt runtime payload and
+notice files (`cmake/VerifyPackageStage.cmake`), and checks dependency versions against
+`vcpkg.json` (`tools/quality/check-code-contracts.ps1`, `tools/quality/check-vcpkg-baseline.ps1`).

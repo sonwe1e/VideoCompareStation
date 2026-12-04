@@ -24,7 +24,7 @@ param(
     [int]$LockWaitSeconds = 0,
     # Named development routes use one representative UI style/DPI by default.
     # An unfiltered -Test still runs the complete preset, including the UI matrix.
-    [ValidateSet('Core', 'Media', 'Images', 'Playback', 'Sidebar', 'Ui', 'Build', 'Shell')]
+    [ValidateSet('Core', 'Media', 'Images', 'Playback', 'Sidebar', 'Ui', 'Build', 'Shell', 'Persistence', 'Hardware')]
     [string]$TestGroup = '',
     [switch]$FullMatrix,
     # -1 (the default) is "auto": a SELECTOR run (-TestRegex or -TestGroup) gets

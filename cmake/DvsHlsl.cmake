@@ -11,6 +11,7 @@ function(_dvs_add_hlsl_header_compiler)
     )
     target_link_libraries(dvs_hlsl_header_compiler PRIVATE d3dcompiler dxguid)
     dvs_apply_project_warnings(dvs_hlsl_header_compiler)
+    dvs_register_architecture_target(dvs_hlsl_header_compiler)
     set_target_properties(dvs_hlsl_header_compiler PROPERTIES FOLDER "Build Tools")
 endfunction()
 

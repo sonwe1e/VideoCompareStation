@@ -76,15 +76,37 @@ foreach ($file in $repositoryFiles) {
     }
     $tokens = $null
     $parseErrors = $null
-    [System.Management.Automation.Language.Parser]::ParseFile(
-        $file.FullName, [ref] $tokens, [ref] $parseErrors) | Out-Null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile(
+        $file.FullName, [ref] $tokens, [ref] $parseErrors)
     $parsedScripts++
     if (@($parseErrors).Count -gt 0) {
         $first = @($parseErrors)[0]
         $errors.Add(
             "$(Get-RelativePath $file.FullName) is not valid PowerShell: " +
             "$($first.Message) (line $($first.Extent.StartLineNumber))")
+        continue
     }
+    # Repo scripts require PowerShell 7 (#requires -Version 7.0); enforce via parser AST rather than prose.
+    $req = $ast.ScriptRequirements
+    if ($null -eq $req -or $null -eq $req.RequiredPSVersion -or $req.RequiredPSVersion -lt [version]'7.0') {
+        $errors.Add(
+            "$(Get-RelativePath $file.FullName) must declare '#requires -Version 7.0'.")
+    }
+    # Quality gate scripts must assert their own check/scan counts so a broken walk or missing anchor cannot silently pass.
+    $relPosix = (Get-RelativePath $file.FullName).Replace('\', '/')
+    if ($relPosix -cmatch '^tools/quality/check-[^/]+\.ps1$') {
+        $raw = [System.IO.File]::ReadAllText($file.FullName)
+        if ($raw -notmatch 'Expected|Count\s*-(lt|ne|eq)|-lt\s*\d+|checksExecuted|SelfTest') {
+            $errors.Add(
+                "$relPosix must assert its own check/scan count so empty matches cannot pass silently.")
+        }
+    }
+}
+
+# Build outputs and scratch verification logs stay out of git tracking.
+$trackedOut = & git -C $RepositoryRoot ls-files -- 'out/' 2>$null
+if ($LASTEXITCODE -eq 0 -and @($trackedOut).Count -gt 0) {
+    $errors.Add("Build/verification files under out/ must not be git-tracked: $(@($trackedOut)[0])")
 }
 
 foreach ($file in $repositoryFiles) {
@@ -110,6 +132,10 @@ foreach ($file in $repositoryFiles) {
             "$(Get-RelativePath $file.FullName) holds $bareLf bare LF line ending(s); cmd.exe label " +
             'scanning requires CRLF.')
     }
+}
+
+if ($parsedScripts -lt 40 -or $checkedCommandFiles -lt 1) {
+    throw "Self-count guard failed: parsed only $parsedScripts PowerShell files and $checkedCommandFiles command files."
 }
 
 if ($errors.Count -gt 0) {

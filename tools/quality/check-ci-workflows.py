@@ -44,8 +44,26 @@ def validate(workflows, action, save_action):
                         any(s.get("id") == "hosted" and s.get("uses") ==
                             "./.github/actions/setup-windows" for s in job["steps"]),
                         f"{name}/{job_name}: preserve completed archives after failures")
+            is_windows = (runner == "windows-2022") or (
+                isinstance(runner, list) and "Windows" in runner
+            )
+            job_env = job.get("env", {}) or {}
+            require(
+                job_env.get("QT_QPA_PLATFORM") != "offscreen",
+                f"{name}/{job_name}: global QT_QPA_PLATFORM=offscreen masks real UI failures",
+            )
             for step in job.get("steps", []):
+                step_env = step.get("env", {}) or {}
+                require(
+                    step_env.get("QT_QPA_PLATFORM") != "offscreen",
+                    f"{name}/{job_name}: QT_QPA_PLATFORM=offscreen masks real UI failures",
+                )
                 script = step.get("run", "")
+                if "run" in step and is_windows:
+                    require(
+                        step.get("shell") == "pwsh",
+                        f"{name}/{job_name}: Windows run steps must set shell: pwsh",
+                    )
                 if "invoke-low-impact.ps1" in script and "\n" in script.strip():
                     require(script.lstrip().startswith(
                         "$PSNativeCommandUseErrorActionPreference = $true\n"),
@@ -127,8 +145,8 @@ def main():
         encoding="utf-8"), Loader=yaml.BaseLoader)
     checks = validate(workflows, action, save_action)
     # Exact count detects removed jobs/checks; new workflows require a deliberate policy update.
-    if len(paths) != 4 or checks != 70:
-        raise ValueError(f"Expected 4 workflows and 70 checks, got {len(paths)} and {checks}")
+    if len(paths) != 4 or checks != 209:
+        raise ValueError(f"Expected 4 workflows and 209 checks, got {len(paths)} and {checks}")
     cases = 0
     if args.self_test:
         def rejected(mutate):
@@ -150,7 +168,8 @@ def main():
         rejected(lambda w, a: w["build-test.yml"]["jobs"]["build-test"]["steps"].__setitem__(
             next(i for i, s in enumerate(w["build-test.yml"]["jobs"]["build-test"]["steps"])
                  if s.get("name") == "Complete software regression"),
-            {"name": "Complete software regression", "run": "ctest --preset ${{ matrix.preset }} --no-tests=error -L unit"}))
+            {"name": "Complete software regression", "shell": "pwsh",
+             "run": "ctest --preset ${{ matrix.preset }} --no-tests=error -L unit"}))
         rejected(lambda w, a: w.pop("quality.yml"))
         rejected(lambda w, a: a["runs"]["steps"].pop(0))
         rejected(lambda w, a: w["quality.yml"]["jobs"]["native-quality"].update({"steps": []}))
@@ -173,8 +192,12 @@ def main():
         rejected(lambda w, a: [s.update({"run": "echo removed"})
                  for s in w["build-test.yml"]["jobs"]["build-test"]["steps"]
                  if "check-ci-test-routing.py" in s.get("run", "")])
-        if cases != 16:
-            raise ValueError(f"Expected 16 counterexamples, ran {cases}")
+        rejected(lambda w, a: w["quality.yml"]["jobs"]["repository-guide"]["steps"].append(
+            {"name": "Non-pwsh step", "shell": "powershell", "run": "Write-Output 1"}))
+        rejected(lambda w, a: w["build-test.yml"]["jobs"]["build-test"].update(
+            {"env": {"QT_QPA_PLATFORM": "offscreen"}}))
+        if cases != 18:
+            raise ValueError(f"Expected 18 counterexamples, ran {cases}")
         # Exercise pwsh native failure propagation without configuring/building the product.
         runs = 0
         for exit_code in (0, 19):
