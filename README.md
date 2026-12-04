@@ -15,7 +15,6 @@ CompareStation 是 Windows 上的静音视觉审查工具。它支持单视频�
   编辑作用于副本，支持撤销、另存和与原图比较。
 - **格式与精度**取决于编码、像素格式和容器。视频接受 H.264、HEVC 和 MPEG-4 Part 2 的 SDR 素材。
 
-产品范围与边界见[产品目标](docs/product/visual-review.md)。
 
 ## 开发与打包
 
@@ -31,7 +30,4 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex 'ui.ImageReviewControlle
 
 ## 项目文档
 
-- [领域与架构不变量](docs/domain-invariants.md)
-- [决策登记册](docs/engineering/decision-register.md)
-- [问题台账](docs/engineering/visual-review-backlog.md)
 - [贡献约定](AGENTS.md)

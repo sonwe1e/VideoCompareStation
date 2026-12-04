@@ -3,12 +3,6 @@
 .SYNOPSIS
 Validates repository guide hygiene, relative Markdown links, and executable code contracts.
 
-.DESCRIPTION
-Replaces brittle prose-token matching in AGENTS.md with structural enforcement:
-  1. AGENTS.md exists, is non-empty, has no legacy repository name, and has no hardcoded machine paths.
-  2. Every relative Markdown link in AGENTS.md, README.md, and docs/**/*.md resolves to an existing file.
-  3. All executable architecture, naming, sync, and integrity contracts pass (with counterexamples)
-     via tools/quality/check-code-contracts.ps1 -SelfTest.
 #>
 [CmdletBinding()]
 param(
@@ -55,10 +49,6 @@ if (Test-Path -LiteralPath $readmePath -PathType Leaf) {
 $docsRoot = Join-Path $repoRoot 'docs'
 if (Test-Path -LiteralPath $docsRoot -PathType Container) {
     foreach ($md in Get-ChildItem -LiteralPath $docsRoot -Recurse -File -Filter '*.md') {
-        $rel = $md.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
-        if ($rel.StartsWith('docs/releases/', [System.StringComparison]::OrdinalIgnoreCase)) {
-            continue
-        }
         $markdownFiles.Add($md.FullName)
     }
 }

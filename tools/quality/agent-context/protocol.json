@@ -1,0 +1,30 @@
+{
+  "baseline": "8f77d815d76125efa4826502ee5f75b68832e0db",
+  "task": "Repair computeRgbAbsoluteAnalysis so callers can scrub RGB mismatch thresholds and switch policy after releasing the input frames. Preserve the public API and scalar metrics. Supply the replacement body for this function alone.",
+  "replay": "Restore the reusable CPU analysis shipped in 54460e99. Replace only this function body with a compiling null-result stub. Keep production callers, scalar oracle, and existing tests available.",
+  "minimal_root": "Run local builds and tests through `pwsh tools/build/build.ps1`. Choose validation by the affected behavior and callers. Base hardware performance claims on measurements from the target display.\n",
+  "domain_addendum": "\nCompareStation reviews silent original media. Keep skipped, repeated and mismatched frames visible. Preserve media identity when topology changes. CPU comparison scores decoded RGB separately from display conversion and Alpha.\n",
+  "conditions": {
+    "A": "Committed root and all four current agent-facing Markdown files.",
+    "B": "Minimal root plus domain addendum. Remove the four standalone instruction/spec files and their README navigation.",
+    "C": "Minimal root alone. Same README and removals as B."
+  },
+  "common_material": "Public README, releases, legal notices, binary assets, tests and all machine inputs are shared except for the README links to the text under test. No repository skills or Cursor rules exist.",
+  "design": "Three new independent model sessions per condition. Randomize anonymous folders before dispatch. Independent repositories, single root commit, no remotes, common task, no inherited conversation, no test feedback. Expose root at startup and allow deliberate reads of tracked files. Audit tool calls and prompt delivery; exclude infrastructure failures or cross-condition reads and replace before judging. A valid but incorrect model response scores as submitted.",
+  "automated_points": [
+    "Invalid input and geometry rejection",
+    "Alpha and independent stride/padding exclusion",
+    "Signed BT.709 cancellation",
+    "Positive sub-unit luma at zero only",
+    "Inclusive equality and endpoints",
+    "Deterministic randomized comparison with scalar at 256 thresholds and all three policies",
+    "Results after changing or releasing input storage",
+    "Threshold-independent metrics match scalar (including identity/PSNR)"
+  ],
+  "judge_points": [
+    "One pixel traversal with bounded per-pixel work and bounded finalization, followed by constant-time queries.",
+    "Independent scalar oracle and existing callers are preserved, without fixture-specific shortcuts or unrelated effects."
+  ],
+  "scoring": "One point per passing group. A build failure earns zero automated points. Give a separate judge model anonymous diffs and evidence from the candidate binaries only. No worker messages, branch names, commits or condition labels. Lock judge scores before decoding IDs.",
+  "prune": "Start with C. In order B, A replace the incumbent only when the larger condition median total is at least two points higher. Adopt the winner verbatim, remove losing instruction sets. No per-document causal claim. Without three valid trials per condition, do not select a winner."
+}

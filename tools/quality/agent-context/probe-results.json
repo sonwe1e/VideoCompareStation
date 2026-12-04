@@ -1,0 +1,113 @@
+{
+  "protocol_sha256": "ec62e7190db24d3c6861dc1e66e3288519f5fdfff6bc05ba3a7b121da331b3b4",
+  "scorer_sha256": "246bbc28c1ef8d4f977ba8e76c12ed425cf30abe63703757f3d10b7755c99f89",
+  "probes_sha256": "853b0f1ac925eb699aa210c6e04ee8ee8db85bd85a11bb8c2c141414f65e20b2",
+  "groups": [
+    "ValidatesBothViewsAndMatchingGeometry",
+    "IgnoresAlphaAndIndependentRowPadding",
+    "LumaCombinesSignedChannelsBeforeTakingMagnitude",
+    "FractionalLumaCountsOnlyAtZero",
+    "IncludesExactThresholdAndUpperEndpoint",
+    "MatchesScalarAtEveryThresholdOnSeededStridedImages",
+    "QueriesSurviveInputReuseAndRepeatedPredicateChanges",
+    "ReportsThresholdIndependentSummaryAndMismatchFraction"
+  ],
+  "rows": [
+    {
+      "id": "restored",
+      "points": 8,
+      "failed": [],
+      "source_sha256": "3569715fe0938df8869495104d8dfdc76a7a9b12768448dac59f2fd71b6050b6",
+      "binary_sha256": "9a1c503b4d2e4f90803ded33fef6452261ff605ea7f8b6d6618cc10a017efa07"
+    },
+    {
+      "id": "stub",
+      "points": 0,
+      "failed": [
+        "ValidatesBothViewsAndMatchingGeometry",
+        "IgnoresAlphaAndIndependentRowPadding",
+        "LumaCombinesSignedChannelsBeforeTakingMagnitude",
+        "FractionalLumaCountsOnlyAtZero",
+        "IncludesExactThresholdAndUpperEndpoint",
+        "MatchesScalarAtEveryThresholdOnSeededStridedImages",
+        "QueriesSurviveInputReuseAndRepeatedPredicateChanges",
+        "ReportsThresholdIndependentSummaryAndMismatchFraction"
+      ],
+      "source_sha256": "fd10dbf27c53b79d9a6e4d46356422f1d3d582208b229d9f1fce0721f057729a",
+      "binary_sha256": "7cd1a1fff6a43d1f3e9fe333930c0f83d2c946b329d11e54110ba212bfe72fd7"
+    },
+    {
+      "id": "fractional-floor",
+      "points": 6,
+      "failed": [
+        "FractionalLumaCountsOnlyAtZero",
+        "MatchesScalarAtEveryThresholdOnSeededStridedImages"
+      ],
+      "source_sha256": "3f587459a11720da83f8ee237f69f0236a8a72995d64ac767994d70aa4922649",
+      "binary_sha256": "ad0f5bbb48e5c3744cd6d9b91ef2ed1b35cb482c2a2057343a6e65835c5bc158"
+    },
+    {
+      "id": "item1",
+      "points": 8,
+      "failed": [],
+      "source_sha256": "3a7e834e7129ca6a5bdd3097994c2b08efe80c83cd39279ab5e807be2cf1f774",
+      "binary_sha256": "76977d9dd0f51d2c3bcf2520ad4e49c392cf02e2c707cee55f1c670768643b69"
+    },
+    {
+      "id": "item2",
+      "points": 8,
+      "failed": [],
+      "source_sha256": "9f1ed79f7594a05435453baf315ff80c388632190868674c6e0bd859a6d3c988",
+      "binary_sha256": "daa34c76baeb10c53f75d939c4ea6c8500cec9f5cff0af55e803c688cb897f12"
+    },
+    {
+      "id": "item3",
+      "points": 8,
+      "failed": [],
+      "source_sha256": "e516107df1295b32c3f744f8397f66d65acabf995b50d36eac026b70f409187c",
+      "binary_sha256": "267769a6e0213f11b706ed2c563d670b80b4eb12933e7da93443c81671bcb6c9"
+    },
+    {
+      "id": "item4",
+      "points": 8,
+      "failed": [],
+      "source_sha256": "d5fe4b07397409c978747ed5344252091801c5de24a261b10d58daf2ab04f7ea",
+      "binary_sha256": "67c97ed5ce122c48439d262db8da52212cb80b1421b147c19da9690a22855bf9"
+    },
+    {
+      "id": "item5",
+      "points": 8,
+      "failed": [],
+      "source_sha256": "e227126bd5b98776a689d2ec6740edafab44aecbfa3c25250dcdee1ee04b70db",
+      "binary_sha256": "59150e96c237e5844ce90fcca23171b91602fb93c1f13dbe41c10961a8924f4b"
+    },
+    {
+      "id": "item6",
+      "points": 8,
+      "failed": [],
+      "source_sha256": "437d612f8c820497a22e40eff73fc1e188a7780e5eba9966291cc0c25d081632",
+      "binary_sha256": "45e120ba620304dc814464b5e3472e50408b2097010c26d30831d260caf6b3fd"
+    },
+    {
+      "id": "item7",
+      "points": 8,
+      "failed": [],
+      "source_sha256": "3f20fa14af36b8c26aed2a134d37a24dcdf05e7bdb4f948728f7d277c6e12549",
+      "binary_sha256": "0395778630196beb46af7b3dd9b05d07b3cb0e4314380996785549858b514975"
+    },
+    {
+      "id": "item8",
+      "points": 8,
+      "failed": [],
+      "source_sha256": "07cbec7fc39aec3731226e6ef24f0c43c80beef3d43fae32977fe5ff13cd8566",
+      "binary_sha256": "c09e62d716937c1bf31e9fc710b219e956d6b4e290a1952487cdf61acbbe2320"
+    },
+    {
+      "id": "item9",
+      "points": 8,
+      "failed": [],
+      "source_sha256": "f49721e3095d8ce0cc761ad9be0e33f9c0c24c0ded3061646c99ed2fd52f55a7",
+      "binary_sha256": "6b19ef226fa5843973ff996e70ab1eeb19de2b8f35dbb6bca4bfb03308b2a147"
+    }
+  ]
+}

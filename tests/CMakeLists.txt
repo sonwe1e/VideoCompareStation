@@ -225,8 +225,7 @@ if(DVS_BUILD_DESKTOP)
             "${DVS_POWERSHELL_EXECUTABLE}"
             -NoLogo
             -NoProfile
-            -File "${PROJECT_SOURCE_DIR}/tools/quality/check-code-contracts.ps1"
-            -SelfTest
+            -File "${PROJECT_SOURCE_DIR}/tools/quality/check-repository-guide.ps1"
     )
 endif()
 

@@ -5,6 +5,7 @@ add_executable(
     ComparisonSelectionTests.cpp
     ComparisonValidatorTests.cpp
     PixelDifferenceTests.cpp
+    ReusableRgbAnalysisTests.cpp
     FrameTimelineTests.cpp
     FrameTimelineCanonicalContractTests.cpp
     InterpolationProtocolTests.cpp

@@ -145,8 +145,8 @@ def main():
         encoding="utf-8"), Loader=yaml.BaseLoader)
     checks = validate(workflows, action, save_action)
     # Exact count detects removed jobs/checks; new workflows require a deliberate policy update.
-    if len(paths) != 4 or checks != 209:
-        raise ValueError(f"Expected 4 workflows and 209 checks, got {len(paths)} and {checks}")
+    if len(paths) != 4 or checks != 211:
+        raise ValueError(f"Expected 4 workflows and 211 checks, got {len(paths)} and {checks}")
     cases = 0
     if args.self_test:
         def rejected(mutate):
@@ -208,7 +208,7 @@ def main():
                 "& pwsh -NoProfile -NonInteractive -Command 'exit 0'"
             )
             result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
-                                    capture_output=True, text=True)
+                                    capture_output=True)
             if (result.returncode == 0) != (exit_code == 0):
                 raise ValueError("A later successful command hid a failed native gate")
             runs += 1

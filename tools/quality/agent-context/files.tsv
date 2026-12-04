@@ -1,0 +1,45 @@
+id	path	git_blob_bytes	audience_or_use
+-	.clang-format	812	machine-consumed style rules
+-	.clang-tidy	4053	machine-consumed style rules
+-	.editorconfig	474	machine-consumed style rules
+root	AGENTS.md	2856	agent instructions
+readme	README.md	1808	user and developer entry point
+domain	docs/domain-invariants.md	4912	agent domain reference
+-	docs/engineering/assets/pr36-inspector-mismatch-percentage.png	130	visual evidence
+-	docs/engineering/assets/sidebar-keyboard-folder.jpg	21777	visual evidence
+-	docs/engineering/assets/sidebar-keyboard-recent.jpg	17600	visual evidence
+-	docs/engineering/assets/source-drag-after.jpg	13839	visual evidence
+-	docs/engineering/assets/source-drag-during.jpg	12426	visual evidence
+decisions	docs/engineering/decision-register.md	6062	agent domain reference
+backlog	docs/engineering/visual-review-backlog.md	2443	agent domain reference
+product	docs/product/visual-review.md	1565	agent domain reference
+-	docs/releases/SHA256SUMS-0.1.0.txt	208	published checksums
+-	docs/releases/SHA256SUMS-1.0.0.txt	208	published checksums
+-	docs/releases/v0.1.0.md	3093	historical release notes
+-	docs/releases/v1.0.0.md	2260	historical release notes
+-	docs/releases/v1.1.0.md	1133	historical release notes
+-	docs/releases/v1.2.0.md	2810	historical release notes
+-	docs/releases/v1.4.2.md	1614	historical release notes
+-	docs/releases/v1.4.3.md	1331	historical release notes
+-	docs/releases/v1.4.4.md	1571	historical release notes
+-	docs/releases/v1.4.5.md	1711	historical release notes
+-	docs/releases/v1.6.0.md	5545	historical release notes
+-	docs/releases/v1.7.0.md	904	historical release notes
+-	docs/releases/v1.8.0.md	5849	historical release notes
+-	docs/releases/v1.8.1.md	2016	historical release notes
+-	docs/releases/v1.9.0.md	2693	historical release notes
+-	docs/releases/v2.0.0.md	4114	historical release notes
+-	docs/releases/v2.0.1.md	3797	historical release notes
+-	docs/releases/v2.0.2.md	9728	historical release notes
+-	docs/releases/v2.0.3.md	4834	historical release notes
+-	docs/releases/v2.1.0.md	5309	historical release notes
+-	docs/releases/v2.2.0.md	3825	historical release notes
+-	docs/releases/v2.3.0.md	3790	historical release notes
+-	docs/releases/v2.4.0.md	6294	historical release notes
+-	docs/releases/v2.5.0.md	6257	historical release notes
+-	docs/releases/v2.5.1.md	6601	historical release notes
+-	docs/releases/v2.5.2.md	5643	historical release notes
+-	docs/releases/v2.7.0.md	3877	historical release notes
+-	licenses/README.md	478	distribution and notices
+-	licenses/THIRD_PARTY_NOTICES.md	1103	distribution and notices
+-	packaging/INSTALL.txt	2273	end-user installation

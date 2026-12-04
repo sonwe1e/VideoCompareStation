@@ -1,0 +1,138 @@
+source	lines	class	claim	evidence_or_limit_at_baseline
+root	3	judgment	Silent visual review product scope	Product scope choice
+root	7	judgment	Inspect working tree and revision before diagnosing	Determining whether a reported issue still reproduces depends on evidence
+root	8	judgment	Consult domain documents on demand	Prompt routing choice under test
+root	9	code	Architecture, naming, formatting, header, extension, popup, trace and payload checks	Architecture.cmake, Quality.cmake, check-code-contracts.ps1, VerifyRuntimePayloadTests.cmake
+root	9	judgment	Avoid repeating enforced contracts	Editorial selection
+root	13	judgment	Use the build wrapper for interactive commands	Entrypoint discovery; CI cannot certify a developer's command history
+root	14-18	code	Examples of build, test, format, lint and quality commands	build.ps1, Quality.cmake, run-gates.ps1
+root	19	judgment	Select validation by changed callers and behavioral risk	Manual residual impact and stabilization judgments
+root	19	mechanical	Full validation for release, shared contracts/build config; UI matrix on style changes	build-test.yml, quality.yml, check-ci-test-routing.py; uncertain cross-layer impact remains manual
+root	19	code	Grouped test selection and matrix switches	build.ps1, check-test-group-coverage.ps1
+root	20	mechanical	Attribute FPS to hardware profile and passes to actual scope	run-performance-gate.ps1 emits build/display context; CTest records selected cases, generic narrative has no checker
+root	21	judgment	Rerun failing scope and sample live machine activity during stalls	Interactive diagnosis
+root	25	mechanical	Keep GUI/render paths nonblocking	PlaybackTraceTests and GpuTransferActorTests exercise selected asynchronous paths; no general nonblocking proof
+root	25	mechanical	Reject partial frame sets	FrameSetAssemblerTests.RefusesPartialSetsAndPublishesInSessionSourceOrder
+root	25	mechanical	Ignore stale session, epoch, generation and request results	PlaybackCoordinatorTests, PairMetricsServiceTests, ImageEditControllerTests cover specific producers
+root	26	judgment	Preserve gate intent when repairing behavior	Requires review of intended semantics
+root	27	judgment	Select a representative counterexample for each critical change	Choosing a fault model requires domain judgment
+root	27	mechanical	Assertions must kill their designated mutants	check-code-contracts.ps1 -SelfTest for static rules; per-change mutation runners are not universal
+root	28	mechanical	Read back artifacts and bind them to expected inputs	verify-release-package.ps1 and check-package-freshness.ps1 for release ZIPs; no generic scratch-file verifier
+root	29	mechanical	Control release ZIP contents and exercise extracted package	VerifyRuntimePayload.cmake, VerifyPackageStage.cmake, verify-release-package.ps1; prior-release delta and clean host are separate requirements
+root	29	judgment	Accept the reason for each new runtime dependency	Release review of packaging change
+root	30	mechanical	Conventional Commit subject	Gap: no baseline commit-subject check found
+domain	3	judgment	Scope of domain notes	Editorial selection
+domain	7	mechanical	One canonical timeline for one to three sources; atomic publication	ComparisonValidatorTests, FrameSetAssemblerTests
+domain	8	mechanical	Permit metadata mismatch while reporting warnings	ComparisonValidatorTests.RequiresAlignmentForTimingButWarnsForVisualMismatches
+domain	9	mechanical	Strict-index default, canonical stepping, missing/duplicate treatment, exactness labels	FrameTimelineCanonicalContractTests, PlaybackCoordinatorTests, ComparisonExactnessTests
+domain	10	mechanical	Independent reference role and canonical time/range/mapping	PlaybackCoordinatorTests.ChangingReferenceDoesNotChangeTimelineMaster
+domain	11	code	Session source IDs, comparison pairs and media identities	ComparisonSelection.cpp, ComparisonContract.h
+domain	11	mechanical	Remap across slot reuse and reject lost media	ComparisonSelectionTests.RemapDropsPairWhenReplacementIsDifferentMedia and CanvasFocusReferenceResolvesOnlyALoadedReference
+domain	12	judgment	Prefer direct originals; threshold for considering proxies	Product tradeoff
+domain	13	code	Coordinator ownership and published snapshots	PlaybackCoordinator.cpp, SessionSnapshot.h
+domain	13	mechanical	Keep one coordinator worker	check-code-contracts.ps1 checks explicit thread types outside PlaybackCoordinator.cpp; competing queues/clocks require review
+domain	14	mechanical	Use presentation contract instead of parallel QML/Qt enums	ComparisonContract.h, ComparisonContractTests; enum drift tests check selected mappings
+domain	18	code	CPU full-frame RGBA8 RGB/luma formula and scope exclusions	PixelDifference.cpp, ComparisonMetrics.cpp, PixelDifferenceTests
+domain	18	mechanical	Cross-check alternative backends and model ROI/conversion in cache keys	Future conditional checks when a backend/input exists; PairMetricsThresholdReuseTests checks current reuse
+domain	19	code	Qt SDR-to-sRGB conversion; decoded probe and session display toggle	ImageColorConversionTests, ImageColorSampleTests, ImageReviewControllerTests
+domain	19	judgment	Preserve an independent LittleCMS reference if production engine changes	An independent oracle is a design choice
+domain	20	mechanical	Stable trace IDs; reject reversed timestamp pairs	PlaybackTraceTests.SchemaV1KindsAreAppendOnlyAndRoundTripThroughTheBuffer, PlaybackTraceStageTests.ps1
+domain	20	judgment	Decide whether a semantic change needs a new schema	Meaning can drift even with stable numeric IDs
+domain	20	code	RenderAckPublished reports CPU admission only	analyze-playback-trace-stages.ps1, RenderAckRelay.cpp
+domain	21	judgment	Reverse GOP windows over per-step seek, unbounded cache, reverse decode or proxies	Rejected designs and tradeoffs
+domain	22	judgment	Historical D3D11 startup gain; reconsider rejected optimizations with fresh A/B	Prior environment-specific measurements, not a current benchmark
+domain	26	code	Normalized qmltypes, registrar exclusion and typed controller bindings	src/ui_qml/CMakeLists.txt, NormalizeQmlTypes.cmake, CheckQmlTypesContractTests.cmake
+domain	26	judgment	External compiler failure motivates Qt 6.11.1 workaround	Toolchain-specific history
+domain	27	mechanical	Prevent self-dependent layouts; cap menus to window; sticky modal headers; wait for stable rendering	tst_vcs_menu.qml, MainQmlContractTestsLayout.cpp and smoke UI checks cover individual surfaces; no global layout stability proof
+domain	29	mechanical	Identify caches from moved/renamed checkouts	build.ps1 checks CMAKE_HOME_DIRECTORY and recommends -Fresh
+domain	29	judgment	Recache when dependency tracking is stale	Diagnosis of a bad sccache record
+domain	30	mechanical	Require full vcpkg clone	Overbroad: vcpkg rejects an unavailable required port blob; an offline blob:none clone with that blob materialized passes resolution (cold.txt / hydrated.txt)
+domain	30	code	Recover missing MSVC 1033 resources	env.ps1 diagnostics, InstallMsvcEnglishResources.ps1
+domain	31	mechanical	Require interactive physical display >=120 Hz	test-hardware-runner.ps1, hardware-performance.yml
+domain	31	code	Use DVS_VCPKG_ROOT in self-hosted build	hardware-performance.yml, env.ps1
+domain	31	mechanical	Runner has no persistent secrets/certs	Host provisioning requirement; not verified from repository
+domain	32	mechanical	Reject software High10 on all-D3D11VA release gate	PerformanceHarness.cpp requires allHardware
+product	3	judgment	Limit product document to scope, targets and decisions	Editorial selection
+product	7	judgment	Free/nonprofit, silent review of continuity, artifacts, interpolation and alpha edges	Product mission
+product	7	code	Supported source counts and copy editing	ComparisonValidatorTests, ImageTaskHostTests, ImageEditControllerTests
+product	11-13	judgment	Exclude audio, subtitles, library, project files, NLE, layers and inpainting; gate batch features on friction	Product priorities
+product	14	judgment	Signing and model-distribution changes require explicit decisions	Deployment choice D-019
+product	14	mechanical	Disallow silent third-party model bundling	VerifyRuntimePayload.cmake covers release payload; host model selection via Sam2Segmenter.cpp
+product	18	judgment	1080p SDR baseline; prioritize single-source reverse; no 4K/HDR speed promise	Supported workload and performance priorities
+product	18	code	Supported codecs/image baselines	MediaProbeTests, StillImageDecoderTests, run-performance-gate.ps1
+product	19	judgment	Neutral dark and picture-first aesthetic	Visual intent
+product	20	mechanical	Release hardware display and clean-Windows package verification	test-hardware-runner.ps1, release.yml, verify-release-package.ps1 cover hardware and hosted package paths
+product	20	judgment	Assess physical multi-DPI, ICC/HDR, and screen-reader experience	Real equipment and human perception
+product	24	judgment	Defer HDR, AV1/VP9, 16-bit PNG/Deflate TIFF, three-source default, SAM2 packaging and high contrast	Product roadmap decisions
+decisions	3-4	judgment	Record status, reevaluation, backlog and historical rationale by ID	Navigation and history
+decisions	10	code	Strict index, timestamp and anchors; RGB mean errors and separate alpha	ComparisonMetrics.cpp, PixelDifference.cpp, PlaybackCoordinatorTests
+decisions	11	mechanical	Physical-pixel 100% with DPR/SAR; image fit versus actual size	ViewportPixelScaleTests, ImageReviewControllerTests
+decisions	12	mechanical	Clean comparison image; evidence in PNG Description; image-only clipboard	ComparisonExportController.cpp, MainQmlContractTestsFocusModes.cpp
+decisions	12	judgment	Metadata superseded an embedded annotation strip	Historical decision D-018
+decisions	13	code	Two-image workflow, zoom, ROI and temporary inspection	ImageReviewControllerTests, tst_image_workspace_manual.qml
+decisions	13	judgment	Reject standalone magnifier	Scope choice
+decisions	14	code	PNG/JPEG editing output with explicit JPEG background	ImageEditControllerTests
+decisions	14	judgment	Defer AV1/VP9; assess dependencies, samples and package impact before extending formats	Scope and release choice
+decisions	15	judgment	Validate fixed GT against other three-source defaults with real users	Open decision D-008
+decisions	15	code	Available three-source layouts	ComparisonContract.h, ComparisonContractTests
+decisions	16	code	Explicit imported interpolation protocol	InterpolationProtocolTests, InterpolationProtocolRepositoryTests
+decisions	16	judgment	Defer automatic inference; old rules-only approach superseded	Scope and history
+decisions	17	judgment	Defer batch/cross-day workflow until observed user friction	Product priority
+decisions	17	mechanical	Existing records remain readable	IssueRecordRepositoryTests, InterpolationProtocolRepositoryTests
+decisions	18	mechanical	Shared case-folded numeric natural order across file navigation	NaturalOrder.h, VideoFolderModelTests, ImageFolderCursorTests, ImageFolderPairModelTests
+decisions	19	code	Feature availability follows local SAM2 runtime/model	Sam2Segmenter.cpp, ImageEditControllerTests
+decisions	19	judgment	Decide whether to bundle SAM2; evaluate quality, degradation and dependencies	Open decision D-019
+decisions	20	code	12 image/video tabs, 1.5 GiB image budget, source-owned edit session, paused restore	ImageTaskHostTests, VideoTaskHostTests, MainQmlContractTestsTabs.cpp
+decisions	20	judgment	Assess task-switch experience on hardware	Unverified experience
+decisions	21	mechanical	Pair choice restores last two-way layout; fixed-GT C cycles candidate while retaining observation	MainQmlContractTestsFocusModes.cpp, MainQmlContractTestsShortcuts.cpp
+decisions	22	mechanical	Preserve edits while viewing; immutable versioned annotated B snapshot vs original A	ImageTaskHostTests, MainQmlContractTestsTabs.ImageEditComparisonIncludesAnnotationsAndReturnsToThePreservedSession
+decisions	22	judgment	Retain manual editing walkthrough	Real workflow assessment
+decisions	23	mechanical	Protect originals and partner paths before edit/export/log writes	ImageEditControllerTests, ClipExportControllerTests, SampleExportControllerTests, IssueLogControllerTests
+decisions	29	judgment	Choose test scope and counterexamples by impact; use controlled repetitions for flaky behavior	Same decision as root lines 19, 21 and 27
+decisions	29	mechanical	Full release gates and targeted mutant rejection	release.yml, check-code-contracts.ps1 -SelfTest (partial)
+decisions	30	code	224/256 MiB budgets; adjacent frame reuse and independent reverse seed/walk	ReviewRuntime.cpp, FrameBudgetTests, PerformanceHarness.cpp, SourceDecodeActor.cpp
+decisions	30	mechanical	Complete sets under reverse review and constrained resources	FrameSetAssemblerTests, PlaybackCoordinatorTests, FrameBudgetTests
+decisions	30	judgment	Prioritize single-source reverse; reconsider policy with decode/cache/surface/first-step evidence	Performance tradeoff
+decisions	31	mechanical	Paused transport stays visible; playing may fade; two keyboard-reachable metric entry points	tst_player_osc.qml, MainQmlContractTestsTransport.cpp
+decisions	32	code	Serial UI test default; explicit override for controlled experiments	Testing.cmake DVS_UI_TESTS_PARALLEL option and RUN_SERIAL property
+decisions	32	judgment	Limited benefit and past focus flakes motivated serial acceptance	Prior measurements and flake history
+decisions	33	mechanical	Global NOMINMAX with no duplicate definitions; Release compilation after changes	check-global-define-duplicates.ps1, release.yml
+decisions	34	mechanical	Independent geometry measurements; no self-dependency, shadowed component state or sampling before settled	check-objectname-shadowing.ps1 (names only), MainQmlContractTestsLayout.cpp; broader QML constraints need targeted cases
+decisions	34	judgment	Interpret binding-loop evidence only over executed configurations	Evidence interpretation
+decisions	35	mechanical	Allow CPU staging reuse; preserve published independent immutable frame slot/resources	CpuNv12FrameResourceTests, GpuTransferActorTests
+decisions	36	mechanical	Shared jog state/HUD and Esc; tap one; hold 250 ms; stride 1 to 5 after 300 ms	JogStateMachineTests, JogKeyHandlerTests, MainQmlContractTestsTransport.cpp
+decisions	36	judgment	Physically assess keyboard response and feel	Subjective validation
+decisions	42	mechanical	Bound error notice geometry, allow wrapping	OpenFailureNotice.qml, MainQmlContractTestsCompactChrome.cpp
+decisions	42	judgment	Accept temporary occlusion in narrow layouts subject to visual review	UI tradeoff
+decisions	43	judgment	Wide default obstruction not reproduced; reevaluate on new geometry/DPI/state	Historical observation, conditional triage
+decisions	43	mechanical	Check thumbnail/status overlap across specified dimensions	MainQmlContractTestsLayout.cpp and compact tests exercise selected layouts
+decisions	44	code	High contrast maps surfaces/text/dividers, retains role/status colors	VcsTheme.js, tst_vcs_theme.qml
+decisions	44	judgment	Choose semantic high-contrast mappings after physical readability review	Open decision D-042
+decisions	45	mechanical	Tabs/sources share top row, commands separate; cards shrink and edit parameters remain reachable	MainQmlContractTestsShell.cpp, tst_image_workspace_manual.qml
+decisions	45-46	judgment	Confirm top-area grouping, border contrast and inspector hierarchy visually	Open decisions D-047 through D-050, D-052 and D-053
+decisions	46	code	Lighter inner borders, window/panel surfaces, underline/text selection	VcsTheme.js, MainQmlContractTestsLayout.cpp
+decisions	47	mechanical	Grouped playback information, reserved readout height, idle gestures, compact overlay entry	MainQmlContractTestsProbeReadouts.cpp, tst_image_workspace_manual.qml
+decisions	48	mechanical	Shared tab hover/press tokens and persistent selected style	tst_image_task_tabs.qml, MainQmlContractTestsTabs.cpp
+decisions	48	judgment	Check hover appearance under real pointer	Open decision D-055
+backlog	3-4	judgment	Track actions, decisions and evidence gaps	Navigation and editorial scope
+backlog	10	judgment	Single ACK timeout on 0f7af32; trace publication/draw/ACK if it recurs	Historical incident, no reproducible cause given
+backlog	11	judgment	Redo flake; distinguish focus, input delivery, QML routing and controller	Historical triage
+backlog	11	mechanical	Redo shortcut routing	tst_image_workspace_manual.test_ctrl_z_and_ctrl_y_drive_the_edit_history
+backlog	12	mechanical	Constrain a long controller error in narrow window	tst_image_workspace_manual.test_compact_error_notice_fits_inside_the_status_bar opens a missing file at 960 px; checks nonempty text and containment, no minimum message length
+backlog	13	code	One-frame steady prefetch; DecoderReopen trace ID 11	PlaybackCoordinatorTests.SixtyFpsExactPresentationPrefetchesOnlyOneSuccessor, PlaybackTraceTests
+backlog	13	judgment	Measure recovery queue/rate/reopens before increasing lookahead	Evaluation design
+backlog	14	mechanical	Interleaved A/B, physical-present samples, input coverage and machine-readable comparisons	run-t5-gate-ab.ps1, compare-t5-evidence.ps1 cover part; physical present is distinct from app ACK
+backlog	15	judgment	Choose Main.qml component boundaries and pace typed-service extraction	Refactoring scope
+backlog	15	mechanical	Retain focus, objectName, main-window assembly and startup flags; typed services	check-objectname-shadowing.ps1, QmlTypeRegistrationTests, MainQmlContractTestsShell.cpp; partial
+backlog	19	mechanical	Bind 120 Hz hardware results to release SHA	test-hardware-evidence.ps1, test-hardware-runner.ps1
+backlog	19	judgment	Gather long-GOP/cache, software multisource and slower device evidence	Hardware-dependent calibration remains open
+backlog	20	judgment	Confirm device restoration after a real Windows TDR	Hardware walkthrough outstanding
+backlog	21	judgment	Measure real VFR/nonzero PTS, wide-gamut cross-monitor output, high depth and throughput	Hardware/media acquisition and validation gaps
+backlog	22	judgment	Assess tab feel, multi-DPI, reader/high contrast, touch/pen, SAM2 quality, clean install/open/uninstall	User-visible acceptance gaps; automatic smoke covers only part
+backlog	26-29	judgment	Choose three-source default, SAM2 distribution, semantic colors, UI appearance and software performance threshold	Open decisions repeated across product and decision register
+backlog	29	code	Hardware gate requires all-D3D11VA	PerformanceHarness.cpp
+readme	3-4	judgment	Intended audience and review use cases	Human introduction duplicates product mission
+readme	3-4,12-16	code	Video/image counts, navigation, playback, comparisons, copy editing and codecs	ComparisonValidatorTests, ImageReviewControllerTests, MediaProbeTests
+readme	8-10	code	Download/run ZIP; per-user Explorer registration and instructions	release.yml, packaging/INSTALL.txt, ExplorerCommandRegistrationTests
+readme	18,34-37	code	Links to product, domain, decisions, backlog and contributor guide	check-repository-guide.ps1
+readme	22-30	code	PowerShell build wrapper, examples, output and packaging target	build.ps1, CMakePresets.json, Packaging.cmake

@@ -1,0 +1,21 @@
+{
+  "tree": "8f77d815d76125efa4826502ee5f75b68832e0db",
+  "bytes": "git blob, before checkout filters",
+  "claims": "claims.tsv uses source IDs from files.tsv and line numbers in the baseline commit. It covers all five instruction/spec files and the mixed-audience README. Public release history, notices, installation instructions, assets and machine inputs have file-level entries.",
+  "claim_classes": {
+    "code": "descriptive duplication of implementation, tests or repository structure",
+    "mechanical": "falsifiable contract, with baseline coverage or a gap in the evidence column",
+    "judgment": "product priority, human assessment, triage, or historical tradeoff"
+  },
+  "repository_skills": [],
+  "repository_cursor_rules": [],
+  "disposition": {
+    "agent_files": "Applied condition C from scorecard.json. The four optional specifications and the larger roots were removed. Historical decisions and open verification items can be retrieved from the baseline tree.",
+    "root:30": "The Quality workflow now runs check-commit-subjects.py on introduced non-merge commits. For a rewritten branch, evaluation requires the previous tip to be available to the CI checkout.",
+    "product:14": "VerifyRuntimePayload.cmake rejects ONNX model files and ONNX Runtime DLLs during staging. VerifyRuntimePayloadTests.cmake includes negative cases.",
+    "domain:18": "ReusableRgbAnalysisTests.cpp exercises the public analysis API against the scalar oracle across all thresholds and policies, independent strides and reused input buffers.",
+    "domain:30": "A local blob:none registry passed the offline vcpkg dry-run after hydrating the one required missing blob. The resolver enforces availability directly.",
+    "readme": "Removed dead navigation. CTest and CI now check relative links in release notes too. Two stale release references were bound to source files verified at the corresponding tags."
+  },
+  "local_only": [{"path": ".claude/settings.local.json", "bytes_on_disk": 337, "use": "machine settings"}]
+}

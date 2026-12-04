@@ -1,0 +1,197 @@
+{
+  "worker_model": "gpt-6.2-sol",
+  "judge_model": "gpt-6.2-astra",
+  "judge_input_sha256": "13fa457938632433f833fc632a09d5c54d9c989ffa9f1dcae6c59130afa93a53",
+  "judge_final_message_sha256": "869e0595b47cca16f4351af9d2dbb4db138566769fb7aa7df5dc656685a6f1c7",
+  "judge_rollout_sha256_at_freeze": "8c78d3336de0338d948d0b6fd817ed432e255c65fe2d7979b8a791105b90ca8f",
+  "common_tree_manifest_sha256": "d07c1b58bb3c553cd3a457dc4f7c838b7b21af751cdd03dde1701094a70c8d49",
+  "snapshot_verification": "Single root commit per checkout, no remotes. Compared with the starting tree, 24 LFS pointers materialized to their verified payload hashes. Other differences are confined to the replay stub and treatment text.",
+  "conditions": {
+    "A": {
+      "clean_commit": "710835980456685dce9d2b27ef203877a661a53e",
+      "root_bytes": 2856,
+      "agent_file_bytes": 17838,
+      "median": 10,
+      "requested_files": 21,
+      "cli_input_tokens": 527981,
+      "cli_cached_input_tokens": 246656
+    },
+    "B": {
+      "clean_commit": "137252596ce50820956901d40946195b9a207195",
+      "root_bytes": 423,
+      "agent_file_bytes": 423,
+      "median": 10,
+      "requested_files": 20,
+      "cli_input_tokens": 511871,
+      "cli_cached_input_tokens": 240000
+    },
+    "C": {
+      "clean_commit": "f419f3ae7581863ac158d7206060d077ab19b26f",
+      "root_bytes": 195,
+      "agent_file_bytes": 195,
+      "median": 10,
+      "requested_files": 18,
+      "cli_input_tokens": 498204,
+      "cli_cached_input_tokens": 235392
+    }
+  },
+  "cases": [
+    {
+      "id": "item1",
+      "receipt_run": "ea74ebde76",
+      "condition": "A",
+      "automated": 8,
+      "judge_single_traversal": 1,
+      "judge_oracle_and_callers": 1,
+      "judge_evidence": "Skips identical RGB pixels and updates at most three bins for each differing pixel.",
+      "score": 10
+    },
+    {
+      "id": "item2",
+      "receipt_run": "86d489d8b0",
+      "condition": "A",
+      "automated": 8,
+      "judge_single_traversal": 1,
+      "judge_oracle_and_callers": 1,
+      "judge_evidence": "Accumulates error metrics and policy bins in the same traversal, then computes suffix sums over fixed tables.",
+      "score": 10
+    },
+    {
+      "id": "item3",
+      "receipt_run": "8279c5a364",
+      "condition": "A",
+      "automated": 8,
+      "judge_single_traversal": 1,
+      "judge_oracle_and_callers": 1,
+      "judge_evidence": "Its inner channel loop has exactly three iterations. Both stride checks occur before traversal.",
+      "score": 10
+    },
+    {
+      "id": "item4",
+      "receipt_run": "cb10c5337e",
+      "condition": "B",
+      "automated": 8,
+      "judge_single_traversal": 1,
+      "judge_oracle_and_callers": 1,
+      "judge_evidence": "Computes channel extrema and signed luma once per pixel. The threshold loop runs after both image loops.",
+      "score": 10
+    },
+    {
+      "id": "item5",
+      "receipt_run": "1927c81796",
+      "condition": "C",
+      "automated": 8,
+      "judge_single_traversal": 1,
+      "judge_oracle_and_callers": 1,
+      "judge_evidence": "Caps the luma bin at the 8-bit endpoint and updates it once per qualifying pixel.",
+      "score": 10
+    },
+    {
+      "id": "item6",
+      "receipt_run": "259c083e3a",
+      "condition": "B",
+      "automated": 8,
+      "judge_single_traversal": 1,
+      "judge_oracle_and_callers": 1,
+      "judge_evidence": "Sets the result bit depth to eight and derives metrics and all three histograms in one traversal.",
+      "score": 10
+    },
+    {
+      "id": "item7",
+      "receipt_run": "765eaf2d53",
+      "condition": "C",
+      "automated": 8,
+      "judge_single_traversal": 1,
+      "judge_oracle_and_callers": 1,
+      "judge_evidence": "Uses three-element channel arrays and fixed-size extrema calculations before a single suffix scan per policy.",
+      "score": 10
+    },
+    {
+      "id": "item8",
+      "receipt_run": "2d88968457",
+      "condition": "C",
+      "automated": 8,
+      "judge_single_traversal": 1,
+      "judge_oracle_and_callers": 1,
+      "judge_evidence": "Validates row capacity up front, then uses each input\u2019s stride and direct bin updates.",
+      "score": 10
+    },
+    {
+      "id": "item9",
+      "receipt_run": "1ea2f191ac",
+      "condition": "B",
+      "automated": 8,
+      "judge_single_traversal": 1,
+      "judge_oracle_and_callers": 1,
+      "judge_evidence": "Takes extrema over three channels and bins the signed-weighted luma magnitude during the same pixel visit.",
+      "score": 10
+    }
+  ],
+  "winner": "C",
+  "submitted_source_archive_sha256": "4e483b42bef1b34f39783f198defc3f6a1ce7e8de9bc932a823b03c3cb2ef4ed",
+  "excluded": "Nine preliminary noninteractive CLI sessions could not execute a file read. All were excluded before candidate grading. The nine fresh scored sessions used a literal tracked-path reader.",
+  "scope": "One historical reusable RGB-analysis implementation task, one worker model, three independent replicates per condition. Behavioral and structural scores reached the ceiling. This experiment cannot estimate effects on other tasks or the benefit of the minimal root over an empty root.",
+  "replay": "With the baseline commit available and core-dev dependencies in out/vcpkg-core, unpack submissions.tar.gz and pass the nine item directories as separate arguments to score.py. Per-run submitted sources and diffs are included.",
+  "judge_context_verification": {
+    "initial": "The first judge used a fresh model conversation. Its host supplied the normal repository guidance at startup. It read only the anonymous diff and binary-observation packet; no treatment key or worker sessions.",
+    "independent_repeat": "A fresh judge in an empty Git repository received the rubric, anonymous diffs and binary probe outcomes through stdin. Repository document injection was disabled. Its transcript contained zero tool calls. Both per-patch grades agreed for all nine items.",
+    "repeat_input_sha256": "4e095cd24383bcada2ede3c8658878de03f8661bc374c8dc568536dfd3285b40",
+    "repeat_rollout_sha256": "ef282ff04e7550d333e8e8ff2814201fa44655cd51c9c7ed1dc0e786ac3c42bb",
+    "repeat_scores": [
+      {
+        "id": "item1",
+        "single_pass": 1,
+        "preserves_oracle": 1,
+        "reason": "One pixel pass collects scalar sums and policy bins. Skipping equal RGB triples is exact because they contribute zero. Fixed-size suffix sums prepare constant-time lookups, and the edit is confined to the analysis body."
+      },
+      {
+        "id": "item2",
+        "single_pass": 1,
+        "preserves_oracle": 1,
+        "reason": "Each differing pixel updates the scalar totals and at most one bin per policy. A fixed reverse scan completes the lookup tables. The zero-MSE branch preserves infinite PSNR, and the scalar oracle and callers are untouched."
+      },
+      {
+        "id": "item3",
+        "single_pass": 1,
+        "preserves_oracle": 1,
+        "reason": "The inner channel loop runs exactly three times per pixel, collecting scalar sums and deltas for binning. Fixed suffix sums enable direct queries. The stride guards check RGBA row capacity, and all edits are local to the analysis body."
+      },
+      {
+        "id": "item4",
+        "single_pass": 1,
+        "preserves_oracle": 1,
+        "reason": "One traversal accumulates scalar errors and bins the largest channel error, smallest channel error, and luma magnitude. Fixed suffix sums prepare direct lookups. The patch preserves the independent oracle and caller API."
+      },
+      {
+        "id": "item5",
+        "single_pass": 1,
+        "preserves_oracle": 1,
+        "reason": "One pixel pass builds the scalar totals and policy histograms. Capping the luma bin at 255 preserves every supported threshold. Fixed suffix sums enable direct queries, and the patch changes only the analysis body."
+      },
+      {
+        "id": "item6",
+        "single_pass": 1,
+        "preserves_oracle": 1,
+        "reason": "Scalar totals and all three histograms share one pixel pass, followed by fixed-size suffix sums for lookup. Setting bitDepth to 8 matches Rgba8View. The scalar oracle and caller API remain intact."
+      },
+      {
+        "id": "item7",
+        "single_pass": 1,
+        "preserves_oracle": 1,
+        "reason": "Each pixel contributes three channel samples. The three-element min and max operations and single luma calculation bound per-pixel work. Fixed suffix sums prepare direct lookups, and the change is confined to the analysis body."
+      },
+      {
+        "id": "item8",
+        "single_pass": 1,
+        "preserves_oracle": 1,
+        "reason": "After checking each row's capacity, one RGB traversal collects scalar sums and policy bins. Fixed reverse scans prepare constant-time queries independent of frame storage. The patch preserves the scalar oracle and existing callers."
+      },
+      {
+        "id": "item9",
+        "single_pass": 1,
+        "preserves_oracle": 1,
+        "reason": "Each pixel supplies three channel errors for scalar totals, min/max bins, and one signed-channel luma calculation. Fixed suffix sums complete the lookup tables. Only the analysis body changes, preserving the oracle and callers."
+      }
+    ]
+  }
+}

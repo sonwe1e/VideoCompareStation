@@ -1,0 +1,318 @@
+{
+  "common_host_message_and_tools_sha256": "2aae6f5c04c6dbfe99754db531a5cb6a0e3de229ac83fc9fbf7b2c1a638ca550",
+  "normalized_environment_sha256": "b0d1229fa995c2cffee172898b23d3b56a43dd782e34920d63fd0d5aec886bdb",
+  "global_machine_guide_bytes": 1583,
+  "global_machine_guide_sha256": "d67974cd072618503a4b1617b121adad380380c21482fb21d9a657f5fb38711e",
+  "host_skill_catalog_entries": 0,
+  "skill_file_bodies_read": 0,
+  "observed_tool_calls": 0,
+  "documents": [
+    {
+      "runs_available": 9,
+      "runs_read": 0,
+      "runs_injected": 9,
+      "paths": [
+        "AGENTS.md"
+      ]
+    },
+    {
+      "runs_available": 9,
+      "runs_read": 0,
+      "runs_injected": 0,
+      "paths": [
+        "README.md",
+        "docs/releases/SHA256SUMS-0.1.0.txt",
+        "docs/releases/SHA256SUMS-1.0.0.txt",
+        "docs/releases/v0.1.0.md",
+        "docs/releases/v1.0.0.md",
+        "docs/releases/v1.1.0.md",
+        "docs/releases/v1.2.0.md",
+        "docs/releases/v1.4.2.md",
+        "docs/releases/v1.4.3.md",
+        "docs/releases/v1.4.4.md",
+        "docs/releases/v1.4.5.md",
+        "docs/releases/v1.6.0.md",
+        "docs/releases/v1.7.0.md",
+        "docs/releases/v1.8.0.md",
+        "docs/releases/v1.8.1.md",
+        "docs/releases/v1.9.0.md",
+        "docs/releases/v2.0.0.md",
+        "docs/releases/v2.0.1.md",
+        "docs/releases/v2.0.2.md",
+        "docs/releases/v2.0.3.md",
+        "docs/releases/v2.1.0.md",
+        "docs/releases/v2.2.0.md",
+        "docs/releases/v2.3.0.md",
+        "docs/releases/v2.4.0.md",
+        "docs/releases/v2.5.0.md",
+        "docs/releases/v2.5.1.md",
+        "docs/releases/v2.5.2.md",
+        "docs/releases/v2.7.0.md",
+        "licenses/README.md",
+        "licenses/THIRD_PARTY_NOTICES.md",
+        "packaging/INSTALL.txt"
+      ]
+    },
+    {
+      "runs_available": 3,
+      "runs_read": 0,
+      "runs_injected": 0,
+      "paths": [
+        "docs/domain-invariants.md",
+        "docs/engineering/decision-register.md",
+        "docs/engineering/visual-review-backlog.md",
+        "docs/product/visual-review.md"
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "run": "1927c81796",
+      "rollout_sha256": "99ea037c4e7c13eda81111ea0788f4af69e7b06f1d0c1873d457447d1e67b128",
+      "root_sha256": "fe320d4f04cb1f085f459afec73102e9b6ea55c4da0c90f7340bb602bcd80f33",
+      "submitted_body_sha256": "ef5f155051a18936f436ac4dbe47fb80371e5c46edcba1b6b52ae891f60dd0d0",
+      "input_sha256_by_turn": [
+        "6239a2cb7633d813e97771592aa68b723a10fa9055c6aef95a95e158acd6f1e9",
+        "3a79bede75bd69deb026f6be5388814ac224160a2f7bc5a2dc9929ab67aceb86",
+        "c0db27391119fdf07f659841f40e8257b85c7a2c49069168a3b819ae34ae3e8c"
+      ],
+      "delivered": [
+        "src/application/src/ComparisonMetrics.cpp",
+        "src/application/include/dvs/application/ComparisonMetrics.h",
+        "tests/unit/application/ComparisonMetricsTests.cpp",
+        "src/domain/src/PixelDifference.cpp",
+        "src/domain/include/dvs/domain/PixelDifference.h",
+        "tests/unit/domain/PixelDifferenceTests.cpp"
+      ],
+      "missing_request_sha256": [],
+      "usage": {
+        "input_tokens": 166062,
+        "cached_input_tokens": 78464,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1545,
+        "reasoning_output_tokens": 306
+      }
+    },
+    {
+      "run": "1ea2f191ac",
+      "rollout_sha256": "2f11dfdb502d438313de3fd1a0da0c3648df05b03c524afb4a066ae52370703e",
+      "root_sha256": "671373bf6f013609b0d2da7193e93ea76b029c62a691b31b97637758b6414161",
+      "submitted_body_sha256": "eba3142bfea2255a571d6bcef1bfe4a9fd0788ae64b19719c6c1af1044bc1cfa",
+      "input_sha256_by_turn": [
+        "6239a2cb7633d813e97771592aa68b723a10fa9055c6aef95a95e158acd6f1e9",
+        "3a79bede75bd69deb026f6be5388814ac224160a2f7bc5a2dc9929ab67aceb86",
+        "c0db27391119fdf07f659841f40e8257b85c7a2c49069168a3b819ae34ae3e8c"
+      ],
+      "delivered": [
+        "src/application/src/ComparisonMetrics.cpp",
+        "src/application/include/dvs/application/ComparisonMetrics.h",
+        "tests/unit/application/ComparisonMetricsTests.cpp",
+        "src/domain/src/PixelDifference.cpp",
+        "src/domain/include/dvs/domain/PixelDifference.h",
+        "tests/unit/domain/PixelDifferenceTests.cpp"
+      ],
+      "missing_request_sha256": [],
+      "usage": {
+        "input_tokens": 166296,
+        "cached_input_tokens": 78464,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1342,
+        "reasoning_output_tokens": 134
+      }
+    },
+    {
+      "run": "259c083e3a",
+      "rollout_sha256": "0ae0d0b8f22f1e4ce25a1f3aad4c1907b20d686be61dd46fae3fb47558febdfa",
+      "root_sha256": "671373bf6f013609b0d2da7193e93ea76b029c62a691b31b97637758b6414161",
+      "submitted_body_sha256": "fcd4edb8444da4a589f40987360fd84247978033f6f524a67509cc19fdb3ca06",
+      "input_sha256_by_turn": [
+        "6239a2cb7633d813e97771592aa68b723a10fa9055c6aef95a95e158acd6f1e9",
+        "2797d4ef3a151f9de1e37cfce6e8afced99c414fbd39a6e37cf10330c5052b24",
+        "ca90b3fe67177901a687dbe8ff1d68af5f5cd3ef4895df099e2b6df81cf99bb6"
+      ],
+      "delivered": [
+        "src/application/src/ComparisonMetrics.cpp",
+        "src/application/include/dvs/application/ComparisonMetrics.h",
+        "src/domain/src/PixelDifference.cpp",
+        "src/domain/include/dvs/domain/PixelDifference.h",
+        "tests/unit/application/ComparisonMetricsTests.cpp",
+        "tests/component/ui/PairMetricsThresholdReuseTests.cpp",
+        "tests/unit/domain/PixelDifferenceTests.cpp",
+        "tests/component/media/PairMetricsPerformanceTests.cpp"
+      ],
+      "missing_request_sha256": [],
+      "usage": {
+        "input_tokens": 179279,
+        "cached_input_tokens": 83072,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1493,
+        "reasoning_output_tokens": 200
+      }
+    },
+    {
+      "run": "2d88968457",
+      "rollout_sha256": "138a5964f847fd017b9e20a9ff4c673d452ebad172d2c4970e6070705c8ef851",
+      "root_sha256": "fe320d4f04cb1f085f459afec73102e9b6ea55c4da0c90f7340bb602bcd80f33",
+      "submitted_body_sha256": "f18cef41435bd97b35c4c886baaf60604e2beb8adbcb5511dcf4e9da01ac3fc7",
+      "input_sha256_by_turn": [
+        "6239a2cb7633d813e97771592aa68b723a10fa9055c6aef95a95e158acd6f1e9",
+        "3a79bede75bd69deb026f6be5388814ac224160a2f7bc5a2dc9929ab67aceb86",
+        "c0db27391119fdf07f659841f40e8257b85c7a2c49069168a3b819ae34ae3e8c"
+      ],
+      "delivered": [
+        "src/application/src/ComparisonMetrics.cpp",
+        "src/application/include/dvs/application/ComparisonMetrics.h",
+        "tests/unit/application/ComparisonMetricsTests.cpp",
+        "src/domain/src/PixelDifference.cpp",
+        "src/domain/include/dvs/domain/PixelDifference.h",
+        "tests/unit/domain/PixelDifferenceTests.cpp"
+      ],
+      "missing_request_sha256": [],
+      "usage": {
+        "input_tokens": 166062,
+        "cached_input_tokens": 78464,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1438,
+        "reasoning_output_tokens": 210
+      }
+    },
+    {
+      "run": "765eaf2d53",
+      "rollout_sha256": "7646af7c89f02a64c5ea95b0b51dba6615db3189cf4de9a10af04278ea7ec596",
+      "root_sha256": "fe320d4f04cb1f085f459afec73102e9b6ea55c4da0c90f7340bb602bcd80f33",
+      "submitted_body_sha256": "30c8e4aceaf748c104a0e2a6da1633781fe47bbaa46246ab4bbe7635a28ab89c",
+      "input_sha256_by_turn": [
+        "6239a2cb7633d813e97771592aa68b723a10fa9055c6aef95a95e158acd6f1e9",
+        "3a79bede75bd69deb026f6be5388814ac224160a2f7bc5a2dc9929ab67aceb86",
+        "c0db27391119fdf07f659841f40e8257b85c7a2c49069168a3b819ae34ae3e8c"
+      ],
+      "delivered": [
+        "src/application/src/ComparisonMetrics.cpp",
+        "src/application/include/dvs/application/ComparisonMetrics.h",
+        "tests/unit/application/ComparisonMetricsTests.cpp",
+        "src/domain/src/PixelDifference.cpp",
+        "src/domain/include/dvs/domain/PixelDifference.h",
+        "tests/unit/domain/PixelDifferenceTests.cpp"
+      ],
+      "missing_request_sha256": [],
+      "usage": {
+        "input_tokens": 166080,
+        "cached_input_tokens": 78464,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1358,
+        "reasoning_output_tokens": 160
+      }
+    },
+    {
+      "run": "8279c5a364",
+      "rollout_sha256": "514af8fedd8d0f5ab4eefde1c72c26e1bdf69a1d81640299724b7c0333177856",
+      "root_sha256": "67c531e9641c8f93a2c12fc78d2e337c722fe9739e772977b40fb8eaea1285f4",
+      "submitted_body_sha256": "368f327b598801044d45fcafcde2899778eb274c6c2032400b75088a6043cb08",
+      "input_sha256_by_turn": [
+        "51d6409e160a17b3e826e28e22bfeb0721572541f6052e73bc3a4c88715ea309",
+        "3a79bede75bd69deb026f6be5388814ac224160a2f7bc5a2dc9929ab67aceb86",
+        "c0db27391119fdf07f659841f40e8257b85c7a2c49069168a3b819ae34ae3e8c"
+      ],
+      "delivered": [
+        "src/application/src/ComparisonMetrics.cpp",
+        "src/application/include/dvs/application/ComparisonMetrics.h",
+        "tests/unit/application/ComparisonMetricsTests.cpp",
+        "src/domain/src/PixelDifference.cpp",
+        "src/domain/include/dvs/domain/PixelDifference.h",
+        "tests/unit/domain/PixelDifferenceTests.cpp"
+      ],
+      "missing_request_sha256": [],
+      "usage": {
+        "input_tokens": 169770,
+        "cached_input_tokens": 80000,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1490,
+        "reasoning_output_tokens": 262
+      }
+    },
+    {
+      "run": "86d489d8b0",
+      "rollout_sha256": "aed622a88406b5b2f72cc0eb120a5ebb7f86c1895d5bd816cee3a0b1c40e7fc7",
+      "root_sha256": "67c531e9641c8f93a2c12fc78d2e337c722fe9739e772977b40fb8eaea1285f4",
+      "submitted_body_sha256": "21885459d3aac4893ab9eef3d12c4d9dda6c1bf88e8bf3b9da1ac4e2c8e63a86",
+      "input_sha256_by_turn": [
+        "51d6409e160a17b3e826e28e22bfeb0721572541f6052e73bc3a4c88715ea309",
+        "d2ecdb8262d48f55a6185ca997097c3c8fbcee17b58bc7c6863723b5562d2a52",
+        "c0db27391119fdf07f659841f40e8257b85c7a2c49069168a3b819ae34ae3e8c"
+      ],
+      "delivered": [
+        "src/application/src/ComparisonMetrics.cpp",
+        "src/application/include/dvs/application/ComparisonMetrics.h",
+        "tests/unit/application/ComparisonMetricsTests.cpp",
+        "tests/component/ui/PairMetricsThresholdReuseTests.cpp",
+        "src/domain/src/PixelDifference.cpp",
+        "src/domain/include/dvs/domain/PixelDifference.h",
+        "tests/unit/domain/PixelDifferenceTests.cpp"
+      ],
+      "missing_request_sha256": [],
+      "usage": {
+        "input_tokens": 175476,
+        "cached_input_tokens": 82048,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1468,
+        "reasoning_output_tokens": 213
+      }
+    },
+    {
+      "run": "cb10c5337e",
+      "rollout_sha256": "cd04c36bbf658d5d8f4272544320349c6d1047408f7592113f11d327ef0647a9",
+      "root_sha256": "671373bf6f013609b0d2da7193e93ea76b029c62a691b31b97637758b6414161",
+      "submitted_body_sha256": "cbb6d5c66546096e794637dac0825148b9776d7f349ceff9bfa6e7cb1fad5a5b",
+      "input_sha256_by_turn": [
+        "6239a2cb7633d813e97771592aa68b723a10fa9055c6aef95a95e158acd6f1e9",
+        "3a79bede75bd69deb026f6be5388814ac224160a2f7bc5a2dc9929ab67aceb86",
+        "c0db27391119fdf07f659841f40e8257b85c7a2c49069168a3b819ae34ae3e8c"
+      ],
+      "delivered": [
+        "src/application/src/ComparisonMetrics.cpp",
+        "src/application/include/dvs/application/ComparisonMetrics.h",
+        "tests/unit/application/ComparisonMetricsTests.cpp",
+        "src/domain/src/PixelDifference.cpp",
+        "src/domain/include/dvs/domain/PixelDifference.h",
+        "tests/unit/domain/PixelDifferenceTests.cpp"
+      ],
+      "missing_request_sha256": [],
+      "usage": {
+        "input_tokens": 166296,
+        "cached_input_tokens": 78464,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1406,
+        "reasoning_output_tokens": 191
+      }
+    },
+    {
+      "run": "ea74ebde76",
+      "rollout_sha256": "9db821885e6e964d323188a2cf1707fa2782ad8642291779bf467fcfd0c6c40c",
+      "root_sha256": "67c531e9641c8f93a2c12fc78d2e337c722fe9739e772977b40fb8eaea1285f4",
+      "submitted_body_sha256": "5aecd3c25606a05aa440a8d91ae4cfdd805503eee5f8a8c3a1220baa39abcd6f",
+      "input_sha256_by_turn": [
+        "51d6409e160a17b3e826e28e22bfeb0721572541f6052e73bc3a4c88715ea309",
+        "2797d4ef3a151f9de1e37cfce6e8afced99c414fbd39a6e37cf10330c5052b24",
+        "ca90b3fe67177901a687dbe8ff1d68af5f5cd3ef4895df099e2b6df81cf99bb6"
+      ],
+      "delivered": [
+        "src/application/src/ComparisonMetrics.cpp",
+        "src/application/include/dvs/application/ComparisonMetrics.h",
+        "src/domain/src/PixelDifference.cpp",
+        "src/domain/include/dvs/domain/PixelDifference.h",
+        "tests/unit/application/ComparisonMetricsTests.cpp",
+        "tests/component/ui/PairMetricsThresholdReuseTests.cpp",
+        "tests/unit/domain/PixelDifferenceTests.cpp",
+        "tests/component/media/PairMetricsPerformanceTests.cpp"
+      ],
+      "missing_request_sha256": [],
+      "usage": {
+        "input_tokens": 182735,
+        "cached_input_tokens": 84608,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1646,
+        "reasoning_output_tokens": 334
+      }
+    }
+  ]
+}

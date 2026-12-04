@@ -26,6 +26,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           lfs: true
           persist-credentials: false
 
@@ -36,6 +37,14 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
+
+      - name: Check commit subjects
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.after }}
+        run: python tools/quality/check-commit-subjects.py $env:BASE_SHA $env:HEAD_SHA
 
       - name: Check workflow routing and counterexamples
         shell: pwsh
