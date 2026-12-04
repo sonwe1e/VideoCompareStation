@@ -32,6 +32,7 @@ Item {
     required property bool candidateSwitchEnabled
     // View shortcuts (modes, zoom, peek) only make sense with a drawable comparison stage.
     required property bool viewShortcutsEnabled
+    property bool canvasToolsAvailable: false
     required property int sourceCount
     required property bool busy
     required property bool differencePeekAvailable
@@ -49,6 +50,7 @@ Item {
     signal candidateSwitchRequested
     signal modeRequested(int mode)
     signal fitRequested
+    signal canvasToolsFocusRequested
     signal nativeSizeRequested
     // D2: one-key toggle between fit-window and true 1:1 (same verb as the canvas
     // double-click). The host routes it to the viewport's anchor-preserving toggle.
@@ -473,6 +475,15 @@ Item {
     }
     // qmllint enable import unqualified unresolved-type
 
+    Shortcut {
+        sequence: "F6"
+        context: Qt.ApplicationShortcut
+        autoRepeat: false
+        enabled: control.viewShortcutsEnabled && control.canvasToolsAvailable
+        onActivated: control.canvasToolsFocusRequested()
+        property string helpKeys: qsTr("F6")
+        property string helpLabel: qsTr("聚焦画布工具")
+    }
     Shortcut {
         sequence: "F"
         context: Qt.ApplicationShortcut

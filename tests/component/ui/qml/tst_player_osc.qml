@@ -2264,6 +2264,74 @@ Item {
             }
         }
 
+        function test_transport_plate_contains_its_buttons_and_focus_rings_data() {
+            return [
+                { tag: "floating", docked: false, compact: false, width: 932 },
+                { tag: "floating compact", docked: false, compact: true, width: 700 },
+                { tag: "docked", docked: true, compact: false, width: 932 },
+                { tag: "docked compact", docked: true, compact: true, width: 932 }
+            ];
+        }
+
+        function test_transport_plate_contains_its_buttons_and_focus_rings(data) {
+            compactOsc.width = data.width;
+            compactOsc.compactChrome = data.compact;
+            compactOsc.docked = data.docked;
+            compactOsc.visible = true;
+            const panel = findChild(compactOsc, "oscPanel");
+            const bar = findChild(compactOsc, "transportBar");
+            const rate = findChild(bar, "playbackRateCombo");
+            const markIn = findChild(bar, "transportMarkInButton");
+            const markOut = findChild(bar, "transportMarkOutButton");
+            const more = findChild(bar, "transportExpandToggle");
+            const ring = findChild(markOut, "rangeChipFocusRing");
+            const side = data.docked ? 0 : Theme.spaceSection;
+            const bottom = data.docked && data.compact ? Theme.spaceMicro : Theme.spaceMain;
+            const inFrame = compactOsc.inFrame;
+            const outFrame = compactOsc.outFrame;
+            try {
+                for (const state of ["default", "more", "marked"]) {
+                    compactOsc.inFrame = state === "marked" ? inFrame : -1;
+                    compactOsc.outFrame = state === "marked" ? outFrame : -1;
+                    compactOsc.rangeExpandedCompact = state === "marked";
+                    bar.transportExpanded = state === "more";
+                    renderFrame(compactOsc);
+                    const stack = bar.mapToItem(panel, Qt.rect(0, 0, bar.width, bar.implicitHeight));
+                    fuzzyCompare(stack.left, side, 0.25);
+                    fuzzyCompare(panel.width - stack.right, side, 0.25);
+                    fuzzyCompare(panel.height - stack.bottom, bottom, 0.25);
+                    fuzzyCompare(compactOsc.height - panel.height, data.docked ? 0 : Theme.spaceMain, 0.25);
+                    for (const button of [rate, more, markIn, markOut, findChild(bar, "transportExportRangeButton")]) {
+                        if (!button.visible)
+                            continue;
+                        const rect = button.mapToItem(panel, Qt.rect(0, 0, button.width, button.height));
+                        verify(rect.left >= side - 0.25 && rect.right <= panel.width - side + 0.25, button.objectName + " crosses " + state + " panel sides");
+                        verify(rect.top >= 0 && rect.bottom <= panel.height - bottom + 0.25, button.objectName + " crosses " + state + " panel bottom");
+                    }
+                }
+                if (!data.docked) {
+                    root.forceActiveFocus();
+                    rate.forceActiveFocus(Qt.TabFocusReason);
+                    verify(rate.visualFocus);
+                    markOut.forceActiveFocus(Qt.TabFocusReason);
+                    verify(ring.visible);
+                    const rect = ring.mapToItem(panel, Qt.rect(0, 0, ring.width, ring.height));
+                    verify(rect.left >= 0 && rect.right <= panel.width);
+                    verify(rect.top >= 0 && rect.bottom <= panel.height);
+                }
+            } finally {
+                root.forceActiveFocus();
+                compactOsc.visible = false;
+                compactOsc.width = 932;
+                compactOsc.compactChrome = true;
+                compactOsc.docked = true;
+                compactOsc.inFrame = inFrame;
+                compactOsc.outFrame = outFrame;
+                compactOsc.rangeExpandedCompact = false;
+                bar.transportExpanded = false;
+            }
+        }
+
         function test_compact_tier_keeps_the_unmeasured_sentence_visible() {
             compactOsc.visible = true;
             try {

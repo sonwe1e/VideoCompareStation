@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
 import "ShortcutCatalog.js" as ShortcutCatalog
 import "."
 
@@ -68,6 +69,7 @@ VcsMenuBar {
     property bool videoFolderVisible: false
     property bool videoHasSession: false
     property bool imageHasSession: false
+    property bool canvasToolsHidden: false
     // Alignment state and helpers live on the root; the Analyze menu hosts the actions that used
     // to live in the inspector's Alignment tab.
     property bool automaticAlignmentPending: false
@@ -98,6 +100,8 @@ VcsMenuBar {
     signal chromeToggleRequested
     signal fullScreenToggleRequested
     signal viewerFocusRequested
+    signal canvasToolsHiddenRequested(bool hidden)
+    signal canvasToolsFocusRequested
     signal shortcutHelpRequested
 
     property bool returnViewerFocusAfterClose: false
@@ -588,6 +592,11 @@ VcsMenuBar {
 
         objectName: "viewMenu"
         title: qsTr("视图")
+
+        ButtonGroup {
+            id: canvasToolsModes
+        }
+
         onClosed: {
             if (control.returnViewerFocusAfterClose) {
                 control.returnViewerFocusAfterClose = false;
@@ -614,6 +623,37 @@ VcsMenuBar {
                 control.fullScreenToggleRequested();
                 control.returnViewerFocusAfterClose = true;
             }
+        }
+        VcsMenuSeparator {
+            visible: control.workspaceMode === 0 && control.videoHasSession
+        }
+        VcsRadioMenuItem {
+            objectName: "autoCanvasToolsMenuItem"
+            ButtonGroup.group: canvasToolsModes
+            text: qsTr("自动显示画布工具")
+            visible: control.workspaceMode === 0 && control.videoHasSession
+            checked: !control.canvasToolsHidden
+            onTriggered: {
+                control.canvasToolsHiddenRequested(false);
+                control.returnViewerFocusAfterClose = true;
+            }
+        }
+        VcsRadioMenuItem {
+            objectName: "hideCanvasToolsMenuItem"
+            ButtonGroup.group: canvasToolsModes
+            text: qsTr("隐藏画布工具与读数")
+            visible: control.workspaceMode === 0 && control.videoHasSession
+            checked: control.canvasToolsHidden
+            onTriggered: {
+                control.canvasToolsHiddenRequested(true);
+                control.returnViewerFocusAfterClose = true;
+            }
+        }
+        VcsMenuItem {
+            text: qsTr("聚焦画布工具 · F6")
+            visible: control.workspaceMode === 0 && control.videoHasSession
+            enabled: !control.canvasToolsHidden
+            onTriggered: control.canvasToolsFocusRequested()
         }
         VcsMenuSeparator {}
         VcsRadioMenuItem {

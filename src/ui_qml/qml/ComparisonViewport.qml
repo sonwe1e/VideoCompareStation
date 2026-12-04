@@ -107,14 +107,42 @@ Rectangle {
     // True while the transport plays; the pixel readout re-samples on paused frame steps but
     // never per playback frame, so it cannot add readback work to the render loop.
     required property bool playbackActive
-    // Mirrors the transport's reveal state while playing: the floating OSC's countdown hides it
-    // after pointer idle, any pointer activity or the wake strip reveals it again, and the
-    // docked transport and every paused session stay revealed. The bottom-corner HUD follows it,
-    // so a playing view keeps the picture clear without losing the controls on demand.
-    required property bool playbackHudRevealed
-    // Paused sessions show the HUD unconditionally; the transport contract keeps revealActive
-    // true while paused, and this guard keeps the viewport honest even if that ever drifts.
-    readonly property bool hudRevealed: !control.playbackActive || control.playbackHudRevealed
+    property bool canvasToolsHidden: false
+    property bool canvasMenuOpen: false
+    property bool canvasToolsRevealed: false
+    readonly property bool canvasToolsAvailable: visible && enabled && chromeVisible && !overlayVisible && sourceCount > 0 && !canvasToolsHidden
+    readonly property bool canvasToolsVisible: canvasToolsAvailable && canvasToolsRevealed
+    readonly property bool canvasToolsEngaged: canvasToolsHover.hovered || analysisChromeHover.hovered || alignmentDetails.visible || (canvasToolsRevealed && canvasMenuOpen) || [fitButton, resetButton, wipeOrientationButton, roiSelectButton, pixelScaleBadge, videoFilterBadge, pixelGridButton, detailsButton].some(button => button.activeFocus || button.pressed)
+
+    function updateCanvasToolsReveal() {
+        if (!canvasToolsAvailable) {
+            canvasToolsTimer.stop();
+            alignmentDetails.close();
+            canvasToolsRevealed = false;
+        } else if (canvasToolsEngaged) {
+            canvasToolsTimer.stop();
+            canvasToolsRevealed = true;
+        } else if (canvasToolsRevealed) {
+            canvasToolsTimer.restart();
+        }
+    }
+
+    onCanvasToolsAvailableChanged: updateCanvasToolsReveal()
+    onCanvasToolsEngagedChanged: updateCanvasToolsReveal()
+
+    function focusCanvasTools() {
+        if (!canvasToolsAvailable)
+            return;
+        canvasToolsRevealed = true;
+        fitButton.forceActiveFocus(Qt.ShortcutFocusReason);
+        updateCanvasToolsReveal();
+    }
+
+    Timer {
+        id: canvasToolsTimer
+        interval: 1200
+        onTriggered: control.canvasToolsRevealed = false
+    }
 
     property string alignmentModeName: ""
     property string inexactReason: ""
@@ -172,7 +200,7 @@ Rectangle {
     // frozen instead of being passed off as current.
     property bool pixelReadoutPositionValid: false
     property real sourceEpoch: -1
-    readonly property bool pixelReadoutEnabled: visible && chromeVisible && !overlayVisible && sourceCount > 0
+    readonly property bool pixelReadoutEnabled: canvasToolsAvailable
     property real pixelReadoutSourceX: 0
     property real pixelReadoutSourceY: 0
     property var pixelReadoutExpected: ({})
@@ -224,7 +252,7 @@ Rectangle {
     readonly property real stageBannerTop: control.chromeVisible ? 62 : 12
     // Keep the sampling tools together when the dock or the wipe action shortens their row.
     readonly property real samplingRowPreferredWidth: pixelScaleBadge.preferredWidth + videoFilterBadge.width + pixelGridButton.width + 16
-    readonly property bool wrapSamplingTools: videoFilterBadge.visible && viewCommandRow.x + viewCommandRow.width + 8 + samplingRowPreferredWidth > width - 12
+    readonly property bool wrapSamplingTools: sourceCount > 0 && viewCommandRow.x + viewCommandRow.width + 8 + samplingRowPreferredWidth > width - 12
     readonly property bool tightSamplingRow: samplingRowPreferredWidth > width - 24
     readonly property real samplingGap: tightSamplingRow ? 4 : 8
     readonly property Item topActionRow: wrapSamplingTools ? pixelScaleBadge : viewCommandRow
@@ -274,9 +302,9 @@ Rectangle {
     // Hover/drag moves extracted from the navigation MouseArea so contract tests can drive
     // the exact path (pan, marquee tracking, pixel readout) with synthetic positions.
     function handleNavigationMove(x, y) {
-        // Reveal normally, pan/track readouts as before. A press that is still down counts as
-        // interactive, so a pan keeps the controls up.
-        control.oscRevealRequested(viewportNavigation.pressed || control.roiSelecting);
+        const navigating = viewportNavigation.pressed || control.roiSelecting;
+        if (navigating || (control.playbackActive && !control.canvasToolsHidden))
+            control.oscRevealRequested(navigating);
         if (!control.pixelReadoutEnabled && !viewportNavigation.pressed && !control.roiSelecting)
             return;
         const point = control.panelPoint(x, y);
@@ -1032,16 +1060,10 @@ Rectangle {
 
         objectName: "analysisControlsChrome"
         readonly property bool hasDetails: control.combinedAlignmentStatus.length > 0 || alignmentDetails.visible
-        visible: alignmentDetails.visible || (control.chromeVisible && control.hudRevealed && (hasDetails || control.differenceMode || dualVideoSurface.roiEnabled || control.alignmentModeName.length > 0 || control.differenceThresholdEnabled))
-        opacity: control.hudRevealed || alignmentDetails.visible ? 1 : 0
+        visible: control.canvasToolsVisible && (hasDetails || control.differenceMode || dualVideoSurface.roiEnabled || control.alignmentModeName.length > 0 || control.differenceThresholdEnabled)
+        enabled: visible
         z: 30
 
-        Behavior on opacity {
-            NumberAnimation {
-                easing.type: motion.settle
-                duration: motion.duration(Theme.animationBase)
-            }
-        }
         readonly property real commandsRight: control.wrapSamplingTools ? viewCommandRow.x + viewCommandRow.width : pixelGridButton.x + pixelGridButton.width
         readonly property real rowSpace: control.width - 12 - commandsRight - 8
         // The details button can carry a long legend on demand. Keep it on the
@@ -1189,7 +1211,7 @@ Rectangle {
 
     // Reuse the pixel-scale badge as a fixed 100% action. The adjacent readout keeps
     // the actual scale visible when aspect ratio or the surface limits prevent 1:1.
-    ReviewActionButton {
+    CanvasActionButton {
         id: pixelScaleBadge
 
         objectName: "viewportPixelScaleBadge"
@@ -1198,16 +1220,9 @@ Rectangle {
         helpText: qsTr("按首个显示源围绕观察中心缩放到 100%，保留 ROI。\n小于适应窗口时显示完整 ROI 并居中；放大时中心受视口范围约束。\n非方形像素保留显示比例。\n放大上限仍为适应窗口倍率的 64 倍；缩小时每个显示轴至少占一个物理像素。\n以旁边的实际倍率为准；适应窗口请用左侧按钮。")
         Accessible.name: text
         Accessible.description: pixelScaleLabel.text + "\n" + helpText
-        visible: control.chromeVisible && control.hudRevealed && pixelScaleBadge.effectivePercent > 0
-        opacity: control.hudRevealed ? 1 : 0
+        visible: control.canvasToolsVisible && pixelScaleBadge.effectivePercent > 0
         z: 30
 
-        Behavior on opacity {
-            NumberAnimation {
-                easing.type: motion.settle
-                duration: motion.duration(Theme.animationBase)
-            }
-        }
         readonly property real preferredWidth: scaleActionLabel.implicitWidth + 10 + pixelScaleLabel.implicitWidth + 18
         readonly property bool stackReadout: scaleActionLabel.implicitWidth + pixelScaleContents.columnSpacing + pixelScaleLabel.implicitWidth > availableWidth
         height: Math.max(32, pixelScaleContents.implicitHeight + 4)
@@ -1305,21 +1320,14 @@ Rectangle {
     // Sampling mode for the video slots: Auto follows the zoom (bilinear <= 200%, nearest
     // above), the explicit modes pin one behaviour. One button cycles the three modes so the
     // chrome stays compact; the label states the active mode.
-    ReviewActionButton {
+    CanvasActionButton {
         id: videoFilterBadge
 
         objectName: "viewportVideoFilterBadge"
         enabled: visible && control.sourceCount > 0 && !control.overlayVisible
-        visible: control.chromeVisible && control.hudRevealed
-        opacity: control.hudRevealed ? 1 : 0
+        visible: control.canvasToolsVisible
         z: 30
 
-        Behavior on opacity {
-            NumberAnimation {
-                easing.type: motion.settle
-                duration: motion.duration(Theme.animationBase)
-            }
-        }
         height: 32
         leftPadding: 9
         rightPadding: 9
@@ -1345,12 +1353,12 @@ Rectangle {
         }
     }
 
-    ReviewActionButton {
+    CanvasActionButton {
         id: pixelGridButton
 
         objectName: "videoPixelGridButton"
         visible: videoFilterBadge.visible
-        enabled: control.sourceCount > 0
+        enabled: visible
         z: 30
         anchors.left: videoFilterBadge.right
         anchors.leftMargin: control.samplingGap
@@ -1396,17 +1404,10 @@ Rectangle {
         }
 
         objectName: "viewportPixelReadoutPlate"
-        visible: control.chromeVisible && control.hudRevealed && control.pixelReadoutPositionValid && control.sourceCount > 0
-        opacity: control.hudRevealed ? 1 : 0
+        visible: control.pixelReadoutEnabled && control.pixelReadoutPositionValid
         clip: true
         z: 30
 
-        Behavior on opacity {
-            NumberAnimation {
-                easing.type: motion.settle
-                duration: motion.duration(Theme.animationBase)
-            }
-        }
         radius: Theme.radiusSubtle
         color: Theme.oscGlass
         border.width: 1
@@ -1651,21 +1652,33 @@ Rectangle {
     // Fit / reset commands, same product verbs as the image workspace toolbar. One strip
     // along the canvas's lower edge (workspace redesign §8): commands, the zoom readout,
     // sampling and the grid share a baseline instead of stacking two corner rows.
+    Item {
+        // Passive wake area covers the command row and the space above a wrapped sampling row.
+        anchors {
+            left: parent.left
+            right: parent.right
+            bottom: viewCommandRow.bottom
+            bottomMargin: -Theme.spaceMain
+        }
+        height: 2 * Theme.hitAreaMinimum + 2 * Theme.spaceMain
+        z: 30
+
+        HoverHandler {
+            id: canvasToolsHover
+            enabled: control.canvasToolsAvailable && !viewportNavigation.pressed && !control.roiSelecting
+            blocking: false
+        }
+    }
+
     Row {
         id: viewCommandRow
 
         objectName: "viewportViewCommands"
-        enabled: visible && control.sourceCount > 0 && !control.overlayVisible
-        visible: control.chromeVisible && control.hudRevealed
-        opacity: control.hudRevealed ? 1 : 0
+        visible: control.canvasToolsVisible
+        enabled: visible
+        height: Theme.hitAreaMinimum
         z: 30
 
-        Behavior on opacity {
-            NumberAnimation {
-                easing.type: motion.settle
-                duration: motion.duration(Theme.animationBase)
-            }
-        }
         spacing: 6
         anchors {
             left: parent.left
@@ -1675,6 +1688,8 @@ Rectangle {
         }
 
         ViewCommandButton {
+            id: fitButton
+
             objectName: "viewportFitButton"
             text: qsTr("适应窗口")
             helpText: qsTr("适应窗口并居中，保留 ROI；不改变当前帧或比较对象。")
@@ -1685,6 +1700,8 @@ Rectangle {
         // 分割线, the same one the mode bar, the image workspace and the shortcut table use
         // (UX-10); the qualifier names the halves (左右/上下) instead of the axis jargon.
         ViewCommandButton {
+            id: wipeOrientationButton
+
             objectName: "viewportWipeOrientationButton"
             visible: control.wipeMode && control.canvasFocusSlot < 0
             enabled: visible && !control.overlayVisible
@@ -1693,6 +1710,8 @@ Rectangle {
             onClicked: control.setWipeOrientation(control.wipeOrientation === 1 ? 0 : 1)
         }
         ViewCommandButton {
+            id: resetButton
+
             objectName: "viewportResetButton"
             text: qsTr("重置视图")
             helpText: qsTr("清除 ROI，并适应窗口、居中；不改变当前帧或比较对象。")
@@ -1714,7 +1733,13 @@ Rectangle {
         }
     }
 
-    component ViewCommandButton: ReviewActionButton {
+    component CanvasActionButton: ReviewActionButton {
+        // Pointer clicks leave the canvas as the keyboard target. Keyboard entry holds the row
+        // open until focus moves away, including while it is off the pointer's wake area.
+        focusPolicy: Qt.TabFocus
+    }
+
+    component ViewCommandButton: CanvasActionButton {
         id: commandButton
 
         Accessible.name: text

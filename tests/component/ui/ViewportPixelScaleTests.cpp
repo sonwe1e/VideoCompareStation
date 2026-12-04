@@ -19,6 +19,7 @@
 #include <QWheelEvent>
 #include <QtTest/qtestkeyboard.h>
 #include <QtTest/qtestmouse.h>
+#include <QtTest/qtestsystem.h>
 
 #include <algorithm>
 #include <gtest/gtest.h>
@@ -83,7 +84,6 @@ protected:
             {QStringLiteral("overlayTitle"), QString{}},
             {QStringLiteral("overlayDetail"), QString{}},
             {QStringLiteral("playbackActive"), false},
-            {QStringLiteral("playbackHudRevealed"), true},
         };
         root_.reset(component.createWithInitialProperties(properties));
         ASSERT_NE(root_, nullptr) << component.errorString().toStdString();
@@ -107,9 +107,12 @@ protected:
                 {QStringLiteral("sampleAspectDenominator"), sarDenominator}};
     }
 
-    void setSources(const QVariantList& sources) {
+    void setSources(const QVariantList& sources, const bool revealCanvasTools = true) {
         root_->setProperty("sourceMediaInfo", sources);
         root_->setProperty("sourceCount", sources.size());
+        if (revealCanvasTools && root_->property("canvasToolsAvailable").toBool()) {
+            root_->setProperty("canvasToolsRevealed", true);
+        }
         QCoreApplication::processEvents();
     }
 
@@ -546,6 +549,7 @@ TEST_F(ViewportPixelScaleTests, UnavailableControlsLeaveFocusAndTabChainUntilRec
         root_->setProperty("overlayVisible", state.overlay);
         root_->setProperty("busy", state.busy);
         root_->setProperty("chromeVisible", state.chrome);
+        root_->setProperty("canvasToolsRevealed", state.commandsEnabled);
         cover->setVisible(state.sourceKind == 0);
         QCoreApplication::processEvents();
     };
@@ -1300,7 +1304,6 @@ TEST_F(ViewportPixelScaleTests, NarrowCanvasKeepsFullAlignmentDetailsOffThePictu
     EXPECT_EQ(text->property("selectedText").toString(), heading + longReport);
     root_->setProperty("combinedAlignmentStatus", QString{});
     root_->setProperty("playbackActive", true);
-    root_->setProperty("playbackHudRevealed", false);
     EXPECT_TRUE(button->isVisible());
     EXPECT_TRUE(popup->property("visible").toBool());
     EXPECT_EQ(text->property("selectedText").toString(), heading + longReport);
@@ -1315,63 +1318,108 @@ TEST_F(ViewportPixelScaleTests, NarrowCanvasKeepsFullAlignmentDetailsOffThePictu
     EXPECT_FALSE(popup->property("visible").toBool());
 }
 
-// The bottom-corner HUD follows the transport's reveal state: an idle playing view keeps the
-// picture clear, the reveal brings the controls back (and re-enables them, releasing focus the
-// same way the empty-screen states do), and a paused session keeps them unconditionally.
-TEST_F(ViewportPixelScaleTests, PlaybackHudFollowsTransportReveal) {
-    setSources({source(1920, 1080)});
+TEST_F(ViewportPixelScaleTests, PausedCanvasToolsRevealOnDemandAndCanStayHidden) {
+    setSources({source(1920, 1080)}, false);
     window_ = std::make_unique<QQuickWindow>();
     window_->resize(800, 600);
     auto* const viewport = qobject_cast<QQuickItem*>(root_.get());
     ASSERT_NE(viewport, nullptr);
     viewport->setParentItem(window_->contentItem());
     window_->show();
+    window_->requestActivate();
     QCoreApplication::processEvents();
-    // Arm the conditional plates the same way the product does: a threshold session shows the
-    // analysis chrome, a hover inside the content shows the pixel readout.
-    root_->setProperty("differenceThresholdEnabled", true);
-    ASSERT_TRUE(QMetaObject::invokeMethod(
-        root_.get(), "handleNavigationMove", Q_ARG(QVariant, 399), Q_ARG(QVariant, 299)));
-    QCoreApplication::processEvents();
-    QQuickItem* const controls[]{
+
+    auto* const readout =
+        root_->findChild<QQuickItem*>(QStringLiteral("viewportPixelReadoutPlate"));
+    auto* const fit = root_->findChild<QQuickItem*>(QStringLiteral("viewportFitButton"));
+    auto* const filter = root_->findChild<QQuickItem*>(QStringLiteral("viewportVideoFilterBadge"));
+    auto* const roi = root_->findChild<QQuickItem*>(QStringLiteral("viewportRoiSelectButton"));
+    QQuickItem* const tools[]{
+        fit,
         badge_,
-        root_->findChild<QQuickItem*>(QStringLiteral("viewportVideoFilterBadge")),
-        root_->findChild<QQuickItem*>(QStringLiteral("viewportViewCommands")),
-        root_->findChild<QQuickItem*>(QStringLiteral("viewportFitButton")),
-        root_->findChild<QQuickItem*>(QStringLiteral("viewportPixelReadoutPlate")),
+        filter,
+        roi,
+        root_->findChild<QQuickItem*>(QStringLiteral("videoPixelGridButton")),
         root_->findChild<QQuickItem*>(QStringLiteral("analysisControlsChrome"))};
-    for (auto* control : controls) {
-        ASSERT_NE(control, nullptr) << "missing HUD control";
+    ASSERT_NE(readout, nullptr);
+    for (const auto* tool : tools) {
+        ASSERT_NE(tool, nullptr);
     }
-    const auto expectVisible = [&](const bool visible) {
-        for (auto* control : controls) {
-            SCOPED_TRACE(control->objectName().toStdString());
-            EXPECT_EQ(control->property("visible").toBool(), visible);
-            if (QStringLiteral("viewportPixelReadoutPlate") != control->objectName() &&
-                QStringLiteral("analysisControlsChrome") != control->objectName()) {
-                EXPECT_EQ(control->property("enabled").toBool(), visible);
-            }
+    const auto expectTools = [&](const bool visible) {
+        for (const auto* tool : tools) {
+            SCOPED_TRACE(tool->objectName().toStdString());
+            EXPECT_EQ(tool->isVisible(), visible);
+            EXPECT_EQ(tool->isEnabled(), visible);
         }
     };
-    // Paused sessions keep the HUD even when the reveal input is stale: the transport keeps
-    // revealActive true while paused, and the viewport does not depend on that promise alone.
-    root_->setProperty("playbackActive", false);
-    root_->setProperty("playbackHudRevealed", false);
-    QCoreApplication::processEvents();
-    expectVisible(true);
-    // Playing with the OSC revealed (pointer activity, or the docked transport): HUD visible.
-    root_->setProperty("playbackActive", true);
-    root_->setProperty("playbackHudRevealed", true);
-    QCoreApplication::processEvents();
-    expectVisible(true);
-    // Playing with the transport hidden by its countdown: the picture stays clear and the
-    // controls are neither visible, enabled nor focus targets.
-    badge_->forceActiveFocus();
-    ASSERT_TRUE(badge_->hasActiveFocus());
-    root_->setProperty("playbackHudRevealed", false);
-    QCoreApplication::processEvents();
-    expectVisible(false);
-    EXPECT_FALSE(badge_->hasActiveFocus());
+    const auto move = [&](const QPointF& position) {
+        QMouseEvent moveEvent{QEvent::MouseMove,
+                              position,
+                              position,
+                              window_->mapToGlobal(position),
+                              Qt::NoButton,
+                              Qt::NoButton,
+                              Qt::NoModifier};
+        QCoreApplication::sendEvent(window_.get(), &moveEvent);
+        QCoreApplication::processEvents();
+    };
+
+    root_->setProperty("currentFrame", 42);
+    root_->setProperty("pixelGridEnabled", true);
+    surface_->setVideoFilterMode(ComparisonSurface::VideoFilterSmooth);
+    surface_->restoreViewport(0.4, 0.6, 2.4, true, 0.125, 0.25, 0.875, 0.75);
+    expectTools(false);
+    move({399, 299});
+    EXPECT_TRUE(readout->isVisible());
+    expectTools(false);
+
+    // Use the visible row's location for the passive wake zone, even while it is hidden.
+    move(fit->mapToScene(fit->boundingRect().center()));
+    expectTools(true);
+    root_->setProperty("canvasMenuOpen", true);
+    move({396, 298});
+    QTest::qWait(1250);
+    expectTools(true);
+    root_->setProperty("canvasMenuOpen", false);
+    QTest::qWait(1250);
+    expectTools(false);
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(root_.get(), "focusCanvasTools"));
+    ASSERT_TRUE(fit->hasActiveFocus());
+    expectTools(true);
+    QTest::qWait(1250);
+    expectTools(true);
+
+    root_->setProperty("canvasToolsHidden", true);
+    move({400, 300});
+    move(fit->mapToScene(fit->boundingRect().center()));
+    ASSERT_TRUE(QMetaObject::invokeMethod(root_.get(), "focusCanvasTools"));
+    expectTools(false);
+    EXPECT_FALSE(readout->isVisible());
+    EXPECT_FALSE(fit->hasActiveFocus());
+    QTest::keyClick(window_.get(), Qt::Key_Tab);
+    EXPECT_FALSE(fit->hasActiveFocus());
+    EXPECT_EQ(root_->property("currentFrame").toInt(), 42);
+    EXPECT_DOUBLE_EQ(surface_->viewScale(), 2.4);
+    EXPECT_DOUBLE_EQ(surface_->viewCenterX(), 0.4);
+    EXPECT_DOUBLE_EQ(surface_->viewCenterY(), 0.6);
+    EXPECT_TRUE(surface_->roiEnabled());
+    EXPECT_DOUBLE_EQ(surface_->roiLeft(), 0.125);
+    EXPECT_DOUBLE_EQ(surface_->roiTop(), 0.25);
+    EXPECT_DOUBLE_EQ(surface_->roiRight(), 0.875);
+    EXPECT_DOUBLE_EQ(surface_->roiBottom(), 0.75);
+    EXPECT_EQ(surface_->videoFilterMode(), ComparisonSurface::VideoFilterSmooth);
+    EXPECT_TRUE(root_->property("pixelGridEnabled").toBool());
+
+    root_->setProperty("canvasToolsHidden", false);
+    move({401, 301});
+    EXPECT_TRUE(readout->isVisible());
+    ASSERT_TRUE(QMetaObject::invokeMethod(root_.get(), "focusCanvasTools"));
+    expectTools(true);
+    clickThroughWindow(filter);
+    EXPECT_EQ(surface_->videoFilterMode(), ComparisonSurface::VideoFilterPixel);
+    clickThroughWindow(roi);
+    EXPECT_TRUE(root_->property("roiSelectMode").toBool());
 }
 
 // I02: the wheel zoom must stay centred on the pointer, not on the viewport - the focus point

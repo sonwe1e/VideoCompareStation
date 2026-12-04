@@ -125,6 +125,61 @@ TEST(MainQmlContractTests, ImageEditModeCropsAWorkingCopyAndKeepsTheOriginal) {
     EXPECT_EQ(harness.imageReview.rawImageForSlot(ImageReviewController::PrimarySlot).size(),
               QSize(64, 48));
 
+    // The visible plate, the ribbon's last action and the stage each have their own edge.
+    auto* const plate = workspace->findChild<QQuickItem*>(QStringLiteral("imageCommandPanel"));
+    auto* const editBar = workspace->findChild<QQuickItem*>(QStringLiteral("imageEditBarHost"));
+    auto* const editRow = workspace->findChild<QQuickItem*>(QStringLiteral("imageEditRow"));
+    auto* const params = workspace->findChild<QQuickItem*>(QStringLiteral("imageEditParamsRow"));
+    auto* const stage = workspace->findChild<QQuickItem*>(QStringLiteral("imageStage"));
+    ASSERT_NE(plate, nullptr);
+    ASSERT_NE(editBar, nullptr);
+    ASSERT_NE(editRow, nullptr);
+    ASSERT_NE(params, nullptr);
+    ASSERT_NE(stage, nullptr);
+    workspace->setProperty("imagePanelDrawerOpen", false);
+    const QSize previousSize = harness.window->size();
+    // At high DPR the native screen can be shorter than the breakpoint. The matrix still
+    // checks the visible plate at the actual client size in those configurations.
+    QList<QSize> sizes{previousSize};
+    const auto available = harness.window->screen()->availableGeometry().size();
+    const auto frame = harness.window->frameMargins();
+    if (available.width() - frame.left() - frame.right() >= 960 &&
+        available.height() - frame.top() - frame.bottom() >= 681) {
+        sizes.append({QSize{960, 679}, QSize{960, 680}, QSize{960, 681}});
+    }
+    for (const QSize& size : sizes) {
+        SCOPED_TRACE(QStringLiteral("%1x%2").arg(size.width()).arg(size.height()).toStdString());
+        harness.window->resize(size);
+        ASSERT_TRUE(harness.waitUntil([&] { return harness.window->size() == size; }));
+        static_cast<void>(harness.window->grabWindow());
+        harness.settle();
+        EXPECT_EQ(workspace->property("compactChrome").toBool(), size.height() <= 680);
+        const QRectF hostRect = editBar->mapRectToScene(editBar->boundingRect());
+        const QRectF plateRect = plate->mapRectToScene(plate->boundingRect());
+        const QRectF stageRect = stage->mapRectToScene(stage->boundingRect());
+        qreal lastBottom = hostRect.top();
+        for (auto* row : {editRow, params}) {
+            if (!row->isVisible()) {
+                continue;
+            }
+            EXPECT_NEAR(row->mapToScene(QPointF{}).x(), stageRect.left(), 0.5);
+            for (auto* item : row->childItems()) {
+                if (!item->isVisible() || item->width() <= 0 || item->height() <= 0) {
+                    continue;
+                }
+                const QRectF rect = item->mapRectToScene(item->boundingRect());
+                EXPECT_TRUE(plateRect.contains(rect)) << item->objectName().toStdString();
+                EXPECT_GE(rect.top(), hostRect.top() + 4.0);
+                lastBottom = std::max(lastBottom, rect.bottom());
+            }
+        }
+        EXPECT_NEAR(hostRect.bottom() - lastBottom, 4.0, 0.5);
+        EXPECT_NEAR(plateRect.bottom(), hostRect.bottom(), 0.5);
+        EXPECT_NEAR(stageRect.top() - plateRect.bottom(), 4.0, 0.5);
+    }
+    harness.window->resize(previousSize);
+    harness.settle();
+
     // Undo/redo walk the crop while the original keeps its pixels.
     ASSERT_TRUE(QMetaObject::invokeMethod(undoButton, "clicked"));
     harness.settle();
@@ -271,6 +326,67 @@ TEST(MainQmlContractTests, ImageCropOverlayHandlesAndActionButtons) {
     harness.settle();
     EXPECT_TRUE(workspace->property("cropSelection").toMap().isEmpty());
     EXPECT_FALSE(cropOverlay->isVisible());
+
+    const QSize previousSize = harness.window->size();
+    harness.window->resize(960, 640);
+    static_cast<void>(harness.window->grabWindow());
+    harness.settle();
+    ASSERT_FALSE(workspace->property("imagePanelDocked").toBool());
+    auto* const paramsPanel = workspace->findChild<QQuickItem*>(QStringLiteral("imageParamsPanel"));
+    auto* const interactions =
+        viewport->findChild<QQuickItem*>(QStringLiteral("cropInteractionArea-2"));
+    ASSERT_NE(paramsPanel, nullptr);
+    ASSERT_NE(interactions, nullptr);
+    for (const bool drawerOpen : {false, true}) {
+        SCOPED_TRACE(drawerOpen);
+        workspace->setProperty("imagePanelDrawerOpen", drawerOpen);
+        harness.settle();
+        ASSERT_EQ(paramsPanel->isVisible(), drawerOpen);
+        for (const int x : {0, 32}) {
+            for (const int y : {0, 24}) {
+                const QString corner = (y == 0 ? QStringLiteral("t") : QStringLiteral("b")) +
+                                       (x == 0 ? QStringLiteral("l") : QStringLiteral("r"));
+                SCOPED_TRACE(corner.toStdString());
+                workspace->setProperty("cropSelection",
+                                       QVariantMap{{QStringLiteral("x"), x},
+                                                   {QStringLiteral("y"), y},
+                                                   {QStringLiteral("width"), 32},
+                                                   {QStringLiteral("height"), 24}});
+                static_cast<void>(harness.window->grabWindow());
+                harness.settle();
+
+                QRectF available = viewport->boundingRect();
+                if (drawerOpen) {
+                    available.setRight(paramsPanel->mapToItem(viewport, QPointF{}).x());
+                }
+                const auto plate =
+                    cropActionBar->mapRectToItem(viewport, cropActionBar->boundingRect());
+                EXPECT_TRUE(available.adjusted(7.5, 7.5, -7.5, -7.5).contains(plate));
+                for (auto* button : {floatingCancel, floatingApply}) {
+                    EXPECT_TRUE(
+                        plate.adjusted(7.5, 3.5, -7.5, -3.5)
+                            .contains(button->mapRectToItem(viewport, button->boundingRect())));
+                }
+                auto* const handle = viewport->findChild<QQuickItem*>(
+                    QStringLiteral("imageCropHandle-%1-2").arg(corner));
+                ASSERT_NE(handle, nullptr);
+                const auto exposedHandle =
+                    available.intersected(handle->mapRectToItem(viewport, handle->boundingRect()));
+                if (!exposedHandle.isEmpty()) {
+                    EXPECT_FALSE(plate.intersects(exposedHandle));
+                    const auto position = viewport->mapToScene(exposedHandle.center());
+                    sendMouseMove(*harness.window, position);
+                    sendMousePress(*harness.window, position);
+                    EXPECT_EQ(interactions->property("currentMode").toString(), corner);
+                    sendMouseRelease(*harness.window, position);
+                }
+            }
+        }
+    }
+    workspace->setProperty("imagePanelDrawerOpen", false);
+    harness.window->resize(previousSize);
+    static_cast<void>(harness.window->grabWindow());
+    harness.settle();
 
     // Re-create crop selection
     viewport->setProperty("cropStart", QPointF{preview->x() + 4 * scale, preview->y() + 4 * scale});

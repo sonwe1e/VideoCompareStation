@@ -262,7 +262,7 @@ Item {
     // can drive the playhead, the frame counter and the timecode from the preview frame
     // instead of the last committed one while the pointer is down.
     readonly property bool scrubbing: tracks.dragging
-    readonly property bool controlsEnabled: control.docked || control.controllerState === 0 || control.revealActive
+    readonly property bool controlsEnabled: control.controllerState !== 2 && (control.docked || control.controllerState === 0 || !control.playing || control.revealActive)
     // A 680 px threshold keeps the compact tier stable near the nominal 640 px height
     // across frame rounding. Standalone QML tests can set the property directly.
     // See docs/engineering/ui-layout.md for the shared window and layout contract.
@@ -274,7 +274,8 @@ Item {
     // Compact readouts share the range row only when its actual remaining width can hold
     // them. Expanded range actions or longer numbers can move the readout to its own line.
     readonly property real compactReadoutWidth: compactCountersWidth(Theme.spaceMain)
-    readonly property bool readoutOverlay: control.compactChrome && !transport.rangeRowWrapped && panel.width >= transport.rangeRowRight + Theme.spaceMain + compactReadoutWidth + Theme.spaceMain
+    readonly property real compactReadoutRightMargin: control.docked ? Theme.spaceMain : panel.contentSideMargin
+    readonly property bool readoutOverlay: control.compactChrome && !transport.rangeRowWrapped && panel.width - compactReadoutRightMargin >= transport.x + transport.rangeRowRight + Theme.spaceMain + compactReadoutWidth
     // UX-13 S1: forwards the compact range-row toggle so hosts and the QML suite reach the
     // summary chip's state without digging into the transport bar.
     property alias rangeExpandedCompact: transport.rangeExpandedCompact
@@ -299,11 +300,7 @@ Item {
     signal nextGeneratedFrameRequested
 
     objectName: "transport"
-    // The trailing gap is the main step, so the transport sits under the timeline the same way
-    // it does inside the panel instead of hugging the panel edge.
-    // Compact tier keeps the metrics lane hidden. The info line joins the range row when
-    // it fits, otherwise it stays above the timeline; the 13 px clearance guards the thumb.
-    height: control.compactChrome ? Theme.spaceMicro + (statusText.visible ? statusText.height + Theme.spaceMicro : 0) + (!control.readoutOverlay ? readout.height + Theme.spaceMicro : 0) + tracks.height + 13 + transport.implicitHeight + Theme.spaceMicro : Math.max(0, tracks.y) + tracks.height + 13 + transport.implicitHeight + Theme.spaceMain
+    height: Math.max(0, transport.y) + transport.implicitHeight + panel.contentBottomMargin + panel.anchors.bottomMargin
     visible: controllerState !== 2
 
     onPointerInsidePanelChanged: {
@@ -453,10 +450,8 @@ Item {
         id: panel
 
         objectName: "oscPanel"
-        // The panel fills the control; the control's height is content-driven (see `height` binding
-        // below) so the timeline playhead thumb always clears the TransportBar. The TransportBar
-        // anchors to the tracks (the content above it), NOT the panel bottom — anchoring it to the
-        // panel would create a bottom-to-bottom binding loop.
+        readonly property real contentSideMargin: Theme.spaceSection
+        readonly property real contentBottomMargin: control.docked && control.compactChrome ? Theme.spaceMicro : Theme.spaceMain
         anchors {
             top: parent.top
             bottom: parent.bottom
@@ -464,7 +459,7 @@ Item {
             right: parent.right
             leftMargin: control.docked ? 0 : Math.max(16, (control.width - 920) / 2)
             rightMargin: control.docked ? 0 : Math.max(16, (control.width - 920) / 2)
-            bottomMargin: control.docked ? 0 : 8
+            bottomMargin: control.docked ? 0 : Theme.spaceMain
         }
         radius: control.docked ? 0 : Theme.radiusCard
         opacity: control.controlsEnabled ? 1.0 : 0.0
@@ -520,12 +515,12 @@ Item {
             implicitHeight: Math.max(leftCluster.height, rightCluster.height)
             // Wide: the row spans the panel so the clusters sit on its edges. The compact
             // overlay keeps the content width, because its left margin right-aligns the line.
-            width: control.readoutOverlay ? implicitWidth : Math.max(0, parent.width - 32)
+            width: control.readoutOverlay ? implicitWidth : Math.max(0, parent.width - 2 * panel.contentSideMargin)
             height: implicitHeight
             anchors {
                 top: control.readoutOverlay ? transport.top : parent.top
                 left: parent.left
-                leftMargin: control.readoutOverlay ? parent.width - Theme.spaceMain - width : 16
+                leftMargin: control.readoutOverlay ? parent.width - control.compactReadoutRightMargin - width : panel.contentSideMargin
                 topMargin: control.readoutOverlay ? transport.rangeRowCenterY - Math.round(height / 2) : (control.compactChrome ? Theme.spaceMicro : 8)
             }
 
@@ -573,7 +568,7 @@ Item {
                     font.pixelSize: Theme.fontSecondary
                     // Elide long filenames instead of overflowing the panel edge (the panel has
                     // no clip); the hover tooltip carries the full name.
-                    width: Math.min(implicitWidth, 180, control.compactChrome ? Math.max(0, panel.width - 32 - readout.clusterGap - control.compactCountersWidth(readout.clusterGap)) : 180)
+                    width: Math.min(implicitWidth, 180, control.compactChrome ? Math.max(0, panel.width - 2 * panel.contentSideMargin - readout.clusterGap - control.compactCountersWidth(readout.clusterGap)) : 180)
                     elide: Text.ElideRight
                     anchors.verticalCenter: parent.verticalCenter
 
@@ -1003,23 +998,19 @@ Item {
         }
 
         TransportBar {
-            // Local id `transport` so the control's `height: transport.bottom + 5` always resolves to
-            // THIS TransportBar, independent of the id the PlayerOsc instance is given at its
-            // instantiation site (e.g. `id: osc` in the unit test vs `id: transport` in Main.qml).
             id: transport
             objectName: "transportBar"
             compact: true
             compactChrome: control.compactChrome
-            // Anchored to the tracks (the content above it), NOT the panel bottom — anchoring to the
-            // panel bottom would form a bottom-to-bottom binding loop with the control's height. The
-            // 13 px top margin clears the playhead thumb, which extends ~6 px below the tracks box.
-            // All transport rows share the panel width and centre, including the permanent
-            // range row and the optional adjacent-frame strip.
+            compactLeadingInset: control.docked ? Theme.spaceSection : 0
+            // The panel height follows this row stack. The top gap clears the playhead thumb.
             anchors {
                 top: tracks.bottom
                 topMargin: 13
                 left: parent.left
+                leftMargin: control.docked ? 0 : panel.contentSideMargin
                 right: parent.right
+                rightMargin: anchors.leftMargin
             }
             canFirst: control.canFirst
             canPrevious: control.canPrevious

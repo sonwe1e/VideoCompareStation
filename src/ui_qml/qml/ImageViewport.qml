@@ -7,8 +7,6 @@ import "FocusRing.js" as FocusRing
 
 // One A/B/diff picture pane of the image workspace: the fit/true-size image, the source and
 // difference identity plates, the marquee and crop overlays, and the hover/probe readout.
-// Extracted from ImageWorkspace.qml; the `workspace` pointer replaces the workspace root id
-// and `commandHud` replaces the one stage-local id the crop bar used to read.
 Item {
     id: viewport
 
@@ -17,10 +15,7 @@ Item {
     // Untyped like ImageWorkspaceShortcuts' `workspace`: naming the type would make the two
     // components type-cyclic.
     required property var workspace
-    // The stage's floating view-command HUD. The crop action bar keeps itself above it so
-    // the bar's left chips never disappear under the HUD.
-    required property Item commandHud
-
+    property real cropToolbarRightInset: 0
     required property int slot
     property string imageUrl: ""
     property string label: ""
@@ -495,6 +490,7 @@ Item {
 
         readonly property bool hasSelection: viewport.workspace.cropSelection !== null
         readonly property bool isDraggingNew: viewport.cropActive
+        readonly property real handleHitRadius: 16
         readonly property real imgScale: (previewImage && previewImage.sourceSize.width > 0) ? (previewImage.width / previewImage.sourceSize.width) : 1
         readonly property real imgLeft: previewImage ? previewImage.x : 0
         readonly property real imgTop: previewImage ? previewImage.y : 0
@@ -794,7 +790,7 @@ Item {
                 const bh = cropOverlay.boxHeight;
                 const brx = bx + bw;
                 const bby = by + bh;
-                const tol = 16;
+                const tol = cropOverlay.handleHitRadius;
 
                 // 4 corners
                 if (Math.hypot(mx - bx, my - by) <= tol)
@@ -976,325 +972,369 @@ Item {
             }
         }
 
-        // Floating Mini Action Bar
         Rectangle {
             id: cropActionBar
+
             objectName: "imageCropActionBar-" + viewport.slot
+            readonly property bool cropMode: viewport.workspace.editTool === "crop"
+            readonly property real edgeMargin: Theme.spaceMain
+            readonly property real horizontalPadding: Theme.spaceMain
+            readonly property real verticalPadding: Theme.spaceMicro
+            readonly property real availableWidth: viewport.width - viewport.cropToolbarRightInset
+            readonly property real availableContentWidth: Math.max(0, availableWidth - 2 * (edgeMargin + horizontalPadding))
+            readonly property var ratios: [
+                {
+                    "label": qsTr("自由"),
+                    "value": 0,
+                    "name": "imageCropRatioFree"
+                },
+                {
+                    "label": qsTr("1:1"),
+                    "value": 1,
+                    "name": "imageCropRatioOneOne"
+                },
+                {
+                    "label": qsTr("16:9"),
+                    "value": 16 / 9,
+                    "name": "imageCropRatioSixteenNine"
+                },
+                {
+                    "label": qsTr("4:3"),
+                    "value": 4 / 3,
+                    "name": "imageCropRatioFourThree"
+                }
+            ]
+            readonly property int ratioIndex: Math.max(0, ratios.findIndex(option => Math.abs(viewport.workspace.cropRatioLock - option.value) < 0.0001))
+            // Measure the labels as rendered, including the fallback font for 自由.
+            readonly property real ratioButtonWidth: {
+                let widest = 0;
+                for (let i = 0; i < ratioButtons.count; ++i)
+                    widest = Math.max(widest, ratioButtons.itemAt(i)?.implicitWidth ?? 0);
+                return widest;
+            }
+            readonly property real allRatiosWidth: ratios.length * ratioButtonWidth + (ratios.length - 1) * Theme.spaceMain
+            readonly property real widthWithoutRatios: cropSizeLabel.implicitWidth + cropActions.implicitWidth + cropControls.spacing + (cropMode ? cropSizeInputs.implicitWidth + 2 * cropControls.spacing : 0)
+            readonly property bool useRatioSelector: cropMode && widthWithoutRatios + allRatiosWidth > availableContentWidth
+
             visible: cropOverlay.hasSelection && !cropOverlay.isDraggingNew && cropBoxItem.visible
             z: 40
-            // The bar's inner controls carry the 32 px hit-area minimum; the plate
-            // keeps a 2 px breathing margin above and below them.
-            implicitHeight: 36
-            implicitWidth: cropActionRow.implicitWidth + 16
+            implicitWidth: 2 * horizontalPadding + Math.min(availableContentWidth, widthWithoutRatios + (cropMode ? ratioControls.width : 0))
+            implicitHeight: cropControls.implicitHeight + 2 * verticalPadding
             radius: Theme.radiusMedium
             color: Theme.raisedPanel
             border.width: 1
             border.color: Theme.controlBorder
 
-            x: Math.max(8, Math.min(viewport.width - width - 8, cropBoxItem.x + cropBoxItem.width - width))
-            // Prefer the space below the box, fall back to the box's bottom edge,
-            // then clamp inside the viewport AND above the bottom-left view-command
-            // HUD. The bar and the HUD float on the canvas floor in the same
-            // vertical frame, and an overlap puts the HUD's buttons (a later stage
-            // sibling with higher z) on top of the bar's left chips, where clicks
-            // can never reach them; a zoomed or panned crop can additionally put
-            // the box itself beyond the visible canvas, so an unclamped fallback
-            // would strand the bar outside the clipped viewport entirely.
-            y: {
-                const belowY = cropBoxItem.y + cropBoxItem.height + 8;
-                const aboveY = cropBoxItem.y + cropBoxItem.height - height - 8;
-                const preferredY = (belowY + height <= viewport.height - 8) ? belowY : aboveY;
-                const floorY = viewport.height - height - 8;
-                const maxY = viewport.commandHud.visible ? Math.min(floorY, viewport.commandHud.y - height - 8) : floorY;
-                return Math.max(8, Math.min(maxY, preferredY));
+            // The viewport ends above the docked view commands. Leave the handle hit areas
+            // clear when the bar fits below, above, or beside the selection.
+            readonly property point position: {
+                const maxX = Math.max(edgeMargin, availableWidth - width - edgeMargin);
+                const maxY = Math.max(edgeMargin, viewport.height - height - edgeMargin);
+                const right = cropBoxItem.x + cropBoxItem.width;
+                const bottom = cropBoxItem.y + cropBoxItem.height;
+                const clearance = cropOverlay.handleHitRadius;
+                const below = bottom + clearance;
+                const above = cropBoxItem.y - height - clearance;
+                const alignedX = Math.max(edgeMargin, Math.min(maxX, right - width));
+                if (below <= maxY)
+                    return Qt.point(alignedX, Math.max(edgeMargin, below));
+                if (above >= edgeMargin)
+                    return Qt.point(alignedX, Math.min(maxY, above));
+
+                const alignedY = Math.max(edgeMargin, Math.min(maxY, bottom - height));
+                if (right + clearance <= maxX)
+                    return Qt.point(Math.max(edgeMargin, right + clearance), alignedY);
+                if (cropBoxItem.x - width - clearance >= edgeMargin)
+                    return Qt.point(Math.min(maxX, cropBoxItem.x - width - clearance), alignedY);
+
+                // A selection that fills the canvas needs an inset placement.
+                return Qt.point(alignedX, Math.max(edgeMargin, Math.min(maxY, bottom - height - clearance)));
+            }
+            x: position.x
+            y: position.y
+
+            function selectRatio(index) {
+                const ratio = ratios[index].value;
+                viewport.workspace.cropRatioLock = ratio;
+                if (ratio > 0)
+                    viewport.workspace.applyCropRatioToSelection();
             }
 
-            Row {
-                id: cropActionRow
-                anchors.centerIn: parent
+            Flow {
+                id: cropControls
+
+                x: cropActionBar.horizontalPadding
+                y: cropActionBar.verticalPadding
+                width: Math.max(0, parent.width - 2 * x)
                 spacing: Theme.spaceMain
 
                 Text {
                     id: cropSizeLabel
+
                     objectName: "imageCropDimensionText-" + viewport.slot
                     text: viewport.workspace.cropSelection ? qsTr("%1 × %2 px").arg(viewport.workspace.cropSelection.width).arg(viewport.workspace.cropSelection.height) : ""
                     color: Theme.secondaryText
                     font.pixelSize: Theme.fontCaption
                     font.family: Theme.fontFamilyMono
                     font.weight: Font.DemiBold
-                    anchors.verticalCenter: parent.verticalCenter
+                    height: Theme.hitAreaMinimum
+                    verticalAlignment: Text.AlignVCenter
                 }
 
-                Rectangle {
-                    width: 1
-                    height: 14
-                    color: Theme.border
-                    anchors.verticalCenter: parent.verticalCenter
-                }
+                Item {
+                    id: ratioControls
 
-                // Aspect chips: picking a ratio reshapes the current selection in place
-                // and constrains handle drags; 自由 releases the lock.
-                ReviewActionButton {
-                    objectName: "imageCropRatioFree"
-                    visible: viewport.workspace.editTool === "crop"
-                    checkable: true
-                    checked: !(viewport.workspace.cropRatioLock > 0)
-                    mirrorsState: true
-                    implicitHeight: Theme.hitAreaMinimum
-                    leftPadding: 8
-                    rightPadding: 8
-                    text: qsTr("自由")
-                    onClicked: viewport.workspace.cropRatioLock = 0
-                }
-                ReviewActionButton {
-                    objectName: "imageCropRatioOneOne"
-                    visible: viewport.workspace.editTool === "crop"
-                    checkable: true
-                    checked: viewport.workspace.cropRatioLock > 0 && Math.abs(viewport.workspace.cropRatioLock - 1) < 0.0001
-                    mirrorsState: true
-                    implicitHeight: Theme.hitAreaMinimum
-                    leftPadding: 8
-                    rightPadding: 8
-                    text: qsTr("1:1")
-                    onClicked: {
-                        viewport.workspace.cropRatioLock = 1;
-                        viewport.workspace.applyCropRatioToSelection();
-                    }
-                }
-                ReviewActionButton {
-                    objectName: "imageCropRatioSixteenNine"
-                    visible: viewport.workspace.editTool === "crop"
-                    checkable: true
-                    checked: viewport.workspace.cropRatioLock > 0 && Math.abs(viewport.workspace.cropRatioLock - 16 / 9) < 0.0001
-                    mirrorsState: true
-                    implicitHeight: Theme.hitAreaMinimum
-                    leftPadding: 8
-                    rightPadding: 8
-                    text: qsTr("16:9")
-                    onClicked: {
-                        viewport.workspace.cropRatioLock = 16 / 9;
-                        viewport.workspace.applyCropRatioToSelection();
-                    }
-                }
-                ReviewActionButton {
-                    objectName: "imageCropRatioFourThree"
-                    visible: viewport.workspace.editTool === "crop"
-                    checkable: true
-                    checked: viewport.workspace.cropRatioLock > 0 && Math.abs(viewport.workspace.cropRatioLock - 4 / 3) < 0.0001
-                    mirrorsState: true
-                    implicitHeight: Theme.hitAreaMinimum
-                    leftPadding: 8
-                    rightPadding: 8
-                    text: qsTr("4:3")
-                    onClicked: {
-                        viewport.workspace.cropRatioLock = 4 / 3;
-                        viewport.workspace.applyCropRatioToSelection();
-                    }
-                }
+                    visible: cropActionBar.cropMode
+                    width: cropActionBar.useRatioSelector ? ratioSelector.width : cropActionBar.allRatiosWidth
+                    height: Theme.hitAreaMinimum
 
-                // Direct size entry: the edited side leads, the ratio pushes the other
-                // side, and both clamp inside the image bounds.
-                Text {
-                    visible: viewport.workspace.editTool === "crop"
-                    text: qsTr("宽")
-                    color: Theme.mutedText
-                    font.pixelSize: Theme.fontCaption
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                TextField {
-                    id: cropWidthField
+                    Row {
+                        visible: !cropActionBar.useRatioSelector
+                        spacing: Theme.spaceMain
 
-                    objectName: "imageCropWidthField"
-                    visible: viewport.workspace.editTool === "crop"
-                    width: 54
-                    height: 24
-                    font.pixelSize: Theme.fontCaption
-                    horizontalAlignment: TextInput.AlignHCenter
-                    inputMethodHints: Qt.ImhDigitsOnly
-                    validator: IntValidator {
-                        bottom: 1
-                        top: viewport.workspace.imageEdit ? viewport.workspace.imageEdit.imageWidth : 1
-                    }
-                    text: viewport.workspace.cropSelection ? viewport.workspace.cropSelection.width : ""
-                    onEditingFinished: {
-                        viewport.workspace.applyCropSizeFromField("width", text);
-                        text = Qt.binding(() => viewport.workspace.cropSelection ? viewport.workspace.cropSelection.width : "");
-                    }
-                    anchors.verticalCenter: parent.verticalCenter
+                        Repeater {
+                            id: ratioButtons
 
-                    background: Rectangle {
-                        radius: Theme.radiusMicro
-                        color: Theme.control
-                        // DS-01: the U12 keyboard-only ring through the shared predicate.
-                        border.width: FocusRing.keyboardFocusRing(cropWidthField) ? 2 : 1
-                        border.color: FocusRing.keyboardFocusRing(cropWidthField) ? Theme.focus : Theme.controlBorder
-                    }
-                }
-                Text {
-                    visible: viewport.workspace.editTool === "crop"
-                    text: "×"
-                    color: Theme.mutedText
-                    font.pixelSize: Theme.fontCaption
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                TextField {
-                    id: cropHeightField
+                            model: cropActionBar.ratios
 
-                    objectName: "imageCropHeightField"
-                    visible: viewport.workspace.editTool === "crop"
-                    width: 54
-                    height: 24
-                    font.pixelSize: Theme.fontCaption
-                    horizontalAlignment: TextInput.AlignHCenter
-                    inputMethodHints: Qt.ImhDigitsOnly
-                    validator: IntValidator {
-                        bottom: 1
-                        top: viewport.workspace.imageEdit ? viewport.workspace.imageEdit.imageHeight : 1
-                    }
-                    text: viewport.workspace.cropSelection ? viewport.workspace.cropSelection.height : ""
-                    onEditingFinished: {
-                        viewport.workspace.applyCropSizeFromField("height", text);
-                        text = Qt.binding(() => viewport.workspace.cropSelection ? viewport.workspace.cropSelection.height : "");
-                    }
-                    anchors.verticalCenter: parent.verticalCenter
+                            ReviewActionButton {
+                                required property int index
+                                required property var modelData
 
-                    background: Rectangle {
-                        radius: Theme.radiusMicro
-                        color: Theme.control
-                        // DS-01: same U12 keyboard-only ring as the width field beside it.
-                        border.width: FocusRing.keyboardFocusRing(cropHeightField) ? 2 : 1
-                        border.color: FocusRing.keyboardFocusRing(cropHeightField) ? Theme.focus : Theme.controlBorder
-                    }
-                }
-
-                Rectangle {
-                    width: 1
-                    height: 14
-                    color: Theme.border
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-
-                // IMG-P2-d: the crop Apply/Cancel plates were pointer-only - the pointer
-                // and the global Enter/Esc reached them, but a Tab user could not and a
-                // screen reader got no role or name. Each now declares the same contract as
-                // TransportBar's RangeChip: its own tab stop, role/name/activation keys,
-                // and the 2 px Theme.focus ring. The hover MouseArea never takes focus, so
-                // `activeFocus` can only arrive through Tab (FocusRing.js rule) and a
-                // pointer click cannot leave a stale ring behind.
-                Rectangle {
-                    id: cancelBtn
-                    objectName: "imageCropCancelButton-" + viewport.slot
-                    signal clicked
-
-                    activeFocusOnTab: true
-                    Accessible.focusable: true
-                    Accessible.role: Accessible.Button
-                    // The drawn label is the name, so the two cannot drift apart.
-                    Accessible.name: cancelText.text
-                    Accessible.onPressAction: cancelBtn.clicked()
-
-                    Keys.onPressed: event => {
-                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-                            event.accepted = true;
-                            cancelBtn.clicked();
+                                objectName: modelData.name
+                                text: modelData.label
+                                checkable: true
+                                checked: cropActionBar.ratioIndex === index
+                                mirrorsState: true
+                                implicitWidth: Math.ceil(contentItem.implicitWidth) + leftPadding + rightPadding
+                                width: cropActionBar.ratioButtonWidth
+                                height: Theme.hitAreaMinimum
+                                leftPadding: Theme.spaceMain
+                                rightPadding: Theme.spaceMain
+                                onClicked: cropActionBar.selectRatio(index)
+                            }
                         }
                     }
-                    onClicked: {
-                        viewport.workspace.cropSelection = null;
-                        viewport.workspace.forceActiveFocus();
-                    }
-                    // The pair shares one horizontal inset; the two plates differ only by label.
-                    implicitWidth: cancelText.implicitWidth + Theme.spaceSection
-                    implicitHeight: Theme.hitAreaMinimum
-                    radius: Theme.radiusSmall
-                    color: cancelMouse.pressed ? Theme.fluentPressed : (cancelMouse.containsMouse ? Theme.fluentHover : "transparent")
-                    border.color: cancelMouse.containsMouse ? Theme.borderHover : Theme.border
-                    border.width: 1
-                    anchors.verticalCenter: parent.verticalCenter
 
-                    Text {
-                        id: cancelText
-                        anchors.centerIn: parent
-                        text: qsTr("取消")
-                        color: cancelMouse.containsMouse ? Theme.primaryText : Theme.secondaryText
-                        font.pixelSize: Theme.fontCaption
-                    }
-                    MouseArea {
-                        id: cancelMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: cancelBtn.clicked()
-                    }
-                    // 2 px keyboard ring, same rule as ReviewActionButton/RangeChip.
-                    Rectangle {
-                        objectName: "imageCropCancelFocusRing-" + viewport.slot
-                        anchors.fill: parent
-                        anchors.margins: -2
-                        radius: cancelBtn.radius + 2
-                        color: "transparent"
-                        border.width: 2
-                        border.color: Theme.focus
-                        visible: cancelBtn.activeFocus
+                    ToolbarCombo {
+                        id: ratioSelector
+
+                        objectName: "imageCropRatioSelector"
+                        visible: cropActionBar.useRatioSelector
+                        width: cropActionBar.ratioButtonWidth - 2 * Theme.spaceMain + leftPadding + rightPadding
+                        height: Theme.hitAreaMinimum
+                        font.pixelSize: Theme.fontBody
+                        model: cropActionBar.ratios
+                        textRole: "label"
+                        currentIndex: cropActionBar.ratioIndex
+                        Accessible.name: qsTr("裁剪比例")
+                        onActivated: index => cropActionBar.selectRatio(index)
+                        onVisibleChanged: {
+                            if (!visible)
+                                popup.close();
+                        }
                     }
                 }
 
-                Rectangle {
-                    id: applyBtn
-                    objectName: "imageCropApplyButton-" + viewport.slot
-                    signal clicked
+                // Direct size entry works in image pixels. With a lock, the edited side leads.
+                Row {
+                    id: cropSizeInputs
 
-                    activeFocusOnTab: true
-                    Accessible.focusable: true
-                    Accessible.role: Accessible.Button
-                    // The label already names the armed tool (crop/mosaic/smart select),
-                    // so the accessible name follows it instead of a second copy.
-                    Accessible.name: applyText.text
-                    Accessible.onPressAction: applyBtn.clicked()
-
-                    Keys.onPressed: event => {
-                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-                            event.accepted = true;
-                            applyBtn.clicked();
-                        }
-                    }
-                    onClicked: {
-                        viewport.workspace.applyCropSelection();
-                        viewport.workspace.forceActiveFocus();
-                    }
-                    implicitWidth: applyText.implicitWidth + Theme.spaceSection
-                    implicitHeight: Theme.hitAreaMinimum
-                    radius: Theme.radiusSmall
-                    color: applyMouse.pressed ? Theme.accentPressed : (applyMouse.containsMouse ? Theme.accentHover : Theme.accentFill)
-                    border.color: Theme.accent
-                    border.width: 1
-                    anchors.verticalCenter: parent.verticalCenter
+                    visible: cropActionBar.cropMode
+                    height: Theme.hitAreaMinimum
+                    spacing: Theme.spaceMicro
 
                     Text {
-                        id: applyText
-                        anchors.centerIn: parent
-                        text: viewport.workspace.editTool === "mosaic" ? qsTr("应用马赛克") : (viewport.workspace.editTool === "smart_select" ? qsTr("智能抠出目标") : qsTr("应用裁剪"))
-                        color: Theme.inverseText
+                        text: qsTr("宽")
+                        color: Theme.mutedText
                         font.pixelSize: Theme.fontCaption
-                        font.weight: Font.DemiBold
+                        anchors.verticalCenter: parent.verticalCenter
                     }
-                    MouseArea {
-                        id: applyMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: applyBtn.clicked()
+                    TextField {
+                        id: cropWidthField
+
+                        objectName: "imageCropWidthField"
+                        width: 54
+                        height: 24
+                        font.pixelSize: Theme.fontCaption
+                        horizontalAlignment: TextInput.AlignHCenter
+                        inputMethodHints: Qt.ImhDigitsOnly
+                        validator: IntValidator {
+                            bottom: 1
+                            top: viewport.workspace.imageEdit ? viewport.workspace.imageEdit.imageWidth : 1
+                        }
+                        text: viewport.workspace.cropSelection ? viewport.workspace.cropSelection.width : ""
+                        onEditingFinished: {
+                            viewport.workspace.applyCropSizeFromField("width", text);
+                            text = Qt.binding(() => viewport.workspace.cropSelection ? viewport.workspace.cropSelection.width : "");
+                        }
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        background: Rectangle {
+                            radius: Theme.radiusMicro
+                            color: Theme.control
+                            // DS-01: the U12 keyboard-only ring through the shared predicate.
+                            border.width: FocusRing.keyboardFocusRing(cropWidthField) ? 2 : 1
+                            border.color: FocusRing.keyboardFocusRing(cropWidthField) ? Theme.focus : Theme.controlBorder
+                        }
                     }
-                    // 2 px keyboard ring, same rule as ReviewActionButton/RangeChip.
+                    Text {
+                        text: "×"
+                        color: Theme.mutedText
+                        font.pixelSize: Theme.fontCaption
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    TextField {
+                        id: cropHeightField
+
+                        objectName: "imageCropHeightField"
+                        width: 54
+                        height: 24
+                        font.pixelSize: Theme.fontCaption
+                        horizontalAlignment: TextInput.AlignHCenter
+                        inputMethodHints: Qt.ImhDigitsOnly
+                        validator: IntValidator {
+                            bottom: 1
+                            top: viewport.workspace.imageEdit ? viewport.workspace.imageEdit.imageHeight : 1
+                        }
+                        text: viewport.workspace.cropSelection ? viewport.workspace.cropSelection.height : ""
+                        onEditingFinished: {
+                            viewport.workspace.applyCropSizeFromField("height", text);
+                            text = Qt.binding(() => viewport.workspace.cropSelection ? viewport.workspace.cropSelection.height : "");
+                        }
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        background: Rectangle {
+                            radius: Theme.radiusMicro
+                            color: Theme.control
+                            // DS-01: same U12 keyboard-only ring as the width field beside it.
+                            border.width: FocusRing.keyboardFocusRing(cropHeightField) ? 2 : 1
+                            border.color: FocusRing.keyboardFocusRing(cropHeightField) ? Theme.focus : Theme.controlBorder
+                        }
+                    }
+                }
+
+                Row {
+                    id: cropActions
+
+                    spacing: Theme.spaceMain
+                    height: Theme.hitAreaMinimum
+
                     Rectangle {
-                        objectName: "imageCropApplyFocusRing-" + viewport.slot
-                        anchors.fill: parent
-                        anchors.margins: -2
-                        radius: applyBtn.radius + 2
-                        color: "transparent"
-                        border.width: 2
-                        border.color: Theme.focus
-                        visible: applyBtn.activeFocus
+                        id: cancelBtn
+                        objectName: "imageCropCancelButton-" + viewport.slot
+                        signal clicked
+
+                        activeFocusOnTab: true
+                        Accessible.focusable: true
+                        Accessible.role: Accessible.Button
+                        // The drawn label is the name, so the two cannot drift apart.
+                        Accessible.name: cancelText.text
+                        Accessible.onPressAction: cancelBtn.clicked()
+
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                                event.accepted = true;
+                                cancelBtn.clicked();
+                            }
+                        }
+                        onClicked: {
+                            viewport.workspace.cropSelection = null;
+                            viewport.workspace.forceActiveFocus();
+                        }
+                        // The pair shares one horizontal inset; the two plates differ only by label.
+                        implicitWidth: cancelText.implicitWidth + Theme.spaceSection
+                        implicitHeight: Theme.hitAreaMinimum
+                        radius: Theme.radiusSmall
+                        color: cancelMouse.pressed ? Theme.fluentPressed : (cancelMouse.containsMouse ? Theme.fluentHover : "transparent")
+                        border.color: cancelMouse.containsMouse ? Theme.borderHover : Theme.border
+                        border.width: 1
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        Text {
+                            id: cancelText
+                            anchors.centerIn: parent
+                            text: qsTr("取消")
+                            color: cancelMouse.containsMouse ? Theme.primaryText : Theme.secondaryText
+                            font.pixelSize: Theme.fontCaption
+                        }
+                        MouseArea {
+                            id: cancelMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: cancelBtn.clicked()
+                        }
+                        // 2 px keyboard ring, same rule as ReviewActionButton/RangeChip.
+                        Rectangle {
+                            objectName: "imageCropCancelFocusRing-" + viewport.slot
+                            anchors.fill: parent
+                            anchors.margins: -2
+                            radius: cancelBtn.radius + 2
+                            color: "transparent"
+                            border.width: 2
+                            border.color: Theme.focus
+                            visible: cancelBtn.activeFocus
+                        }
+                    }
+
+                    Rectangle {
+                        id: applyBtn
+                        objectName: "imageCropApplyButton-" + viewport.slot
+                        signal clicked
+
+                        activeFocusOnTab: true
+                        Accessible.focusable: true
+                        Accessible.role: Accessible.Button
+                        // The label already names the armed tool (crop/mosaic/smart select),
+                        // so the accessible name follows it instead of a second copy.
+                        Accessible.name: applyText.text
+                        Accessible.onPressAction: applyBtn.clicked()
+
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                                event.accepted = true;
+                                applyBtn.clicked();
+                            }
+                        }
+                        onClicked: {
+                            viewport.workspace.applyCropSelection();
+                            viewport.workspace.forceActiveFocus();
+                        }
+                        implicitWidth: applyText.implicitWidth + Theme.spaceSection
+                        implicitHeight: Theme.hitAreaMinimum
+                        radius: Theme.radiusSmall
+                        color: applyMouse.pressed ? Theme.accentPressed : (applyMouse.containsMouse ? Theme.accentHover : Theme.accentFill)
+                        border.color: Theme.accent
+                        border.width: 1
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        Text {
+                            id: applyText
+                            anchors.centerIn: parent
+                            text: viewport.workspace.editTool === "mosaic" ? qsTr("应用马赛克") : (viewport.workspace.editTool === "smart_select" ? qsTr("智能抠出目标") : qsTr("应用裁剪"))
+                            color: Theme.inverseText
+                            font.pixelSize: Theme.fontCaption
+                            font.weight: Font.DemiBold
+                        }
+                        MouseArea {
+                            id: applyMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: applyBtn.clicked()
+                        }
+                        // 2 px keyboard ring, same rule as ReviewActionButton/RangeChip.
+                        Rectangle {
+                            objectName: "imageCropApplyFocusRing-" + viewport.slot
+                            anchors.fill: parent
+                            anchors.margins: -2
+                            radius: applyBtn.radius + 2
+                            color: "transparent"
+                            border.width: 2
+                            border.color: Theme.focus
+                            visible: applyBtn.activeFocus
+                        }
                     }
                 }
             }

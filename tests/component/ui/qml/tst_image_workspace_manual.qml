@@ -1827,9 +1827,7 @@ Item {
             verify(chip169 !== null);
             // Binding-chain guards: the chip rides the floating action bar, whose
             // visibility follows the selection (cropActionBar -> cropOverlay -> box).
-            // With this fixture the image maps with a high scale, so the mock's
-            // 64x48-pixel selection maps far below the viewport — the bar only stays
-            // clickable because its y clamps inside the viewport and above the HUD.
+            // The mock selection can extend outside the viewport at high scale.
             verify(chip169.visible, "the 16:9 chip must be visible in the crop bar");
             verify(chip169.enabled, "the 16:9 chip must be enabled in the crop bar");
             waitForPolish(chip169);
@@ -2009,6 +2007,82 @@ Item {
             verify(bar !== null);
             tryCompare(bar, "visible", true);
             waitForPolish(bar);
+        }
+
+        function test_crop_toolbar_fits_its_controls_when_the_canvas_narrows() {
+            armCropActionBar();
+            const pane = findChild(workspace, "primaryViewport");
+            const bar = findChild(pane, "imageCropActionBar-2");
+            const selector = findChild(bar, "imageCropRatioSelector");
+            const free = findChild(bar, "imageCropRatioFree");
+            const sixteenNine = findChild(bar, "imageCropRatioSixteenNine");
+            const widthField = findChild(bar, "imageCropWidthField");
+            const heightField = findChild(bar, "imageCropHeightField");
+            const cancel = findChild(bar, "imageCropCancelButton-2");
+            const apply = findChild(bar, "imageCropApplyButton-2");
+            const editRow = findChild(workspace, "imageEditRow");
+            const editPlate = findChild(workspace, "imageCommandPanel");
+            const compareButton = findChild(workspace, "imageEditCompareButton");
+            const bounds = (item, parent) => item.mapToItem(parent, Qt.rect(0, 0, item.width, item.height));
+            const verifyBar = (rightInset, items) => {
+                waitForPolish(workspace.Window.window);
+                const plate = bounds(bar, pane);
+                verify(plate.left >= 8 && plate.right <= pane.width - rightInset - 7.5, "crop plate crosses the canvas side");
+                verify(plate.top >= 8 && plate.bottom <= pane.height - 7.5, "crop plate crosses the canvas floor");
+                for (const item of items) {
+                    verify(item.visible, item.objectName);
+                    const rect = bounds(item, bar);
+                    verify(rect.left >= 7.5 && rect.right <= bar.width - 7.5, item.objectName + " crosses the plate sides");
+                    verify(rect.top >= 3.5 && rect.bottom <= bar.height - 3.5, item.objectName + " crosses the plate height");
+                }
+            };
+            try {
+                verifyBar(0, [free, sixteenNine, widthField, heightField, cancel, apply]);
+                verify(!selector.visible);
+                compare(free.width, sixteenNine.width);
+                verify(free.width < 80 && free.height >= Theme.hitAreaMinimum);
+                verify(!free.contentItem.truncated && !sixteenNine.contentItem.truncated,
+                    "ratio labels must fit with the actual localized font");
+
+                root.width = 780;
+                workspace.imagePanelDrawerOpen = true;
+                tryVerify(() => !workspace.imagePanelDocked && selector.visible);
+                verifyBar(workspace.imagePanelWidthClamped, [selector, widthField, heightField, cancel, apply]);
+                workspace.imagePanelDrawerOpen = false;
+
+                root.width = 410;
+                tryVerify(() => selector.visible && bar.height >= 2 * Theme.hitAreaMinimum + 2 * Theme.spaceMicro);
+                verifyBar(0, [selector, widthField, heightField, cancel, apply]);
+                verify(!sixteenNine.visible);
+                compare(selector.currentText, "自由");
+                mouseClick(selector, selector.width / 2, selector.height / 2);
+                tryVerify(() => selector.popup.visible);
+                keyClick(Qt.Key_Down);
+                keyClick(Qt.Key_Return);
+                tryCompare(workspace, "cropRatioLock", 1);
+                compare(workspace.cropSelection.width, 40);
+                compare(workspace.cropSelection.height, 40);
+                compare(selector.currentText, "1:1");
+
+                // The edit Flow is also on two lines at this width and has its own plate.
+                verify(compareButton.y > 0);
+                for (const item of editRow.children) {
+                    if (item.visible && item.width > 0 && item.height > 0)
+                        verify(bounds(item, editPlate).bottom <= editPlate.height - 3.5, item.objectName + " crosses the edit plate");
+                }
+
+                apply.forceActiveFocus(Qt.TabFocusReason);
+                const ring = findChild(apply, "imageCropApplyFocusRing-2");
+                verify(ring.visible);
+                const focus = bounds(ring, bar);
+                verify(focus.left >= 0 && focus.right <= bar.width && focus.top >= 0 && focus.bottom <= bar.height);
+                mouseClick(cancel, cancel.width / 2, cancel.height / 2);
+                tryCompare(workspace, "cropSelection", null);
+            } finally {
+                workspace.imagePanelDrawerOpen = false;
+                workspace.finishImageEdit();
+                root.width = 960;
+            }
         }
 
         function test_crop_apply_button_keys_commit_like_a_click() {

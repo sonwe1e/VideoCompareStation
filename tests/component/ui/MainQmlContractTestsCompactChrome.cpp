@@ -1237,12 +1237,7 @@ TEST(MainQmlContractTests, CompactTransportPanelHeightLeavesNoUnexplainedPixels)
     EXPECT_DOUBLE_EQ(transport->height(), 139.0) << measurementText;
 }
 
-// The viewport was split out of the workspace file and now receives its two collaborators through
-// required properties. Omitting one of those arguments is only a QML warning: the object still
-// constructs, with a null it will dereference at runtime, and no existing case notices. This walks
-// every instantiation and fails if either property is missing, which is the shape a new site would
-// take if someone copies an instantiation and drops a line.
-TEST(MainQmlContractTests, EveryImageViewportIsWiredToItsWorkspaceAndCommandHud) {
+TEST(MainQmlContractTests, EveryImageViewportSharesTheWorkspaceAboveTheViewCommands) {
     WorkspaceHarness harness;
     ASSERT_TRUE(harness.create()) << harness.error;
     harness.window->show();
@@ -1253,23 +1248,22 @@ TEST(MainQmlContractTests, EveryImageViewportIsWiredToItsWorkspaceAndCommandHud)
     ASSERT_TRUE(harness.activateWorkspace(1));
     harness.settle();
 
-    QList<QQuickItem*> viewports;
-    for (QQuickItem* const item : harness.root->findChildren<QQuickItem*>()) {
-        if (item->metaObject()->indexOfProperty("workspace") >= 0 &&
-            item->metaObject()->indexOfProperty("commandHud") >= 0) {
-            viewports.append(item);
+    auto* const workspace = harness.root->findChild<QObject*>(QStringLiteral("imageWorkspaceRoot"));
+    auto* const commands =
+        harness.root->findChild<QQuickItem*>(QStringLiteral("imageViewCommandBar"));
+    ASSERT_NE(workspace, nullptr);
+    ASSERT_NE(commands, nullptr);
+    ASSERT_TRUE(commands->isVisible());
+    for (const QString& name : {QStringLiteral("primaryViewport"),
+                                QStringLiteral("secondaryViewport"),
+                                QStringLiteral("diffViewport")}) {
+        auto* const viewport = workspace->findChild<QQuickItem*>(name);
+        ASSERT_NE(viewport, nullptr) << name.toStdString();
+        EXPECT_EQ(viewport->property("workspace").value<QObject*>(), workspace);
+        if (viewport->isVisible()) {
+            EXPECT_LE(viewport->mapRectToScene(viewport->boundingRect()).bottom(),
+                      commands->mapToScene(QPointF{}).y() - 8.0);
         }
-    }
-    ASSERT_FALSE(viewports.isEmpty())
-        << "the image workspace must instantiate at least one viewport";
-
-    for (QQuickItem* const viewport : viewports) {
-        const QVariant workspace = viewport->property("workspace");
-        const QVariant commandHud = viewport->property("commandHud");
-        EXPECT_TRUE(workspace.value<QObject*>() != nullptr)
-            << "every viewport needs its workspace; a missing argument is only a warning at load";
-        EXPECT_TRUE(commandHud.value<QObject*>() != nullptr)
-            << "every viewport needs the command hud it reads its visibility from";
     }
 }
 

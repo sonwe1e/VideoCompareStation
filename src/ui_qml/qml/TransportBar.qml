@@ -25,6 +25,7 @@ Item {
     // the always-shown in/out chips plus a summary toggle chip; the working actions (play
     // range, loop, ping-pong, clear, export) stay behind that toggle until asked for.
     property bool compactChrome: false
+    property real compactLeadingInset: Theme.spaceSection
     property bool rangeExpandedCompact: false
     // Plan 2026-10-24 §8 layer 4 (on-demand layer): collapsed by default. One entry chip in the
     // playback layer opens it; the layer itself hosts the adjacent-frame switch, the adjacent
@@ -35,7 +36,7 @@ Item {
     // occupied edge and centre so the host can place readouts only in genuinely free space.
     readonly property real rangeRowRight: rangeRightCell.x + rangeRightCell.width
     readonly property real rangeRowCenterY: rangeLayer.y + rangeLayer.height / 2
-    readonly property bool rangeRowWrapped: rangeLayer.compactWrap
+    readonly property bool rangeRowWrapped: rangeLayer.wrapsColumns
     // I8: the second-step buttons follow the active shortcut preset so their tooltips never
     // promise a different jump than ReviewShortcuts performs. 0 = frame-review preset
     // (Ctrl+←/→ steps one second), 1 = player preset (Ctrl+←/→ jumps 30 seconds). The host
@@ -386,7 +387,7 @@ Item {
             // fixed start offset, so this decision no longer reads a laid-out `x`. Reading that x
             // closed a cycle - x feeds wrapsColumns, wrapsColumns feeds this layer's height, and the
             // height feeds the window height that decides compactChrome, which sets x again.
-            readonly property bool compactWrap: control.compactChrome && (Theme.spaceMain * 2 + buttons.implicitWidth + playbackLeftCell.spacing + playbackLeftCell.implicitWidth + playbackRightCell.spacing + playbackRightCell.implicitWidth > width)
+            readonly property bool compactWrap: control.compactChrome && (control.compactLeadingInset + buttons.implicitWidth + playbackLeftCell.spacing + playbackLeftCell.implicitWidth + playbackRightCell.spacing + playbackRightCell.implicitWidth > width)
             // The three columns each need their horizontal room: the playback-rate combo, the
             // symmetric navigation row and the walk-rate + continuity group. When they no
             // longer fit, the right group wraps to its own line. Keeping it pinned to the
@@ -477,7 +478,7 @@ Item {
                 // drifts that far left instead of overlapping a column).
                 x: {
                     if (control.compactChrome)
-                        return Theme.spaceMain * 2;
+                        return control.compactLeadingInset;
                     const gap = parent.columnGap;
                     const leftEdge = playbackLeftCell.width + gap;
                     const centred = (parent.width - width) / 2;
@@ -691,7 +692,7 @@ Item {
                 spacing: control.compact ? 4 : 6
                 // Compact tier follows the left group or wraps below it; the big window pins
                 // this column to the layer's right edge.
-                x: control.compactChrome ? (parent.wrapsColumns ? Theme.spaceMain * 2 : playbackLeftCell.x + playbackLeftCell.width + spacing) : parent.width - width
+                x: control.compactChrome ? (parent.wrapsColumns ? control.compactLeadingInset : playbackLeftCell.x + playbackLeftCell.width + spacing) : parent.width - width
                 y: parent.wrapsColumns ? parent.firstRowHeight + Theme.spaceMicro : (parent.firstRowHeight - height) / 2
 
                 // E04 walk-rate selector for the long-press step walk. The labels carry the 长按逐帧
@@ -782,14 +783,14 @@ Item {
             id: rangeLayer
 
             objectName: "transportRangeRow"
-            readonly property real firstRowHeight: Math.max(rangeLeftCell.implicitHeight, rangeCenterCell.implicitHeight, rangeRightCell.implicitHeight)
-            readonly property bool compactWrap: control.compactChrome && rangeLeftCell.width + rangeCenterCell.spacing + rangeCenterCell.width + rangeRightCell.spacing + rangeRightCell.width > width
+            readonly property bool wrapsColumns: rangeLeftCell.implicitWidth + rangeCenterCell.spacing + rangeCenterCell.implicitWidth + rangeRightCell.spacing + rangeRightCell.implicitWidth > width
+            readonly property real firstRowHeight: wrapsColumns ? rangeLeftCell.implicitHeight : Math.max(rangeLeftCell.implicitHeight, rangeCenterCell.implicitHeight, rangeRightCell.implicitHeight)
             visible: control.rangeControlsVisible
             // Collapse this layer for hosts without range controls.
             height: visible ? implicitHeight : 0
             width: parent.width
             implicitWidth: Math.max(rangeLeftCell.implicitWidth, rangeCenterCell.implicitWidth, rangeRightCell.implicitWidth)
-            implicitHeight: firstRowHeight + (compactWrap ? Theme.spaceMicro + Math.max(rangeCenterCell.implicitHeight, rangeRightCell.implicitHeight) : 0)
+            implicitHeight: firstRowHeight + (wrapsColumns ? Theme.spaceMicro + Math.max(rangeCenterCell.implicitHeight, rangeRightCell.implicitHeight) : 0)
 
             Row {
                 id: rangeLeftCell
@@ -895,8 +896,14 @@ Item {
                 id: rangeCenterCell
 
                 spacing: control.compact ? 4 : 6
-                x: control.compactChrome ? (parent.compactWrap ? 0 : rangeLeftCell.x + rangeLeftCell.width + spacing) : (parent.width - width) / 2
-                y: parent.compactWrap ? parent.firstRowHeight + Theme.spaceMicro : (parent.firstRowHeight - height) / 2
+                x: {
+                    const leftEdge = parent.wrapsColumns ? 0 : rangeLeftCell.width + spacing;
+                    if (control.compactChrome)
+                        return leftEdge;
+                    const rightEdge = parent.width - rangeRightCell.width - spacing - width;
+                    return Math.max(leftEdge, Math.min(rightEdge, (parent.width - width) / 2));
+                }
+                y: parent.wrapsColumns ? parent.firstRowHeight + Theme.spaceMicro : (parent.firstRowHeight - height) / 2
 
                 RangeChip {
                     objectName: "transportPlayRangeButton"
@@ -936,7 +943,7 @@ Item {
 
                 spacing: control.compact ? 4 : 6
                 x: control.compactChrome ? rangeCenterCell.x + rangeCenterCell.width + spacing : parent.width - width
-                y: parent.compactWrap ? parent.firstRowHeight + Theme.spaceMicro : (parent.firstRowHeight - height) / 2
+                y: parent.wrapsColumns ? parent.firstRowHeight + Theme.spaceMicro : (parent.firstRowHeight - height) / 2
 
                 RangeChip {
                     objectName: "transportClearRangeButton"

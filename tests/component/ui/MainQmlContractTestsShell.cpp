@@ -805,8 +805,8 @@ TEST(MainQmlContractTests, InstantiatesRootAndSeparatesManualAlignmentStates) {
     const double jogComboSceneX = jogRateCombo->mapToScene(QPointF{}).x();
     EXPECT_LT(rateComboSceneX, firstButtonSceneX);
     EXPECT_GT(jogComboSceneX, lastButtonSceneX);
-    // The alignment chip (对齐：…) is always present in a video session, so the analysis
-    // chrome stays visible even without difference/ROI/threshold conditions.
+    // Revealing the canvas tools includes the alignment status outside analysis modes.
+    ASSERT_TRUE(QMetaObject::invokeMethod(viewport, "focusCanvasTools"));
     EXPECT_TRUE(analysisChrome->property("visible").toBool());
     EXPECT_EQ(surfaceLabelRepeater->property("count").toInt(), 2);
     EXPECT_EQ(activeSourceRepeater->property("count").toInt(), 2);
@@ -1016,6 +1016,7 @@ TEST(MainQmlContractTests, InstantiatesRootAndSeparatesManualAlignmentStates) {
     EXPECT_EQ(root->property("effectiveViewMode").toInt(), 4);
     EXPECT_EQ(panelDividerRepeater->property("count").toInt(), 3);
     EXPECT_EQ(surfaceLabelRepeater->property("count").toInt(), 3);
+    ASSERT_TRUE(QMetaObject::invokeMethod(viewport, "focusCanvasTools"));
     EXPECT_TRUE(analysisChrome->property("visible").toBool());
     auto* const chromeItem = qobject_cast<QQuickItem*>(analysisChrome);
     ASSERT_NE(chromeItem, nullptr);
@@ -1396,10 +1397,20 @@ TEST(MainQmlContractTests, NarrowWindowKeepsViewportCornerControlsReachable) {
 
     auto* const transport = root->findChild<QQuickItem*>(QStringLiteral("transport"));
     auto* const viewCommands = root->findChild<QQuickItem*>(QStringLiteral("viewportViewCommands"));
+    auto* const fit = root->findChild<QQuickItem*>(QStringLiteral("viewportFitButton"));
+    auto* const hideTools = root->findChild<QObject*>(QStringLiteral("hideCanvasToolsMenuItem"));
+    auto* const autoTools = root->findChild<QObject*>(QStringLiteral("autoCanvasToolsMenuItem"));
     ASSERT_NE(transport, nullptr);
     ASSERT_NE(viewCommands, nullptr);
-    ASSERT_TRUE(viewCommands->isVisible())
-        << "the fit/reset row is only reachable when the chrome is visible";
+    ASSERT_NE(fit, nullptr);
+    ASSERT_NE(hideTools, nullptr);
+    ASSERT_NE(autoTools, nullptr);
+    window->requestActivate();
+    processLayout();
+    sendKey(*window, Qt::Key_F6);
+    processLayout();
+    ASSERT_TRUE(viewCommands->isVisible()) << "F6 reveals the paused canvas tools";
+    EXPECT_TRUE(fit->hasActiveFocus());
     ASSERT_TRUE(transport->isVisible()) << "the overlay transport must be revealed for this claim";
 
     const QRectF transportRect = rectInContent(transport);
@@ -1420,6 +1431,36 @@ TEST(MainQmlContractTests, NarrowWindowKeepsViewportCornerControlsReachable) {
         0.0, 0.0, window->contentItem()->width(), window->contentItem()->height()};
     EXPECT_TRUE(contentRect.contains(viewCommandsRect))
         << "the fit/reset row must stay inside the window at the minimum width";
+
+    ASSERT_TRUE(QMetaObject::invokeMethod(hideTools, "triggered"));
+    EXPECT_TRUE(hideTools->property("checked").toBool());
+    sendKey(*window, Qt::Key_F6);
+    EXPECT_FALSE(viewCommands->isVisible());
+    EXPECT_FALSE(fit->hasActiveFocus());
+    auto* const markIn = transport->findChild<QQuickItem*>(QStringLiteral("transportMarkInButton"));
+    auto* const markOut =
+        transport->findChild<QQuickItem*>(QStringLiteral("transportMarkOutButton"));
+    ASSERT_NE(markIn, nullptr);
+    ASSERT_NE(markOut, nullptr);
+    EXPECT_TRUE(markIn->isVisible());
+    EXPECT_TRUE(markOut->isVisible());
+    static_cast<void>(window->grabWindow());
+    processLayout();
+    for (auto* chip : {markIn, markOut}) {
+        SCOPED_TRACE(chip->objectName().toStdString());
+        ASSERT_TRUE(chip->isEnabled());
+        ASSERT_TRUE(chip->property("chipEnabled").toBool());
+        const auto position = chip->mapToScene(chip->boundingRect().center());
+        ASSERT_TRUE(contentRect.contains(position)) << position.x() << "," << position.y();
+        sendMouseMove(*window, position);
+        sendMousePress(*window, position);
+        sendMouseRelease(*window, position);
+        EXPECT_EQ(chip == markIn ? shell.inFrame() : shell.outFrame(), controller.currentFrame());
+    }
+    ASSERT_TRUE(QMetaObject::invokeMethod(autoTools, "triggered"));
+    EXPECT_TRUE(autoTools->property("checked").toBool());
+    sendKey(*window, Qt::Key_F6);
+    EXPECT_TRUE(viewCommands->isVisible());
 }
 
 // U02 design tokens: the key controls must actually consume the token values pinned by

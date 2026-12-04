@@ -179,6 +179,26 @@ Item {
             tryCompare(difference, "checked", true);
         }
 
+        function test_canvas_tool_choices_keep_the_workspace_checked() {
+            const autoTools = findChild(menuBar, "autoCanvasToolsMenuItem");
+            const hideTools = findChild(menuBar, "hideCanvasToolsMenuItem");
+            const video = findChild(menuBar, "workspaceVideoMenuItem");
+            const applyChoice = hidden => menuBar.canvasToolsHidden = hidden;
+            menuBar.canvasToolsHiddenRequested.connect(applyChoice);
+            try {
+                verify(autoTools.checked && video.checked);
+                hideTools.click();
+                verify(hideTools.checked && video.checked);
+                verify(!autoTools.checked);
+                autoTools.click();
+                verify(autoTools.checked && video.checked);
+                verify(!hideTools.checked);
+            } finally {
+                menuBar.canvasToolsHiddenRequested.disconnect(applyChoice);
+                menuBar.canvasToolsHidden = false;
+            }
+        }
+
         function test_two_video_compare_menu_collapses_three_video_rows() {
             const compareMenu = findChild(menuBar, "compareMenu");
             const layoutMenu = findChild(menuBar, "layoutMenu");

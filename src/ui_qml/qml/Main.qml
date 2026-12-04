@@ -4962,6 +4962,7 @@ ApplicationWindow {
         videoFolderVisible: root.videoFolderListVisible
         videoHasSession: root.videoHasSession
         imageHasSession: root.imageHasContent
+        canvasToolsHidden: viewportFrame.canvasToolsHidden
         onIssueLogCaptureRequested: root.captureIssueLog()
         onIssueLogToggleRequested: root.issueLogPanelVisible = !root.issueLogPanelVisible
         onIssueLogSaveRequested: issueSaveDialog.open()
@@ -4986,6 +4987,8 @@ ApplicationWindow {
         onChromeToggleRequested: root.toggleChrome()
         onFullScreenToggleRequested: root.toggleFullScreen()
         onViewerFocusRequested: root.returnFocusToViewer()
+        onCanvasToolsHiddenRequested: hidden => viewportFrame.canvasToolsHidden = hidden
+        onCanvasToolsFocusRequested: Qt.callLater(viewportFrame.focusCanvasTools)
         // Same one-turn delay as the association dialog: the menu is still closing while the
         // item handler runs, and a popup raised inside a closing menu is popped with it.
         onShortcutHelpRequested: Qt.callLater(shortcutHelp.open)
@@ -5017,6 +5020,7 @@ ApplicationWindow {
         outFrame: root.outFrame
         candidateSwitchEnabled: root.candidateSwitchAvailable
         viewShortcutsEnabled: root.videoViewShortcutsEnabled
+        canvasToolsAvailable: viewportFrame.canvasToolsAvailable
         sourceCount: root.sourceCount
         busy: root.busy
         differencePeekAvailable: root.peekDifferenceTask && root.differencePeekTargetValid
@@ -5049,6 +5053,7 @@ ApplicationWindow {
         onCandidateSwitchRequested: root.switchCandidateEdge()
         onModeRequested: mode => root.selectComparisonMode(mode)
         onFitRequested: viewportFrame.fitToWindow()
+        onCanvasToolsFocusRequested: viewportFrame.focusCanvasTools()
         onNativeSizeRequested: viewportFrame.zoomToNativeSize()
         onNativeFitToggleRequested: viewportFrame.toggleNativeFit()
         onPairLookToggleRequested: root.togglePairLook()
@@ -6124,7 +6129,7 @@ ApplicationWindow {
         overlayTitle: root.overlayTitle
         overlayDetail: root.overlayDetail
         playbackActive: root.controller ? root.controller.playing : false
-        playbackHudRevealed: transport.revealActive
+        canvasMenuOpen: root.anyMenuOpen
         anchors {
             top: parent.top
             // UX-14: one gap under the whole top stack. 6 px of separation plus the 4 px the

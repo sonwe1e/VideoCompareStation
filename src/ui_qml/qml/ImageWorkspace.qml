@@ -1623,7 +1623,6 @@ Rectangle {
     // The command surface is a flat two-row strip aligned with the video workspace: row 1
     // names the sources and the session commands, row 2 carries the comparison and
     // observation modes and is replaced wholesale by the edit ribbon while editing. The
-    // stage keeps its anchor contract: stage.top stays commandPanel.bottom + 12.
     Rectangle {
         id: commandPanel
 
@@ -2646,18 +2645,22 @@ Rectangle {
             Item {
                 id: editBarHost
 
+                objectName: "imageEditBarHost"
+                readonly property real verticalPadding: Theme.spaceMicro
                 width: parent.width
                 visible: control.editModeActive && control.hasPrimary && control.imageEdit !== null
-                height: visible ? editRibbon.implicitHeight : 0
+                height: visible ? editRibbon.implicitHeight + 2 * verticalPadding : 0
 
                 Column {
                     id: editRibbon
 
                     anchors {
                         left: parent.left
+                        leftMargin: stage.anchors.leftMargin
                         right: parent.right
+                        rightMargin: stage.anchors.rightMargin
                         top: parent.top
-                        margins: 4
+                        topMargin: editBarHost.verticalPadding
                     }
                     spacing: Theme.spaceMain
 
@@ -3145,9 +3148,10 @@ Rectangle {
     Item {
         id: stage
 
+        objectName: "imageStage"
         anchors {
             top: commandPanel.bottom
-            topMargin: 12
+            topMargin: control.editModeActive ? Theme.spaceMicro : 12
             left: parent.left
             right: parent.right
             bottom: statusBar.top
@@ -3686,7 +3690,7 @@ Rectangle {
 
                         objectName: "primaryViewport"
                         workspace: control
-                        commandHud: imageViewCommandHud
+                        cropToolbarRightInset: control.editModeActive && control.imagePanelVisible && !control.imagePanelDocked ? control.imagePanelWidthClamped : 0
                         slot: control.editModeActive ? control.editSourceSlot : ((control.compareMode === 0 && control.hasPair && control.singleViewShowSecondary) ? 3 : 2)
                         width: control.compareMode === 1 && control.hasPair ? parent.width / 2 - 6 : parent.width
                         height: parent.height
@@ -3717,7 +3721,6 @@ Rectangle {
 
                         objectName: "secondaryViewport"
                         workspace: control
-                        commandHud: imageViewCommandHud
                         slot: 3
                         visible: control.compareMode === 1 && control.hasPair
                         width: visible ? parent.width / 2 - 6 : 0
@@ -3734,7 +3737,6 @@ Rectangle {
 
                     objectName: "diffViewport"
                     workspace: control
-                    commandHud: imageViewCommandHud
                     slot: 4
                     visible: control.hasPair && control.imageReview && control.imageReview.hasDiffResult && (control.compareMode >= 2 && control.compareMode <= 4 || control.compareMode === 6)
                     anchors.fill: parent
