@@ -18,6 +18,7 @@
 
 namespace dvs::application {
 
+// External producers block at this depth. Inline callbacks on the consumer can exceed it.
 inline constexpr std::size_t kCriticalEventCapacity = 256;
 inline constexpr std::size_t kRealtimeEventCapacity = 32;
 inline constexpr std::size_t kCommandIngressCapacity = 64;

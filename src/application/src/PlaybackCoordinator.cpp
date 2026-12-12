@@ -10,6 +10,7 @@
 #include "dvs/domain/PlaybackContinuityPolicy.h"
 
 #include "AlignmentWorkflow.h"
+#include "CommandHistory.h"
 #include "CoordinatorPublication.h"
 #include "PlaybackTiming.h"
 
@@ -21,7 +22,6 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
-#include <functional>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -31,7 +31,6 @@
 #include <string>
 #include <thread>
 #include <type_traits>
-#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -90,25 +89,6 @@ enum class PendingPhase : std::uint8_t {
     kOpeningFirstFrame,
     kSeekingFrame,
     kClosingProvider,
-};
-
-struct CommandIdentity final {
-    std::uint64_t sessionId = 0;
-    std::uint64_t sessionEpoch = 0;
-    std::uint64_t commandId = 0;
-
-    [[nodiscard]] constexpr bool operator==(const CommandIdentity&) const noexcept = default;
-};
-
-struct CommandIdentityHash final {
-    [[nodiscard]] std::size_t operator()(const CommandIdentity& identity) const noexcept {
-        const auto mix = [](const std::size_t seed, const std::uint64_t value) noexcept {
-            return seed ^ (std::hash<std::uint64_t>{}(value) + 0x9e3779b97f4a7c15ULL +
-                           (seed << 6U) + (seed >> 2U));
-        };
-        return mix(mix(std::hash<std::uint64_t>{}(identity.sessionId), identity.sessionEpoch),
-                   identity.commandId);
-    }
 };
 
 [[nodiscard]] domain::MediaError probeCoordinatorError(const domain::MediaErrorCode code,
@@ -363,12 +343,13 @@ public:
 
         {
             std::unique_lock lock(ingressMutex_);
-            // A critical event is a terminal or a complete exact frame set. It may wait for bounded
-            // queue space, but it must never be discarded merely because the UI is momentarily
-            // behind; callers only see Closed once coordinator teardown starts.
+            // An adapter can post a terminal synchronously from submit or cancel.
+            // The sole consumer cannot wait for itself. Append in FIFO order so the
+            // callback never reenters a partially completed state transition.
             condition_.wait(lock, [this] {
                 return shuttingDown_ || criticalIngressClosed_ ||
-                       criticalEvents_.size() < kCriticalEventCapacity;
+                       criticalEvents_.size() < kCriticalEventCapacity ||
+                       std::this_thread::get_id() == worker_.get_id();
             });
             if (shuttingDown_ || criticalIngressClosed_) {
                 return EventPostResult::Closed;
@@ -923,16 +904,6 @@ private:
     void publishError(const domain::MediaError& error) {
         state_.lastError = error;
         publishSnapshot();
-    }
-
-    [[nodiscard]] bool claimCommand(const CommandContext& context) {
-        return seenCommands_
-            .insert(CommandIdentity{
-                .sessionId = context.sessionId.value(),
-                .sessionEpoch = context.sessionEpoch.value(),
-                .commandId = context.commandId.value(),
-            })
-            .second;
     }
 
     void rejectCommand(const CommandContext& context,
@@ -3528,7 +3499,7 @@ private:
 
     void handleCommand(PlaybackCommand command) {
         const CommandContext& context = commandContext(command);
-        if (!claimCommand(context)) {
+        if (!commandHistory_.claim(context)) {
             return;
         }
         // Record acceptance for every non-duplicate command, before any admission check, so the
@@ -4923,15 +4894,23 @@ private:
     }
 
     [[nodiscard]] WorkItem takeWorkLocked() {
+        // Give at most one queue's worth of already waiting critical events priority.
+        // Refills join the next batch, so they cannot postpone the head command forever.
+        if (!commands_.empty()) {
+            const auto ahead = criticalBatchRemaining_.value_or(
+                (std::min)(criticalEvents_.size(), kCriticalEventCapacity));
+            if (ahead == 0U) {
+                criticalBatchRemaining_.reset();
+                PlaybackCommand command = std::move(commands_.front());
+                commands_.pop_front();
+                return WorkItem{std::in_place_index<0>, std::move(command)};
+            }
+            criticalBatchRemaining_ = ahead - 1U;
+        }
         if (!criticalEvents_.empty()) {
             ApplicationEvent event = std::move(criticalEvents_.front());
             criticalEvents_.pop_front();
             return WorkItem{std::in_place_index<1>, std::move(event)};
-        }
-        if (!commands_.empty()) {
-            PlaybackCommand command = std::move(commands_.front());
-            commands_.pop_front();
-            return WorkItem{std::in_place_index<0>, std::move(command)};
         }
         ApplicationEvent event = std::move(*realtimeEvent_);
         realtimeEvent_.reset();
@@ -4975,6 +4954,8 @@ private:
         if (worker_.joinable()) {
             worker_.join();
         }
+        // No more claims are possible, even if readers retain the final snapshot.
+        commandHistory_ = {};
         // The worker drained the queues and the sink is detached. No adapter completion
         // can now finish an outstanding command, including a concurrent analysis job.
         const bool interrupted = pendingProbe_ || pending_ || analysisJob_ || playbackRun_;
@@ -5074,7 +5055,7 @@ private:
     // is already meaningful across these boundaries.
     domain::TopologyRevision topologyRevision_{0};
     domain::TimelineRevision timelineRevision_{0};
-    std::unordered_set<CommandIdentity, CommandIdentityHash> seenCommands_;
+    CommandHistory commandHistory_;
 
     CoordinatorPublication publication_;
 
@@ -5082,6 +5063,7 @@ private:
     std::condition_variable condition_;
     std::deque<PlaybackCommand> commands_;
     std::deque<ApplicationEvent> criticalEvents_;
+    std::optional<std::size_t> criticalBatchRemaining_;
     std::optional<ApplicationEvent> realtimeEvent_;
     bool criticalIngressClosed_ = false;
     bool realtimeIngressClosed_ = false;

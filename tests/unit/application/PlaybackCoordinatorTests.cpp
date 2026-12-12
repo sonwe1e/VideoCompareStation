@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <semaphore>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -4437,6 +4438,132 @@ TEST(PlaybackCoordinatorTests, RejectsAnObsoleteEpochWithoutDispatchingProviderW
     ASSERT_EQ(terminals.size(), 1U);
     EXPECT_EQ(terminals.front().outcome, CommandOutcome::Canceled);
     EXPECT_EQ(provider->frameRequestCount(), 1U);
+}
+
+TEST(PlaybackCoordinatorTests, ContinuousCriticalTrafficCannotStarveQueuedCommands) {
+    // Pause after each publication so the producer can refill the critical lane before
+    // the next dequeue. The bound is measured in dispatches, independent of wall time.
+    std::atomic<bool> pause{false};
+    std::binary_semaphore published{0};
+    std::binary_semaphore resume{0};
+    const auto coordinator = PlaybackCoordinator::create(
+        domain::SessionId{91},
+        PlaybackCoordinator::Dependencies{
+            .mediaProbe = std::make_shared<FakeMediaProbe>(),
+            .directFrameProvider = std::make_shared<FakeFrameProvider>(),
+            .deadlineScheduler = std::make_shared<FakeDeadlineScheduler>(),
+            .clock = std::make_shared<FakeSteadyClock>(),
+            .renderChannel = std::make_shared<FakeRenderChannel>(),
+            .statePublished =
+                [&] {
+                    if (pause.load()) {
+                        published.release();
+                        if (!resume.try_acquire_for(2s)) {
+                            pause.store(false);
+                            ADD_FAILURE() << "Producer did not release the coordinator";
+                        }
+                    }
+                },
+        });
+    ASSERT_NE(coordinator, nullptr);
+    std::uint64_t generation = 0;
+    const auto refill = [&] {
+        return coordinator->postCritical(GraphicsDeviceReady{
+            .context =
+                GraphicsEventContext{.deviceGeneration = domain::DeviceGeneration{++generation}},
+        });
+    };
+
+    pause.store(true);
+    ASSERT_EQ(refill(), EventPostResult::Accepted);
+    ASSERT_TRUE(published.try_acquire_for(2s));
+    // Obsolete commands produce just one publication each, without any provider work.
+    for (const auto id : {1U, 2U}) {
+        ASSERT_EQ(coordinator->submit(PauseCommand{
+                      .context = CommandContext{domain::SessionId{91},
+                                                domain::SessionEpoch{1},
+                                                domain::CommandId{id}},
+                  }),
+                  PortSubmitResult::Accepted);
+    }
+    ASSERT_EQ(refill(), EventPostResult::Accepted);
+    for (const auto id : {1U, 2U}) {
+        // Start with one pending event, then repeat with the entire lane occupied.
+        const auto batch = id == 1U ? 1U : kCriticalEventCapacity;
+        for (std::size_t index = 1; index < batch; ++index) {
+            ASSERT_EQ(refill(), EventPostResult::Accepted);
+        }
+        std::size_t overtakes = 0;
+        for (;;) {
+            resume.release();
+            ASSERT_TRUE(published.try_acquire_for(2s));
+            const auto terminals = coordinator->takeCompletedCommands();
+            if (!terminals.empty()) {
+                ASSERT_EQ(terminals.size(), 1U);
+                EXPECT_EQ(terminals.front().context.commandId, domain::CommandId{id});
+                EXPECT_EQ(terminals.front().outcome, CommandOutcome::Canceled);
+                break;
+            }
+            if (++overtakes > batch) {
+                pause.store(false);
+                resume.release();
+                FAIL() << "Critical events overtook command " << id << " " << overtakes << " times";
+            }
+            ASSERT_EQ(refill(), EventPostResult::Accepted);
+        }
+        EXPECT_EQ(overtakes, batch);
+    }
+    pause.store(false);
+    resume.release();
+    coordinator->shutdown();
+    EXPECT_EQ(coordinator->snapshot()->deviceGeneration, domain::DeviceGeneration{generation});
+}
+
+TEST(PlaybackCoordinatorTests, InlineAdapterTerminalCannotWaitForItsOwnConsumer) {
+    // Adapters can report displaced work synchronously from submit or cancel.
+    class InlineProbe final : public IMediaProbe {
+    public:
+        PortSubmitResult submit(const MediaProbeRequest& request,
+                                std::shared_ptr<IApplicationEventSink> events) override {
+            entered.release();
+            if (!resume.try_acquire_for(2s)) {
+                return PortSubmitResult::Closed;
+            }
+            result = events->postCritical(RequestTerminal{RequestCanceled{
+                .context = EventContext{request.context},
+                .reason = CancellationReason::UserRequested,
+            }});
+            posted.release();
+            return PortSubmitResult::Accepted;
+        }
+
+        void cancel(const RequestContext&) noexcept override {}
+
+        std::binary_semaphore entered{0};
+        std::binary_semaphore resume{0};
+        std::binary_semaphore posted{0};
+        EventPostResult result = EventPostResult::Closed;
+    };
+    const auto probe = std::make_shared<InlineProbe>();
+    const auto coordinator = makeCoordinator(
+        std::make_shared<FakeFrameProvider>(), std::make_shared<FakeRenderChannel>(), probe);
+    const auto context = commandContext(coordinator, domain::CommandId{1});
+    ASSERT_EQ(coordinator->submit(OpenComparisonCommand{
+                  .context = context,
+                  .sources = {OpenComparisonSource{.path = "a.mp4"}},
+              }),
+              PortSubmitResult::Accepted);
+    ASSERT_TRUE(probe->entered.try_acquire_for(2s));
+    for (std::size_t index = 0; index < kCriticalEventCapacity; ++index) {
+        ASSERT_EQ(coordinator->postCritical(ignoredCriticalEvent()), EventPostResult::Accepted);
+    }
+    probe->resume.release();
+    ASSERT_TRUE(probe->posted.try_acquire_for(2s));
+    EXPECT_EQ(probe->result, EventPostResult::Accepted);
+    const auto terminals = waitForTerminals(coordinator, 1U);
+    ASSERT_EQ(terminals.size(), 1U);
+    EXPECT_EQ(terminals.front().context, context);
+    EXPECT_EQ(terminals.front().outcome, CommandOutcome::Canceled);
 }
 
 TEST(PlaybackCoordinatorTests, PreservesCriticalTerminalsWhenTheBoundedQueueIsFull) {

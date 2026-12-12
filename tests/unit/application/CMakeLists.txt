@@ -5,6 +5,7 @@ add_executable(
     AlignmentTests.cpp
     AlignmentWorkEstimatorTests.cpp
     ClipExportPlannerTests.cpp
+    CommandHistoryTests.cpp
     ContractCompileTests.cpp
     ComparisonExactnessTests.cpp
     ComparisonMetricsTests.cpp
@@ -24,6 +25,7 @@ target_link_libraries(
         dvs::test_dependencies
 )
 
+target_include_directories(dvs_application_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/application/src")
 dvs_apply_project_warnings(dvs_application_unit_tests)
 set_target_properties(dvs_application_unit_tests PROPERTIES FOLDER "Tests/Unit/Application")
 
