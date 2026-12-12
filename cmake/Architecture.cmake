@@ -81,7 +81,7 @@ endfunction()
 function(_dvs_reject_forbidden_core_dependency target dependency)
     if(target MATCHES "^dvs_(domain|application|presentation_contract)$" AND
        dependency MATCHES
-       "(Qt[0-9]+::|PkgConfig::DVS_FFMPEG|nlohmann_json::|GTest::|ZLIB::ZLIB|dvs(::|_)(qt|ffmpeg|json|test)_dependencies|(^|[^A-Za-z0-9_])(avcodec|avformat|avutil|swscale|d3d11|dxgi|d2d1|dwmapi|gdiplus|user32|shell32|advapi32|ole32|psapi|shlwapi|windowscodecs)([^A-Za-z0-9_]|$))")
+       "(Qt[0-9]+::|PkgConfig::DVS_FFMPEG|nlohmann_json::|GTest::|ZLIB::ZLIB|dvs(::|_)(qt|qt_core|ffmpeg|json|test)_dependencies|(^|[^A-Za-z0-9_])(avcodec|avformat|avutil|swscale|d3d11|dxgi|d2d1|dwmapi|gdiplus|user32|shell32|advapi32|ole32|psapi|shlwapi|windowscodecs)([^A-Za-z0-9_]|$))")
         message(
             FATAL_ERROR
             "Framework/native dependency is forbidden in ${target}: ${dependency}"
@@ -97,13 +97,15 @@ function(_dvs_reject_forbidden_core_dependency target dependency)
     endif()
 endfunction()
 
-function(_dvs_verify_all_src_targets_registered registered)
-    get_directory_property(processedSubdirs DIRECTORY "${CMAKE_SOURCE_DIR}" SUBDIRECTORIES)
+function(_dvs_verify_all_src_targets_registered directory registered)
+    set(srcRoot "${CMAKE_SOURCE_DIR}/src")
+    get_directory_property(processedSubdirs DIRECTORY "${directory}" SUBDIRECTORIES)
     foreach(subdir IN LISTS processedSubdirs)
-        cmake_path(NORMAL_PATH subdir)
-        if(NOT subdir MATCHES "^${CMAKE_SOURCE_DIR}/src/")
+        cmake_path(IS_PREFIX srcRoot "${subdir}" NORMALIZE underSrc)
+        if(NOT underSrc)
             continue()
         endif()
+        _dvs_verify_all_src_targets_registered("${subdir}" "${registered}")
         get_directory_property(dirTargets DIRECTORY "${subdir}" BUILDSYSTEM_TARGETS)
         if(NOT dirTargets)
             continue()
@@ -135,61 +137,32 @@ function(dvs_validate_architecture)
     if(NOT registered)
         message(FATAL_ERROR "No production targets were registered for architecture validation.")
     endif()
-    _dvs_verify_all_src_targets_registered("${registered}")
+    _dvs_verify_all_src_targets_registered("${CMAKE_SOURCE_DIR}" "${registered}")
 
     foreach(target IN LISTS registered)
         _dvs_allowed_dependencies("${target}" allowed)
-        get_target_property(linkLibraries "${target}" LINK_LIBRARIES)
-        if(linkLibraries STREQUAL "linkLibraries-NOTFOUND")
-            set(linkLibraries)
-        endif()
 
-        foreach(dependency IN LISTS linkLibraries)
+        # Link interfaces can contain aliases and LINK_ONLY wrappers even when the original
+        # call was a plain PRIVATE link. Apply the same edge policy to both representations.
+        get_property(direct TARGET "${target}" PROPERTY LINK_LIBRARIES)
+        get_property(interface TARGET "${target}" PROPERTY INTERFACE_LINK_LIBRARIES)
+        foreach(dependency IN LISTS direct interface)
             _dvs_reject_forbidden_core_dependency("${target}" "${dependency}")
-            if(dependency MATCHES "^\\$<")
-                foreach(candidate IN LISTS registered)
-                    if(dependency MATCHES "(^|[^A-Za-z0-9_])${candidate}([^A-Za-z0-9_]|$)")
-                        message(
-                            FATAL_ERROR
-                            "${target} hides project dependency ${candidate} in a generator expression. "
-                            "Project dependency edges must be explicit."
-                        )
-                    endif()
-                endforeach()
-                continue()
-            endif()
-
-            set(resolvedDependency "${dependency}")
-            if(TARGET "${dependency}")
-                get_target_property(aliasedTarget "${dependency}" ALIASED_TARGET)
-                if(aliasedTarget)
-                    set(resolvedDependency "${aliasedTarget}")
+            # Inspect literal target names in every branch of a generator expression.
+            string(REGEX MATCHALL "[A-Za-z0-9_.+-]+(::[A-Za-z0-9_.+-]+)*" names "${dependency}")
+            foreach(name IN LISTS names)
+                if(NOT TARGET "${name}")
+                    continue()
                 endif()
-            endif()
-            _dvs_reject_forbidden_core_dependency("${target}" "${resolvedDependency}")
-
-            if(resolvedDependency IN_LIST registered AND NOT resolvedDependency IN_LIST allowed)
-                message(
-                    FATAL_ERROR
-                    "Forbidden dependency edge: ${target} -> ${resolvedDependency}. "
-                    "See cmake/Architecture.cmake for the inward-only allow-list."
-                )
-            endif()
-        endforeach()
-
-        get_target_property(interfaceLibraries "${target}" INTERFACE_LINK_LIBRARIES)
-        if(interfaceLibraries STREQUAL "interfaceLibraries-NOTFOUND")
-            set(interfaceLibraries)
-        endif()
-        foreach(dependency IN LISTS interfaceLibraries)
-            _dvs_reject_forbidden_core_dependency("${target}" "${dependency}")
-            foreach(candidate IN LISTS registered)
-                if(dependency MATCHES "(^|[^A-Za-z0-9_])${candidate}([^A-Za-z0-9_]|$)" AND
-                   NOT candidate IN_LIST allowed)
-                    message(
-                        FATAL_ERROR
-                        "Forbidden transitive dependency edge: ${target} -> ${candidate}."
-                    )
+                get_target_property(resolved "${name}" ALIASED_TARGET)
+                if(NOT resolved)
+                    set(resolved "${name}")
+                endif()
+                _dvs_reject_forbidden_core_dependency("${target}" "${resolved}")
+                if(resolved IN_LIST registered AND NOT resolved IN_LIST allowed)
+                    message(FATAL_ERROR
+                        "Forbidden dependency edge: ${target} -> ${resolved} via ${dependency}. "
+                        "See cmake/Architecture.cmake for the inward-only allow-list.")
                 endif()
             endforeach()
         endforeach()

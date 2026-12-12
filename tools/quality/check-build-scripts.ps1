@@ -37,7 +37,7 @@ $directories = @(
 foreach ($directory in $directories) {
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
 }
-foreach ($fileName in @('build.ps1', 'env.ps1', 'resource-policy.ps1')) {
+foreach ($fileName in @('build.ps1', 'env.ps1', 'resource-policy.ps1', 'test-groups.psd1')) {
     Copy-Item -LiteralPath (Join-Path $repositoryRoot "tools\build\$fileName") `
         -Destination (Join-Path $fixtureRepository "tools\build\$fileName")
 }
@@ -460,6 +460,16 @@ Assert-Contract ($result.ExitCode -eq 0 -and $testCalls.Count -eq 1 -and
 Write-Host 'PASS: unfiltered test retains the complete preset and its default jobs'
 $passed++
 
+$result = Invoke-WrapperCase @{ Preset = 'core-dev'; Test = $true; TestGroup = 'Core' }
+$testCalls = @($result.Records | Where-Object { $_.Tool -eq 'ctest' })
+Assert-Contract ($result.ExitCode -eq 0 -and $testCalls.Count -eq 1) 'Missing core-dev test run.' $result
+$arguments = $testCalls[0].Arguments
+$index = [Array]::IndexOf($arguments, '-j')
+$allocated = @(0..63 | Where-Object { ($testCalls[0].Affinity -band ([long]1 -shl $_)) -ne 0 }).Count
+Assert-Contract ($index -ge 0 -and [int]$arguments[$index + 1] -eq $allocated) `
+    'Filtered core-dev tests must use the CPUs allocated to their process.' $result
+$passed++
+
 $result = Invoke-WrapperCase @{ Preset = 'release'; Test = $true; TestPreset = 'hardware-d3d11'; TestRegex = '^hardware[.]' }
 $buildCalls = @($result.Records | Where-Object { $_.Arguments -contains '--build' })
 $testCalls = @($result.Records | Where-Object { $_.Tool -eq 'ctest' })
@@ -691,5 +701,5 @@ try {
 } finally { Set-Content -LiteralPath $fixtureResource -Value $resourceSource -NoNewline }
 $passed++
 
-if ($passed -ne 42) { throw "Expected 42 build-script contract cases; ran $passed." }
+if ($passed -ne 43) { throw "Expected 43 build-script contract cases; ran $passed." }
 Write-Host "Build-script contracts passed: $passed cases. Fixtures: $fixtureRoot"

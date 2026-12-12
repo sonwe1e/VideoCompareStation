@@ -27,12 +27,8 @@ param(
     [ValidateSet('Core', 'Media', 'Images', 'Playback', 'Sidebar', 'Ui', 'Build', 'Shell', 'Persistence', 'Hardware')]
     [string]$TestGroup = '',
     [switch]$FullMatrix,
-    # -1 (the default) is "auto": a SELECTOR run (-TestRegex or -TestGroup) gets
-    # min(2, bounded CPUs) jobs, because the affected-suite loop is where the wall time
-    # goes; an unfiltered -Test keeps the preset's CTEST_PARALLEL_LEVEL (CI stays at 1
-    # for low CPU impact). 0 forces the preset value, N forces N. CTest still runs
-    # real-window RUN_SERIAL suites alone; independent unit and component tests can
-    # overlap under this local override.
+    # -1 selects one job per allocated CPU for filtered core-dev runs and up to two
+    # elsewhere. Unfiltered runs and -TestJobs 0 keep the preset's parallelism.
     [ValidateRange(-1, 64)]
     [int]$TestJobs = -1,
     # One named function inside the selected QML suite instead of the whole suite, so a
@@ -98,19 +94,11 @@ if ($TestFunction) {
         throw '-TestFunction runs one function and does not accept -TestJobs.'
     }
 }
-$testGroups = @{
-    Core = '^(domain|application|presentation)[.]'
-    Media = '^(media|platform)[.]'
-    Images = '^(media[.]StillImageDecoderTests[.]|ui[.](Image|MainQmlContractTests[.](Image|FolderSidebar)))'
-    Playback = '^(application[.]|media[.](SoftwareDecoderTests|SourceDecodeActorTests|MultiSourceFrameProviderTests)[.]|ui[.](Jog|ReviewControllerTests[.]|PreviewThumbnailControllerTests[.]|player_osc$|timeline_tracks$|timeline_thumbnail_cache$|ReviewActions$|MainQmlContractTests[.](Transport|Startup|.*(Scrub|Jog|Range|Playback))))'
-    Sidebar = '^ui[.](VideoFolderModelTests[.]|video_file_sidebar[.]|ReviewControllerTests[.].*(History|Recent|Folder|Browser)|MainQmlContractTests[.].*(Sidebar|Recent|History|VideoFolder|NonBrowser|AutoBrowse))'
-    Ui = '^ui[.]'
-    Build = '^(quality|package)[.]'
-    Shell = '^(shell_windows|app)[.]'
-    Persistence = '^persistence_json[.]'
-    Hardware = '^(hardware|performance|metrics-performance)[.]'
+if ($TestGroup) {
+    $selection = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'test-groups.psd1')
+    $TestRegex = $selection.Groups[$TestGroup]
+    if ([string]::IsNullOrWhiteSpace($TestRegex)) { throw "No test selector for $TestGroup." }
 }
-if ($TestGroup) { $TestRegex = $testGroups[$TestGroup] }
 if ($TestOnly -and (-not $TestRegex -or $Fresh -or $Configure -or $UseInstalledDependencies -or $Target.Count -gt 0)) {
     throw '-TestOnly requires -TestRegex or -TestGroup and cannot combine with configure/build options.'
 }
@@ -603,23 +591,25 @@ try {
         if ($TestGroup -and -not $FullMatrix) {
             # Keep Basic/100% once per QML suite. Name exclusion composes with the
             # preset's label exclusions (hardware/performance/packaged/soak).
-            $testArgs += @('-E', '^ui[.].*([.]Windows([.]|$)|[.]scale-(1_25|1_5|2)$)')
+            $testArgs += @('-E', $selection.RepresentativeExclusion)
             Write-Host "Development group: $TestGroup; UI matrix: representative (use -FullMatrix for all variants)."
         }
-        # BP-01: auto parallelism. A selector run is the daily loop and used to pay
-        # the preset's serial price; two jobs on the already-bounded CPU set cut that wall
-        # time without touching CI (which never passes a selector through this wrapper's
-        # auto path) or the unfiltered full-suite run.
+        # core-dev has no GUI, WARP or media-adapter contention. Stay inside the same
+        # affinity budget and leave full and cross-preset runs at their own settings.
         if (-not $TestFunction) {
             $effectiveTestJobs = $TestJobs
             if ($effectiveTestJobs -lt 0) {
-                $effectiveTestJobs = if ($TestPreset -ceq $Preset -and ($TestRegex -or $TestGroup)) {
-                    [math]::Min(2, $resourceState.CpuCount)
-                } else { 0 }
+                $effectiveTestJobs = if ($TestPreset -cne $Preset -or -not $TestRegex) {
+                    0
+                } elseif ($Preset -ceq 'core-dev') {
+                    $resourceState.CpuCount
+                } else {
+                    $resourceState.Jobs
+                }
             }
             if ($effectiveTestJobs -gt 0) {
                 $testArgs += @('-j', $effectiveTestJobs)
-                Write-Host "test parallelism: -j $effectiveTestJobs (selector auto; -TestJobs 0 keeps the preset value)"
+                Write-Host "test parallelism: -j $effectiveTestJobs (-TestJobs 0 keeps the preset value)"
             }
         }
         # Keep timed UI/shutdown tests schedulable without releasing the CPU budget.

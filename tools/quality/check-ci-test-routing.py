@@ -1,7 +1,7 @@
 """Verify the real CTest inventory and preserve hardware cases in the manual preset."""
 
 import argparse
-import copy
+from collections import Counter
 import json
 import subprocess
 
@@ -14,97 +14,119 @@ HARDWARE = {
     "media.SoftwareDecoderHardwareTests.RetainsNv12AndP010D3d11VaSurfacesOnTheSharedDevice",
 }
 
-# Pinned on the last cloud enumeration. Any commit that adds, removes or re-routes a test must
-# re-enumerate and update both numbers here *and* the self-test's construction below: the two
-# literals are deliberately independent so a one-sided edit fails the self-test instead of
-# turning it into a tautology.
-#
-# 1465/1443 comes from PR #53 (merge of 66475bb onto the workspace work), +56 over the 1409/1387
-# of 4f2e0dd: 55 new gtest cases plus the new quality.qmltypes_contract entry. The inventory
-# carries 11 hardware-labelled tests; only the five named below are asserted by identity.
-EXPECTED_TOTAL = 1465
-EXPECTED_SOFTWARE = 1443
+MANUAL = {
+    "hardware": "hardware-d3d11",
+    "performance": "performance-d3d11",
+    "packaged": "packaged-smoke",
+    "soak": "shutdown-soak",
+}
+# Both desktop builds must exercise these modules, even when test discovery loses a whole target.
+SOFTWARE_MODULES = {
+    "domain", "application", "presentation_contract", "ui_qml", "media_ffmpeg",
+    "platform_windows", "persistence_json", "shell_windows", "app",
+}
 
 
-def validate(inventory, software, hardware):
-    names = {t["name"] for t in inventory}
-    excluded = {"hardware", "performance", "packaged", "soak"}
-    expected_software = {t["name"] for t in inventory if not excluded.intersection(t["labels"])}
-    expected_hardware = {t["name"] for t in inventory if "hardware" in t["labels"]}
-    checks = (
-        len(HARDWARE) == 5,
-        len(inventory) == len(names) == EXPECTED_TOTAL,
-        len(software) == len(set(software)) == EXPECTED_SOFTWARE,
-        set(software) == expected_software,
-        set(hardware) == expected_hardware,
-        HARDWARE <= names,
-        HARDWARE <= set(hardware),
-        HARDWARE.isdisjoint(software),
-    )
-    if len(checks) != 8 or not all(checks):
-        # Report the observed inventory: the numbers are re-pinned from a real enumeration,
-        # and a bare tuple of booleans does not say what the merged tree actually registered.
-        raise ValueError(
-            f"CTest routing failed: {checks}; observed total={len(inventory)} "
-            f"software={len(software)} hardware={len(hardware)}; pinned "
-            f"total={EXPECTED_TOTAL} software={EXPECTED_SOFTWARE}"
-        )
-    return len(checks)
+def unique(route, names):
+    counts = Counter(names)
+    duplicates = sorted(name for name, count in counts.items() if count > 1)
+    if duplicates:
+        raise ValueError(f"{route} duplicates: {duplicates[:8]}")
+    return set(counts)
+
+
+def validate(inventory, selected):
+    unique("inventory", (t["name"] for t in inventory))
+    expected = {key: set() for key in ("software", *MANUAL)}
+    modules = set()
+    for test in inventory:
+        labels = set(test["labels"])
+        routes = labels.intersection(MANUAL)
+        if not routes:
+            modules.update(labels)
+        for key in routes or {"software"}:
+            expected[key].add(test["name"])
+
+    if missing := SOFTWARE_MODULES - modules:
+        raise ValueError(f"Missing software modules: {sorted(missing)}")
+    if missing := HARDWARE - expected["hardware"]:
+        raise ValueError(f"Missing required hardware cases: {sorted(missing)}")
+    for route, names in expected.items():
+        if not names:
+            raise ValueError(f"No tests registered for {route}")
+        actual = unique(route, selected[route])
+        if actual != names:
+            raise ValueError(f"{route} routing: missing={sorted(names - actual)[:8]}, "
+                             f"unexpected={sorted(actual - names)[:8]}")
 
 
 def read_tests(*arguments):
     result = subprocess.run(["ctest", *arguments, "--show-only=json-v1"],
                             check=True, capture_output=True, text=True, encoding="utf-8")
-    tests = json.loads(result.stdout)["tests"]
-    return [{"name": t["name"], "labels": next(
-        (p["value"] for p in t.get("properties", []) if p["name"] == "LABELS"), [])}
-        for t in tests]
+    tests = []
+    for test in json.loads(result.stdout)["tests"]:
+        properties = {p["name"]: p["value"] for p in test.get("properties", [])}
+        if properties.get("DISABLED") or not test.get("command"):
+            raise ValueError(f"Disabled or missing command: {test['name']}")
+        tests.append({"name": test["name"], "labels": properties.get("LABELS", [])})
+    return tests
+
+
+def self_test():
+    software = sorted(SOFTWARE_MODULES)
+    hardware = sorted(HARDWARE)
+    inventory = ([{"name": name, "labels": [name]} for name in software] +
+                 [{"name": name, "labels": ["hardware"]} for name in hardware] +
+                 [{"name": name, "labels": [name]} for name in ("performance", "packaged", "soak")])
+    selected = dict(software=software, hardware=hardware, performance=["performance"],
+                    packaged=["packaged"], soak=["soak"])
+    validate(inventory, selected)
+    validate(inventory + [{"name": "new", "labels": ["domain"]}],
+             dict(selected, software=software + ["new"]))
+
+    def reject(reason, items=inventory, **changes):
+        try:
+            validate(items, {**selected, **changes})
+        except ValueError as error:
+            if str(error).startswith(reason):
+                return
+            raise
+        raise AssertionError(f"Accepted invalid routing: {reason}")
+
+    reject("inventory duplicates", inventory + inventory[:1])
+    reject("Missing software modules", inventory[1:], software=software[1:])
+    reject("Missing required hardware cases",
+           [t for t in inventory if t["name"] != hardware[0]], hardware=hardware[1:])
+    reject("software routing", software=software[:-1] + hardware[:1])
+    reject("software duplicates", software=software + software[:1])
+    reject("hardware duplicates", hardware=hardware + hardware[:1])
+    reject("No tests registered for soak", inventory[:-1], soak=[])
+    for label in MANUAL:
+        reject(f"{label} routing", **{label: []})
+    print("CTest routing self-test passed.")
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--preset", choices=("dev", "release"))
-    parser.add_argument("--self-test", action="store_true")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--preset", choices=("dev", "release"))
+    mode.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
-        # Independent of EXPECTED_SOFTWARE on purpose: a one-sided pin fails here.
-        software = [f"software.{i}" for i in range(1443)]
-        hardware = sorted(HARDWARE)
-        inventory = ([{"name": n, "labels": []} for n in software] +
-                     [{"name": n, "labels": ["hardware"]} for n in hardware] +
-                     [{"name": f"packaged.{i}", "labels": ["packaged"]} for i in range(17)])
-        validate(inventory, software, hardware)
-        cases = 0
-        for kind in range(4):
-            items, soft, hard = copy.deepcopy(inventory), software.copy(), hardware.copy()
-            if kind == 0:
-                items = [t for t in items if t["name"] != hardware[0]]
-            elif kind == 1:
-                soft[-1] = hardware[0]
-            elif kind == 2:
-                hard.pop()
-            else:
-                soft.pop()
-            try:
-                validate(items, soft, hard)
-            except ValueError:
-                cases += 1
-                continue
-            raise ValueError("A missing or misrouted test was accepted")
-        if cases != 4:
-            raise ValueError(f"Expected four counterexamples, got {cases}")
-        print("CTest routing self-test passed: 8 checks, 4 counterexamples.")
+        self_test()
         return
-    if args.preset is None:
-        parser.error("--preset or --self-test is required")
-    inventory = read_tests("--test-dir", f"out/build/{args.preset}")
-    software = [t["name"] for t in read_tests("--preset", args.preset)]
-    hardware = [t["name"] for t in read_tests("--preset", "hardware-d3d11", "--test-dir",
-                                             f"out/build/{args.preset}")]
-    count = validate(inventory, software, hardware)
-    print(f"CTest routing passed: {count} checks, {EXPECTED_TOTAL} total, "
-          f"{EXPECTED_SOFTWARE} software; "
-          "five decoder cases preserved in the manual hardware preset.")
+    directory = f"out/build/{args.preset}"
+    inventory = read_tests("--test-dir", directory)
+    # Read the software preset exactly as CI invokes it. Manual presets normally point
+    # at release, so project their filters onto the build under review.
+    selected = {"software": [t["name"] for t in read_tests("--preset", args.preset)]}
+    selected.update({
+        route: [t["name"] for t in read_tests("--preset", preset, "--test-dir", directory)]
+        for route, preset in MANUAL.items()
+    })
+    validate(inventory, selected)
+    counts = ", ".join(f"{key}={len(names)}" for key, names in selected.items())
+    print(f"CTest routing passed: {len(inventory)} registered, {counts}.")
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ param(
     [string]$Preset = 'dev',
     # Checkout override for fixtures; the default is the repository this script lives in.
     [string]$RepositoryRoot = '',
-    # Development loop: run only the fast gates. The witness gate drives a real 1440x900 window and
+    # The witness gate drives a real 1440x900 window and
     # costs seconds to tens of seconds, so it belongs to the handoff run rather than every edit.
     [switch]$SkipWitness,
     # Release acceptance: build the release preset, package the ZIP and verify its contents. The
@@ -26,19 +26,15 @@ $root = if ($RepositoryRoot) {
     [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 }
 $wrapper = Join-Path $root 'tools/build/build.ps1'
-foreach ($required in @($wrapper)) {
-    if (-not (Test-Path -LiteralPath $required)) {
-        throw "Missing required path: $required"
-    }
+if (-not (Test-Path -LiteralPath $wrapper -PathType Leaf)) {
+    throw "Missing build wrapper: $wrapper"
 }
 
-# Each gate is a wrapper argument list, so a new gate is one line and cannot drift from what the
-# wrapper itself accepts. -Target is [string[]], so several targets ride one invocation; the
-# earlier form passed the literal text "@('a','b')" as one target name and failed for the wrong
-# reason - a gate must be argued exactly as the wrapper documents it.
+# pwsh -File binds only the first target to -Target. Report each invocation separately.
 $gates = @(
     @{ name = 'format-cpp'; args = @('-Target', 'format-check-changed') },
-    @{ name = 'format-qml'; args = @('-Target', 'dvs_format_check_qml', 'dvs_lint_qml') },
+    @{ name = 'format-qml'; args = @('-Target', 'dvs_format_check_qml') },
+    @{ name = 'lint-qml'; args = @('-Target', 'dvs_lint_qml') },
     @{ name = 'quality-scripts'; args = @('-TestOnly', '-TestRegex', '^quality\.') }
 )
 $planned = $gates.Count
@@ -56,65 +52,37 @@ foreach ($gate in $gates) {
     }
 }
 
-# Gate: binding-loop ratchet, now at zero. The witness records the loop count in its geometry file,
-# so this gate fails when a change ADDS a loop instead of failing the witness itself (which would
-# hide its other captures). Lowering the budget is what a fix looks like; raising it needs a
-# recorded reason.
-# 3 -> 2 on 2026-11-26 (image status-bar text heights), 2 -> 0 the same day (the transport's
-# compact row read its own laid-out x through wrapsColumns; arithmetic over implicit widths closed
-# the cycle). Zero is the intended end state, not a checkpoint.
-$bindingLoopBudget = 0
-$witness = Join-Path $root 'out/build/dev/bin/dvs_main_qml_contract_tests.exe'
+# A unique directory makes a stale report impossible to mistake for this run's result.
+$witnessSkipped = $SkipWitness.IsPresent
 if ($SkipWitness) {
-    Write-Host 'gate=binding-loops skipped: -SkipWitness (development loop; run without it before handoff)'
-} elseif (Test-Path -LiteralPath $witness) {
-    $planned += 1
-    $evidenceDirectory = Join-Path $root 'out/verification/binding-loops'
-    New-Item -ItemType Directory -Force -Path $evidenceDirectory | Out-Null
-    $env:DVS_REVIEW_EVIDENCE_DIR = $evidenceDirectory
-    $witnessStarted = Get-Date
+    Write-Host 'gate=binding-loops skipped: -SkipWitness'
+} else {
+    $planned++
+    $evidenceDirectory = Join-Path $root "out/verification/binding-loops/$([guid]::NewGuid().ToString('N'))"
+    [void][IO.Directory]::CreateDirectory($evidenceDirectory)
+    $previousDirectory = $env:DVS_REVIEW_EVIDENCE_DIR
     try {
-        & pwsh -NoProfile -File $wrapper -Preset $Preset -TestOnly `
-            -TestRegex '^ui\.MainQmlContractTests\.ChromeGeometryAndScreenshotEvidence$' | Out-Null
+        $env:DVS_REVIEW_EVIDENCE_DIR = $evidenceDirectory
+        & pwsh -NoProfile -File $wrapper -Preset $Preset -Target dvs_main_qml_contract_tests -Test `
+            -TestRegex '^ui\.MainQmlContractTests\.ChromeGeometryAndScreenshotEvidence$'
         $witnessExit = $LASTEXITCODE
     } finally {
-        Remove-Item Env:DVS_REVIEW_EVIDENCE_DIR -ErrorAction SilentlyContinue
+        $env:DVS_REVIEW_EVIDENCE_DIR = $previousDirectory
     }
-    $executed += 1
-    $loopCount = -1
-    $auditFile = Join-Path $evidenceDirectory 'binding-loops.txt'
-    $geometryFile = Join-Path $evidenceDirectory 'chrome-geometry.txt'
-    # Freshness matters as much as the number: without this check an old count would be reported as
-    # the current one - the same failure the release gate's ZIP check exists to stop.
-    foreach ($candidate in @($auditFile, $geometryFile)) {
-        if ($loopCount -ge 0) { break }
-        if (-not (Test-Path -LiteralPath $candidate)) { continue }
-        if ((Get-Item -LiteralPath $candidate).LastWriteTime -lt $witnessStarted) {
-            Write-Host ("gate=binding-loops: {0} is older than this run; ignoring it" -f (Split-Path $candidate -Leaf))
-            continue
-        }
-        $found = Select-String -LiteralPath $candidate -Pattern '^binding_loops=(\d+)$' |
-            Select-Object -First 1
-        if ($found) {
-            $loopCount = [int]$found.Matches[0].Groups[1].Value
-        }
-    }
-    Write-Host ("gate=binding-loops exit={0} count={1} budget={2}" -f $witnessExit, $loopCount, $bindingLoopBudget)
-    # A missing count is a failure too: a report without the line proves nothing about loops.
-    if ($loopCount -lt 0) {
-        # The witness skips its capture when no screen fits 1440x900 at the current scale, and a
-        # skipped capture must not be reported as a passing budget. Say so explicitly and drop it
-        # from the plan, the same way -SkipWitness does, so nothing reads as a silent green.
-        Write-Host 'gate=binding-loops skipped: the witness produced no fresh report this run'
-        Write-Host '  (it skips when no screen fits the 1440x900 evidence window at the current scale;'
-        Write-Host '   run on a larger screen to get a loop count)'
-        $executed -= 1
-        $planned -= 1
-    } elseif ($witnessExit -ne 0 -or $loopCount -gt $bindingLoopBudget) {
+    $executed++
+    $report = Join-Path $evidenceDirectory 'chrome-geometry.txt'
+    Write-Host "gate=binding-loops exit=$witnessExit report=$report"
+    $lines = @(if (Test-Path -LiteralPath $report -PathType Leaf) { Get-Content -LiteralPath $report })
+    $counts = @($lines -cmatch '^binding_loops=')
+    if ($witnessExit -ne 0) {
+        $failedGates.Add('binding-loops')
+    } elseif ($counts.Count -eq 0 -and ($lines -cmatch '^video1440\.window\.clamped=\d+x\d+ ')) {
+        Write-Host 'gate=binding-loops skipped: the screen could not fit the 1440x900 capture'
+        $witnessSkipped = $true
+    } elseif ($counts.Count -ne 1 -or $counts[0] -cne 'binding_loops=0') {
+        Write-Host "Expected one binding_loops=0 line, got [$counts]."
         $failedGates.Add('binding-loops')
     }
-} else {
-    Write-Host 'gate=binding-loops skipped: witness binary not built'
 }
 
 # Release acceptance: build, package, verify - and prove the ZIP is the one just built. A ZIP with
@@ -175,4 +143,8 @@ if ($failedGates.Count -gt 0) {
     throw "Gates failed: $($failedGates -join ', '). Each gate's exit code is printed above."
 }
 
-Write-Host ("all {0} gates passed" -f $planned)
+if ($witnessSkipped) {
+    Write-Host 'Requested checks completed with binding-loop verification skipped.'
+} else {
+    Write-Host ("all {0} gates passed" -f $planned)
+}

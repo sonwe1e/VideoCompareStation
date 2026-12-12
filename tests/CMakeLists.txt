@@ -48,8 +48,16 @@ if(DVS_BUILD_DESKTOP)
             -File "${PROJECT_SOURCE_DIR}/tools/quality/check-build-scripts.ps1"
     )
 
-    # Both run in the default test suite so the rules they encode cannot silently lapse: a formatter
-    # applied to the wrong file type, and a machine path left behind by a moved or renamed checkout.
+    dvs_add_test(
+        NAME quality.gate-runner
+        LAYER unit
+        MODULE app
+        TIMEOUT 120
+        COMMAND
+            "${DVS_POWERSHELL_EXECUTABLE}" -NoLogo -NoProfile
+            -File "${PROJECT_SOURCE_DIR}/tests/unit/app/QualityGateRunnerTests.ps1"
+            -TestRoot "${CMAKE_BINARY_DIR}/Testing"
+    )
     dvs_add_test(
         NAME quality.resource-limits
         LAYER unit
@@ -188,7 +196,8 @@ if(DVS_BUILD_DESKTOP)
             -BinaryDir "${CMAKE_BINARY_DIR}"
             -BuildScript "${PROJECT_SOURCE_DIR}/tools/build/build.ps1"
             -CTestExecutable "${CMAKE_CTEST_COMMAND}"
-    )    # The entry-point smoke tests are the only place the shipped binaries are started for real; a
+    )
+    # The entry-point smoke tests are the only place the shipped binaries are started for real; a
     # renamed or deleted one leaves the suite green while the entry points stop being exercised.
     dvs_add_test(
         NAME quality.entry-tests
@@ -202,6 +211,9 @@ if(DVS_BUILD_DESKTOP)
             -File "${PROJECT_SOURCE_DIR}/tools/quality/check-entry-tests.ps1"
             -BuildDirectory "${CMAKE_BINARY_DIR}"
     )
+    # Both nested CTest runs discover GoogleTest targets using the same per-target JSON files.
+    set_tests_properties(quality.test-group-coverage quality.entry-tests
+        PROPERTIES RESOURCE_LOCK ctest_discovery)
     # Design-token drift ratchet: no QML font size, radius, duration, spacing or sub-32px
     # interactive target may grow past the recorded baseline without a token behind it.
     dvs_add_test(
@@ -228,6 +240,19 @@ if(DVS_BUILD_DESKTOP)
             -File "${PROJECT_SOURCE_DIR}/tools/quality/check-repository-guide.ps1"
     )
 endif()
+
+dvs_add_test(
+    NAME quality.architecture
+    LAYER unit
+    MODULE app
+    TIMEOUT 60
+    COMMAND
+        "${CMAKE_COMMAND}"
+        "-DDVS_ARCHITECTURE=${PROJECT_SOURCE_DIR}/cmake/Architecture.cmake"
+        "-DDVS_TEST_ROOT=${CMAKE_BINARY_DIR}/Testing/architecture"
+        "-DDVS_GENERATOR=${CMAKE_GENERATOR}"
+        -P "${PROJECT_SOURCE_DIR}/cmake/CheckArchitectureTests.cmake"
+)
 
 # The generated Dvs.Ui .qmltypes feeds qmllint/qmlls; the generation step itself must
 # reject drifted or corrupted descriptions with counted checks. The driver runs the real

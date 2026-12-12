@@ -36,36 +36,17 @@ if (-not (Test-Path -LiteralPath $BuildDirectory)) {
     throw "no build tree at $BuildDirectory"
 }
 
-$listing = & ctest --test-dir $BuildDirectory -N 2>&1
-if ($LASTEXITCODE -ne 0) {
-    throw "ctest -N failed in $BuildDirectory"
-}
-
-$registered = New-Object 'System.Collections.Generic.HashSet[string]'
-foreach ($line in $listing) {
-    $match = [regex]::Match([string]$line, '^\s*Test\s+#\d+:\s*(?<name>\S+)')
-    if ($match.Success) { [void]$registered.Add($match.Groups['name'].Value) }
-}
-
-# A listing that parsed nothing would satisfy every absence check below.
-if ($registered.Count -lt 100) {
-    throw "parsed only $($registered.Count) registered tests - the ctest listing no longer matches"
-}
-
-$missing = New-Object 'System.Collections.Generic.List[string]'
+if ($Expected.Count -eq 0) { throw 'No entry-point tests were specified.' }
+$listing = & ctest --test-dir $BuildDirectory --show-only=json-v1
+if ($LASTEXITCODE -ne 0) { throw "CTest discovery failed in $BuildDirectory" }
+$tests = ($listing | ConvertFrom-Json -AsHashtable).tests
 foreach ($name in $Expected) {
-    if (-not $registered.Contains($name)) { $missing.Add($name) }
+    $entry = @($tests.Where({ $_.name -ceq $name }))
+    if ($entry.Count -ne 1) {
+        throw "Expected one registration for $name, found $($entry.Count)."
+    }
+    if (-not $entry[0]['command'] -or $entry[0].properties.Where({ $_.name -eq 'DISABLED' -and $_.value })) {
+        throw "Entry-point test $name is disabled or has no executable command."
+    }
 }
-
-Write-Host ("entry tests expected: {0}; registered tests seen: {1}; missing: {2}" -f `
-    $Expected.Count, $registered.Count, $missing.Count)
-
-if ($missing.Count -gt 0) {
-    foreach ($name in $missing) { Write-Host "  MISSING: $name" }
-    Write-Host 'An entry-point test is gone. Restore it, or remove it from this list in the same'
-    Write-Host 'change and say why the entry point no longer needs to be started for real.'
-    exit 1
-}
-
-Write-Host 'all entry-point tests are registered'
-exit 0
+Write-Host "Verified $($Expected.Count) entry-point registrations among $($tests.Count) tests."
