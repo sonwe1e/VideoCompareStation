@@ -1,1 +1,3 @@
-Run local builds and tests through `pwsh tools/build/build.ps1`. Choose validation by the affected behavior and callers. Base hardware performance claims on measurements from the target display.
+以用户目标和可验证的行为为准。现有实现、文件布局和命名是参考。遇到限制时，先找出它保护的行为。若有更好的实现，可以一起调整检查，用正例和反例验证新规则能放行合理方案，也能拦住原有故障。
+
+本地构建和测试使用 `pwsh tools/build/build.ps1`。按改动影响的行为和调用方选择验证范围。区分实测结果、推断和未验证项。涉及实际显示性能的结论以目标显示器上的测量为准。
