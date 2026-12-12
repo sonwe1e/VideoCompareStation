@@ -28,6 +28,14 @@ pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex 'ui.ImageReviewControlle
 
 开发程序位于 `out/build/dev/bin`。本地 ZIP 使用 `pwsh tools/build/build.ps1 -Preset release -Target package` 生成。
 
+修改[代码检查规则](tools/quality/check-code-contracts.ps1)后，可用 `pwsh tools/build/build.ps1 -Preset dev -Test -TestRegex '^quality\.code-contracts$'` 验证。
+错误会让质量检查失败，警告供评审时参考。例如，新增后台任务时，应验证播放时钟的归属、任务取消和关闭行为。弹窗自行处理 Esc 时，应验证焦点所在控件收到按键后的实际结果。
+
+新增测试时，按行为选择 CTest 标签，并确认[开发分组](tools/build/test-groups.psd1)能选中它。
+CI 根据当前构建的注册清单逐项核对软件回归、硬件、性能、打包和长时间运行测试，无需同步维护测试总数。
+本地可运行 `pwsh tools/quality/run-gates.ps1 -Preset dev` 检查格式、QML 和质量脚本。界面检查需要能容纳 1440×900 窗口的屏幕，使用 `-SkipWitness` 可明确跳过这项检查。
+
 ## 项目文档
 
 - [贡献约定](AGENTS.md)
+- [播放协调、模块边界与测试并行度审计](docs/engineering/architecture-audit.md)
