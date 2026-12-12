@@ -873,6 +873,30 @@ TEST_F(ReviewControllerTests, ChangeReferenceRebuildsTheCanonicalTimelineFromAct
     controller.stop();
 }
 
+TEST_F(ReviewControllerTests, ReloadRebuildsSourceInfoWhenComparisonAddressIsReused) {
+    // Reuse the storage deterministically instead of relying on allocator behavior.
+    const auto storage = std::make_shared<std::optional<domain::ValidatedComparisonSet>>();
+    const auto backend = std::make_shared<FakeBackend>();
+    auto& snapshot = backend->currentSnapshot;
+    const auto install = [&](const std::size_t reference) {
+        snapshot = readySnapshotWithSources({"a.mp4", "b.mp4"}, reference);
+        const auto& comparison = storage->emplace(*snapshot.validatedComparison);
+        snapshot.validatedComparison = {storage, &comparison};
+    };
+    install(0U);
+    ReviewController controller{dependenciesFor(backend)};
+    ASSERT_EQ(controller.referenceSourceIndex(), 0);
+
+    snapshot = emptySnapshot();
+    snapshot.sessionState = domain::SessionState::kLoading;
+    controller.refreshProjection();
+    ASSERT_EQ(storage.use_count(), 1);
+    install(1U);
+    controller.refreshProjection();
+    EXPECT_EQ(controller.referenceSourceIndex(), 1);
+    controller.stop();
+}
+
 TEST_F(ReviewControllerTests, ShellKeepsActiveAndStagedSourcesSeparateDuringARebuild) {
     QTemporaryDir directory;
     ASSERT_TRUE(directory.isValid());

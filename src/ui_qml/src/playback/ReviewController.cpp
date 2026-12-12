@@ -455,7 +455,6 @@ struct ReviewView final {
 // per-publish equality check compares shared backing stores instead of walking every marker map.
 struct SourceInfoCache final {
     bool valid = false;
-    const void* comparison = nullptr;
     std::vector<ReviewController::DecoderBackendState> backends;
     QVariantList sourceUrls;
     QVariantList sourceMediaInfo;
@@ -1531,6 +1530,9 @@ private:
             }
             snapshot_ = std::move(snapshot);
             if (snapshot_->validatedComparison != frozenComparison_) {
+                // Invalidate even on a loading snapshot with no comparison. A later
+                // comparison may reuse the address of the one we release here.
+                sourceInfoCache_ = {};
                 frozenComparison_ = snapshot_->validatedComparison;
                 frozenIdentitiesByPath_.clear();
                 changedOnDiskByPath_.clear();
@@ -1619,7 +1621,6 @@ private:
     void rebuildSourceInfoCache(const domain::ValidatedComparisonSet& comparison,
                                 const std::vector<DecoderBackendState>& decoderBackends) {
         SourceInfoCache cache;
-        cache.comparison = &comparison;
         cache.backends = decoderBackends;
         if (comparison.canonicalRate().has_value()) {
             cache.oneSecondStepFrames =
@@ -1902,9 +1903,7 @@ private:
             next.totalFrames = static_cast<qulonglong>(snapshot_->canonicalFrameCount);
             if (snapshot_->validatedComparison) {
                 const std::vector<DecoderBackendState> decoderBackends = decoderBackendStates();
-                if (!sourceInfoCache_.valid ||
-                    sourceInfoCache_.comparison != snapshot_->validatedComparison.get() ||
-                    sourceInfoCache_.backends != decoderBackends) {
+                if (!sourceInfoCache_.valid || sourceInfoCache_.backends != decoderBackends) {
                     rebuildSourceInfoCache(*snapshot_->validatedComparison, decoderBackends);
                 }
                 // A cache hit hands the view implicitly shared copies of the stored lists, so
