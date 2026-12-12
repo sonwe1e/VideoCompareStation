@@ -1,7 +1,8 @@
 #include "dvs/application/ClipExport.h"
 
+#include "PlaybackTiming.h"
+
 #include <algorithm>
-#include <limits>
 #include <string>
 #include <utility>
 
@@ -15,32 +16,6 @@ namespace {
                                   std::nullopt,
                                   false,
                                   std::move(detail));
-}
-
-// The instant a clip must stop at to include `frame` where `frame` is the frame *after* the
-// requested out point. A rational (constant-rate) timeline can name the instant after the last
-// frame; a variable-rate timeline only knows the frames it holds, so running past its end means
-// "copy to the end of the stream" and the writer is handed no bound.
-[[nodiscard]] std::optional<std::int64_t>
-exclusiveEndMicroseconds(const domain::CanonicalTimeline& timeline,
-                         const std::int64_t frameCount,
-                         const domain::FrameId outInclusive) {
-    if (outInclusive.value() >= frameCount - 1) {
-        if (const auto* const rate = std::get_if<domain::RationalRate>(&timeline);
-            rate != nullptr) {
-            const auto end = rate->frameStartTime(domain::FrameId{frameCount});
-            if (end) {
-                return end.value().microseconds();
-            }
-        }
-        return std::nullopt;
-    }
-    const auto end =
-        domain::canonicalFrameStartTime(timeline, domain::FrameId{outInclusive.value() + 1});
-    if (!end) {
-        return std::nullopt;
-    }
-    return end.value().microseconds();
 }
 
 } // namespace
@@ -72,7 +47,15 @@ domain::Result<ClipExportPlan> planClipExport(const domain::CanonicalTimeline& t
     ClipExportPlan plan;
     plan.requestedRange = requested;
     plan.startMicroseconds = start.value().microseconds();
-    plan.endMicroseconds = exclusiveEndMicroseconds(timeline, frameCount, requested.outInclusive);
+    // An indexed timeline has no boundary after its final frame. Leave that
+    // copy unbounded, even if the supplied index extends past frameCount.
+    if (requested.outInclusive.value() < frameCount - 1 || !domain::isVariableFrameRate(timeline)) {
+        const auto end = domain::canonicalFrameStartTime(
+            timeline, domain::FrameId{requested.outInclusive.value() + 1});
+        if (end) {
+            plan.endMicroseconds = end.value().microseconds();
+        }
+    }
     plan.firstExportedFrame = requested.inInclusive;
     plan.requestedFrameCount = requested.outInclusive.value() - requested.inInclusive.value() + 1;
     return domain::Result<ClipExportPlan>::success(plan);
@@ -101,7 +84,12 @@ alignClipExportStart(const domain::CanonicalTimeline& timeline,
             "The requested range holds no keyframe, so the stream copy would be empty."));
     }
 
-    plan.startShiftMicroseconds = aligned - plan.startMicroseconds;
+    const auto shift = detail::checkedSubtract(aligned, plan.startMicroseconds);
+    if (!shift) {
+        return domain::Result<ClipExportPlan>::failure(clipExportError(
+            domain::MediaErrorCode::kArithmeticOverflow, "The keyframe shift is out of range."));
+    }
+    plan.startShiftMicroseconds = *shift;
     plan.startMicroseconds = aligned;
     const auto frame = domain::canonicalFrameAtOrBefore(timeline, domain::MediaTime{aligned});
     if (frame) {

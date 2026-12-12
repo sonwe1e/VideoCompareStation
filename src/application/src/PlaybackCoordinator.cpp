@@ -31,7 +31,6 @@
 #include <string>
 #include <thread>
 #include <type_traits>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -693,11 +692,6 @@ private:
 
     [[nodiscard]] std::vector<SourceFrameOffset>
     sourceMappingsFor(const domain::FrameId canonicalFrame) const {
-        std::vector<SourceTimelineView> timelines;
-        timelines.reserve(sourceTimelines_.size());
-        for (const auto& [sourceId, timeline] : sourceTimelines_) {
-            timelines.push_back(SourceTimelineView{sourceId, timeline});
-        }
         return resolveSourceFrameMappings(
             FrameMappingContext{
                 .sources = sources_.has_value() ? &*sources_ : nullptr,
@@ -706,7 +700,7 @@ private:
                 .mode = state_.alignmentMode,
                 .sequenceMaps = sequenceAlignmentMaps_,
                 .anchors = state_.manualAlignmentAnchors,
-                .timelines = timelines,
+                .timelines = state_.sourceTimelines,
             },
             canonicalFrame);
     }
@@ -828,13 +822,6 @@ private:
     void publishSnapshot(const bool notify = true) {
         state_.alignmentOffsets = alignmentOffsets_;
         state_.canonicalTimeline = canonicalTimeline_;
-        state_.sourceTimelines.clear();
-        state_.sourceTimelines.reserve(sourceTimelines_.size());
-        for (const auto& [sourceId, timeline] : sourceTimelines_) {
-            if (timeline != nullptr) {
-                state_.sourceTimelines.push_back(SourceTimelineView{sourceId, timeline});
-            }
-        }
         state_.playbackSpeed =
             playbackRun_.has_value() ? playbackRun_->speed : pendingPlaybackSpeed_.value_or(1.0);
         // E3: while a ping-pong walk is active the run actually presents every frame in both
@@ -989,7 +976,7 @@ private:
         alignmentOffsets_.clear();
         sequenceAlignmentMaps_.clear();
         canonicalTimeline_.reset();
-        sourceTimelines_.clear();
+        state_.sourceTimelines.clear();
         prefetchScheduler_.reset();
     }
 
@@ -1042,6 +1029,7 @@ private:
                     resumeTime = time.value();
                 }
             }
+            state_.sourceTimelines = openRollback_->snapshot.sourceTimelines;
             beginOpenValidated(failed.command,
                                openRollback_->sources,
                                openRollback_->compatibilityReport,
@@ -2730,10 +2718,6 @@ private:
                                                               activePairPolicy_);
         state_.activeComparisonPair = activeComparisonPair_;
         state_.presentedSources.clear();
-        state_.alignmentEstimates.clear();
-        state_.sequenceAlignments.clear();
-        state_.alignmentRevision = 0U;
-        state_.manualAlignmentAnchors.clear();
         state_.compatibilityFindings.clear();
         state_.compatibilityFindings.reserve(
             std::min(compatibilityReport_->findings().size(), kMaximumCompatibilityFindings));
@@ -2780,6 +2764,16 @@ private:
         }
     }
 
+    void rejectInvalidOpen(const CommandContext& context, const domain::MediaError& error) {
+        if (state_.sessionState != domain::SessionState::kReady || !sources_) {
+            resetToEmpty();
+            state_.sessionState = domain::SessionState::kInvalid;
+        }
+        state_.lastError = error;
+        publishSnapshot();
+        completeCommand(context, CommandOutcome::Failed, error);
+    }
+
     // Validates a set of pre-probed descriptors and opens the provider. Used by the direct open
     // path (CLI diagnostics and tests) where descriptors arrive already probed.
     void beginOpenDirect(const OpenDirectComparisonCommand& command) {
@@ -2789,15 +2783,7 @@ private:
                 rejectCommand(command.context, CommandOutcome::Failed, validation.error());
                 return;
             }
-            resetToEmpty();
-            state_.sessionState = domain::SessionState::kInvalid;
-            state_.playbackState = domain::PlaybackState::kPaused;
-            state_.displayedFrame.reset();
-            state_.requestedFrame.reset();
-            state_.canonicalFrameCount = 0U;
-            state_.lastError = validation.error();
-            publishSnapshot();
-            completeCommand(command.context, CommandOutcome::Failed, validation.error());
+            rejectInvalidOpen(command.context, validation.error());
             return;
         }
 
@@ -2820,6 +2806,7 @@ private:
         const domain::RationalRate canonicalRate = *set.canonicalRate();
 
         captureReadySessionForOpenRollback();
+        state_.sourceTimelines.clear();
         beginOpenValidated(command.context,
                            std::move(validation.value().set),
                            std::move(validation.value().report),
@@ -2914,15 +2901,6 @@ private:
         PendingProbe completed = std::move(*pendingProbe_);
         pendingProbe_.reset();
 
-        // Keep every VFR probe timeline so Timestamp alignment can map non-canonical sources
-        // by presentation time instead of a CFR average-rate guess.
-        sourceTimelines_.clear();
-        for (const auto& slot : completed.slots) {
-            if (slot.timeline.has_value() && *slot.timeline) {
-                sourceTimelines_[slot.sourceId] = *slot.timeline;
-            }
-        }
-
         // Build the ComparisonSource vector from the completed probe slots, preserving the
         // submission-order source ids, roles, and display names from the original command.
         std::vector<domain::ComparisonSource> comparisonSources;
@@ -2936,23 +2914,9 @@ private:
             });
         }
 
-        auto validation = domain::ComparisonValidator::validate(comparisonSources);
+        auto validation = domain::ComparisonValidator::validate(std::move(comparisonSources));
         if (!validation) {
-            if (state_.sessionState == domain::SessionState::kReady && sources_.has_value()) {
-                state_.lastError = validation.error();
-                publishSnapshot();
-                completeCommand(completed.command, CommandOutcome::Failed, validation.error());
-            } else {
-                resetToEmpty();
-                state_.sessionState = domain::SessionState::kInvalid;
-                state_.playbackState = domain::PlaybackState::kPaused;
-                state_.displayedFrame.reset();
-                state_.requestedFrame.reset();
-                state_.canonicalFrameCount = 0U;
-                state_.lastError = validation.error();
-                publishSnapshot();
-                completeCommand(completed.command, CommandOutcome::Failed, validation.error());
-            }
+            rejectInvalidOpen(completed.command, validation.error());
             return;
         }
 
@@ -2979,21 +2943,7 @@ private:
                     canonicalId,
                     "The VFR canonical source probe did not publish a runtime timeline.",
                     false);
-                if (state_.sessionState == domain::SessionState::kReady && sources_.has_value()) {
-                    state_.lastError = timelineError;
-                    publishSnapshot();
-                    completeCommand(completed.command, CommandOutcome::Failed, timelineError);
-                } else {
-                    resetToEmpty();
-                    state_.sessionState = domain::SessionState::kInvalid;
-                    state_.playbackState = domain::PlaybackState::kPaused;
-                    state_.displayedFrame.reset();
-                    state_.requestedFrame.reset();
-                    state_.canonicalFrameCount = 0U;
-                    state_.lastError = timelineError;
-                    publishSnapshot();
-                    completeCommand(completed.command, CommandOutcome::Failed, timelineError);
-                }
+                rejectInvalidOpen(completed.command, timelineError);
                 return;
             }
             activeTimeline = domain::CanonicalTimeline{std::move(canonicalTimelinePtr)};
@@ -3004,21 +2954,7 @@ private:
                                           canonicalId,
                                           "The CFR canonical source is missing a rational rate.",
                                           false);
-                if (state_.sessionState == domain::SessionState::kReady && sources_.has_value()) {
-                    state_.lastError = rateError;
-                    publishSnapshot();
-                    completeCommand(completed.command, CommandOutcome::Failed, rateError);
-                } else {
-                    resetToEmpty();
-                    state_.sessionState = domain::SessionState::kInvalid;
-                    state_.playbackState = domain::PlaybackState::kPaused;
-                    state_.displayedFrame.reset();
-                    state_.requestedFrame.reset();
-                    state_.canonicalFrameCount = 0U;
-                    state_.lastError = rateError;
-                    publishSnapshot();
-                    completeCommand(completed.command, CommandOutcome::Failed, rateError);
-                }
+                rejectInvalidOpen(completed.command, rateError);
                 return;
             }
             activeTimeline = domain::CanonicalTimeline{*set.canonicalRate()};
@@ -3026,6 +2962,12 @@ private:
 
         if (completed.preservesReadySession) {
             captureReadySessionForOpenRollback();
+        }
+        state_.sourceTimelines.clear();
+        for (const auto& slot : completed.slots) {
+            if (slot.timeline && *slot.timeline) {
+                state_.sourceTimelines.push_back({slot.sourceId, *slot.timeline});
+            }
         }
         beginOpenValidated(completed.command,
                            std::move(validation.value().set),
@@ -4550,78 +4492,11 @@ private:
                              CommandOutcome::Failed);
                 return;
             }
-            for (std::size_t index = 0U; index < completed.sequenceResults.size(); ++index) {
-                const SequenceAlignmentResult& result = completed.sequenceResults[index];
-                const domain::ComparisonSource* const source = sources_->find(result.sourceId);
-                const bool duplicate = std::any_of(completed.sequenceResults.begin() +
-                                                       static_cast<std::ptrdiff_t>(index + 1U),
-                                                   completed.sequenceResults.end(),
-                                                   [&result](const SequenceAlignmentResult& other) {
-                                                       return other.sourceId == result.sourceId;
-                                                   });
-                const bool summaryValid = result.totalCost >= 0.0F &&
-                                          result.meanMatchCost >= 0.0F &&
-                                          result.meanMatchCost <= 1.0F &&
-                                          result.confidence >= 0.0F && result.confidence <= 1.0F;
-                if (source == nullptr || duplicate ||
-                    result.sourceId == sources_->canonicalSourceId() || !summaryValid ||
-                    result.entries.size() != state_.canonicalFrameCount) {
-                    failAnalysis(
-                        coordinatorError(domain::MediaErrorCode::kMediaDecodeFailed,
-                                         "Sequence analysis published an invalid source result."),
-                        CommandOutcome::Failed);
-                    return;
-                }
-                for (std::size_t frame = 0U; frame < result.entries.size(); ++frame) {
-                    const SequenceAlignmentEntry& entry = result.entries[frame];
-                    const bool confidenceValid =
-                        entry.confidence >= 0.0F && entry.confidence <= 1.0F;
-                    const bool missing = !entry.sourceFrameId.has_value();
-                    if (entry.canonicalFrameId.value() != static_cast<std::int64_t>(frame) ||
-                        !confidenceValid ||
-                        missing != (entry.matchKind == FrameMatchKind::Missing) ||
-                        (entry.sourceFrameId.has_value() &&
-                         (!entry.sourceFrameId->isValid() ||
-                          entry.sourceFrameId->value() >= source->descriptor.frameCount.value))) {
-                        failAnalysis(coordinatorError(
-                                         domain::MediaErrorCode::kMediaDecodeFailed,
-                                         "Sequence analysis published an invalid frame mapping."),
-                                     CommandOutcome::Failed);
-                        return;
-                    }
-                }
-                std::size_t nextSegmentFrame = 0U;
-                for (const SequenceAlignmentSegment& segment : result.segments) {
-                    const bool metricsValid =
-                        segment.meanConfidence >= 0.0F && segment.meanConfidence <= 1.0F &&
-                        segment.p10Confidence >= 0.0F && segment.p10Confidence <= 1.0F &&
-                        segment.anomalyDensity >= 0.0F && segment.anomalyDensity <= 1.0F &&
-                        segment.mappingSlope >= 0.0F && segment.mappingSlope <= 4.0F;
-                    if (!segment.firstCanonicalFrame.isValid() ||
-                        !segment.lastCanonicalFrame.isValid() ||
-                        segment.firstCanonicalFrame.value() !=
-                            static_cast<std::int64_t>(nextSegmentFrame) ||
-                        segment.lastCanonicalFrame < segment.firstCanonicalFrame ||
-                        static_cast<std::size_t>(segment.lastCanonicalFrame.value()) >=
-                            result.entries.size() ||
-                        !metricsValid) {
-                        failAnalysis(
-                            coordinatorError(
-                                domain::MediaErrorCode::kMediaDecodeFailed,
-                                "Sequence analysis published an invalid confidence segment."),
-                            CommandOutcome::Failed);
-                        return;
-                    }
-                    nextSegmentFrame =
-                        static_cast<std::size_t>(segment.lastCanonicalFrame.value()) + 1U;
-                }
-                if (!result.segments.empty() && nextSegmentFrame != result.entries.size()) {
-                    failAnalysis(
-                        coordinatorError(domain::MediaErrorCode::kMediaDecodeFailed,
-                                         "Sequence confidence segments do not cover the timeline."),
-                        CommandOutcome::Failed);
-                    return;
-                }
+            if (const char* error = detail::sequenceAlignmentError(
+                    *sources_, completed.sequenceResults, detail::AlignmentOrigin::Analysis)) {
+                failAnalysis(coordinatorError(domain::MediaErrorCode::kMediaDecodeFailed, error),
+                             CommandOutcome::Failed);
+                return;
             }
             analysisJob_->sequenceResults = std::move(completed.sequenceResults);
         }
@@ -4829,12 +4704,12 @@ private:
             return;
         }
         clearAutomaticProposal();
-        const AutomaticAlignmentUndoState previous = std::move(*automaticAlignmentUndo_);
+        AutomaticAlignmentUndoState previous = std::move(*automaticAlignmentUndo_);
         automaticAlignmentUndo_.reset();
         const bool mappingChanged = alignmentOffsets_ != previous.offsets ||
                                     sequenceAlignmentMaps_ != previous.sequenceMaps;
-        alignmentOffsets_ = previous.offsets;
-        sequenceAlignmentMaps_ = previous.sequenceMaps;
+        alignmentOffsets_ = std::move(previous.offsets);
+        sequenceAlignmentMaps_ = std::move(previous.sequenceMaps);
         state_.alignmentRequired = previous.alignmentRequired;
         state_.canUndoAutomaticAlignment = false;
         if (mappingChanged) {
@@ -5139,9 +5014,6 @@ private:
     std::vector<SourceFrameOffset> alignmentOffsets_;
     std::vector<SequenceAlignmentResult> sequenceAlignmentMaps_;
     std::optional<domain::CanonicalTimeline> canonicalTimeline_;
-    // Per-source VFR timelines published by MediaProbe (CFR sources leave this empty).
-    std::unordered_map<domain::SourceId, std::shared_ptr<const domain::FrameTimeline>>
-        sourceTimelines_;
     std::optional<PendingCommand> pending_;
     std::optional<ReadySessionBackup> openRollback_;
     std::optional<PendingProbe> pendingProbe_;

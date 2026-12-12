@@ -422,44 +422,21 @@ alignFrameSequences(const domain::SourceId targetSourceId,
             target.size() > static_cast<std::size_t>((std::numeric_limits<std::int64_t>::max)())) {
             return std::nullopt;
         }
-        const auto isContiguous = [](const std::span<const FrameLumaSignature> sequence) {
+        const bool referenceHasTimeline = reference.front().displayTime.has_value();
+        const auto validSequence = [referenceHasTimeline](
+                                       std::span<const FrameLumaSignature> sequence) {
             for (std::size_t index = 0U; index < sequence.size(); ++index) {
-                if (!sequence[index].isValid() ||
-                    sequence[index].frameId.value() != static_cast<std::int64_t>(index)) {
+                const auto& frame = sequence[index];
+                if (!frame.isValid() || frame.frameId.value() != static_cast<std::int64_t>(index) ||
+                    frame.displayTime.has_value() != referenceHasTimeline ||
+                    (referenceHasTimeline && index > 0U &&
+                     sequence[index - 1U].displayTime >= frame.displayTime)) {
                     return false;
                 }
             }
             return true;
         };
-        if (!isContiguous(reference) || !isContiguous(target)) {
-            return std::nullopt;
-        }
-        const auto hasCompleteTimeline = [](const std::span<const FrameLumaSignature> sequence) {
-            const bool any = std::any_of(sequence.begin(), sequence.end(), [](const auto& value) {
-                return value.displayTime.has_value();
-            });
-            if (!any) {
-                return false;
-            }
-            for (std::size_t index = 0U; index < sequence.size(); ++index) {
-                if (!sequence[index].displayTime.has_value() ||
-                    (index > 0U &&
-                     sequence[index - 1U].displayTime >= sequence[index].displayTime)) {
-                    return false;
-                }
-            }
-            return true;
-        };
-        const bool referenceHasTimeline = hasCompleteTimeline(reference);
-        const bool targetHasTimeline = hasCompleteTimeline(target);
-        const bool anyTimeline =
-            std::any_of(reference.begin(),
-                        reference.end(),
-                        [](const auto& value) { return value.displayTime.has_value(); }) ||
-            std::any_of(target.begin(), target.end(), [](const auto& value) {
-                return value.displayTime.has_value();
-            });
-        if (anyTimeline && (!referenceHasTimeline || !targetHasTimeline)) {
+        if (!validSequence(reference) || !validSequence(target)) {
             return std::nullopt;
         }
         for (std::size_t index = 0U; index < anchors.size(); ++index) {
@@ -502,19 +479,6 @@ alignFrameSequences(const domain::SourceId targetSourceId,
         };
 
         const std::int64_t targetCount = static_cast<std::int64_t>(target.size());
-        const auto boundaryTime = [](const std::span<const FrameLumaSignature> sequence,
-                                     const std::size_t prefix) {
-            if (prefix < sequence.size()) {
-                return sequence[prefix].displayTime->microseconds();
-            }
-            if (sequence.size() == 1U) {
-                return sequence.front().displayTime->microseconds() + 1;
-            }
-            const std::int64_t last = sequence.back().displayTime->microseconds();
-            const std::int64_t previous =
-                sequence[sequence.size() - 2U].displayTime->microseconds();
-            return last + std::max<std::int64_t>(1, last - previous);
-        };
         std::int64_t expectedTimeOffset = 0;
         if (referenceHasTimeline && options.expectedOffset > 0) {
             const std::size_t frame =
@@ -532,8 +496,23 @@ alignFrameSequences(const domain::SourceId targetSourceId,
                                                 0,
                                                 targetCount);
             }
-            const std::int64_t guidedTime =
-                boundaryTime(reference, referencePrefix) + expectedTimeOffset;
+            // Apply negative offsets before extrapolation. A positive overflow
+            // lies strictly past every representable target time.
+            const auto index = std::min(referencePrefix, reference.size() - 1U);
+            const auto time = reference[index].displayTime->microseconds();
+            constexpr auto maximum = std::numeric_limits<std::int64_t>::max();
+            if (expectedTimeOffset > 0 && time > maximum - expectedTimeOffset) {
+                return targetCount;
+            }
+            auto guidedTime = time + expectedTimeOffset;
+            if (referencePrefix == reference.size()) {
+                const auto interval =
+                    index == 0U ? 1 : time - reference[index - 1U].displayTime->microseconds();
+                if (guidedTime > maximum - interval) {
+                    return targetCount;
+                }
+                guidedTime += interval;
+            }
             const auto targetBoundary =
                 std::lower_bound(target.begin(),
                                  target.end(),
@@ -605,25 +584,6 @@ alignFrameSequences(const domain::SourceId targetSourceId,
         }
         start->cost = 0.0F;
 
-        const auto crossesAnchor = [&](const std::size_t referencePrefix,
-                                       const std::size_t targetPrefix) {
-            return std::any_of(anchors.begin(), anchors.end(), [&](const auto& anchor) {
-                const std::size_t requiredReference =
-                    static_cast<std::size_t>(anchor.canonicalFrameId.value()) + 1U;
-                const std::size_t requiredTarget =
-                    static_cast<std::size_t>(anchor.sourceFrameId.value()) + 1U;
-                return (referencePrefix < requiredReference && targetPrefix >= requiredTarget) ||
-                       (referencePrefix >= requiredReference && targetPrefix < requiredTarget);
-            });
-        };
-        const auto isAnchorCell = [&](const std::size_t referencePrefix,
-                                      const std::size_t targetPrefix) {
-            return std::any_of(anchors.begin(), anchors.end(), [&](const auto& anchor) {
-                return referencePrefix ==
-                           static_cast<std::size_t>(anchor.canonicalFrameId.value()) + 1U &&
-                       targetPrefix == static_cast<std::size_t>(anchor.sourceFrameId.value()) + 1U;
-            });
-        };
         const auto matchDistance = [&](const std::size_t referenceIndex,
                                        const std::size_t targetIndex) {
             const float spatial = signatureDistance(reference[referenceIndex], target[targetIndex]);
@@ -636,14 +596,29 @@ alignFrameSequences(const domain::SourceId targetSourceId,
                 normalizedLumaDifference(target[targetIndex - 1U], target[targetIndex]);
             return (0.85F * spatial) + (0.15F * std::abs(referenceMotion - targetMotion));
         };
+        // Both anchor coordinates increase strictly. A cell must have consumed
+        // the same anchor prefix on each axis, so only the two neighbors matter.
+        auto nextAnchor = anchors.begin();
+        std::size_t firstAllowed = 0U;
         for (std::size_t i = 0U; i < rows.size(); ++i) {
+            const bool anchorRow =
+                nextAnchor != anchors.end() &&
+                static_cast<std::size_t>(nextAnchor->canonicalFrameId.value()) + 1U == i;
+            if (anchorRow) {
+                firstAllowed = static_cast<std::size_t>(nextAnchor->sourceFrameId.value()) + 1U;
+                ++nextAnchor;
+            }
+            const auto lastAllowed =
+                nextAnchor == anchors.end()
+                    ? target.size()
+                    : static_cast<std::size_t>(nextAnchor->sourceFrameId.value());
             Row& row = rows[i];
             for (std::size_t local = 0U; local < row.cells.size(); ++local) {
                 const std::size_t j = row.firstColumn + local;
                 if (i == 0U && j == 0U) {
                     continue;
                 }
-                if (crossesAnchor(i, j)) {
+                if (j < firstAllowed || j > lastAllowed) {
                     continue;
                 }
                 Cell& cell = row.cells[local];
@@ -654,7 +629,7 @@ alignFrameSequences(const domain::SourceId targetSourceId,
                         cell.step = Step::Match;
                     }
                 }
-                if (isAnchorCell(i, j)) {
+                if (anchorRow && j == firstAllowed) {
                     continue;
                 }
                 if (i > 0U) {
@@ -802,6 +777,12 @@ alignFrameSequences(const domain::SourceId targetSourceId,
         }
         result.meanMatchCost = totalMatchCost / static_cast<float>(matchCount);
         result.confidence = totalConfidence / static_cast<float>(matchCount);
+        std::vector<std::size_t> anomaliesPerFrame(reference.size());
+        for (const auto& anomaly : result.anomalies) {
+            if (anomaly.canonicalFrameId) {
+                ++anomaliesPerFrame[static_cast<std::size_t>(anomaly.canonicalFrameId->value())];
+            }
+        }
         std::vector<bool> sceneCuts(reference.size(), false);
         for (std::size_t frame = 1U; frame < reference.size(); ++frame) {
             bool sceneCut = signatureDistance(reference[frame - 1U], reference[frame]) >=
@@ -838,8 +819,10 @@ alignFrameSequences(const domain::SourceId targetSourceId,
             std::optional<std::size_t> firstMapped;
             std::optional<std::size_t> lastMapped;
             std::size_t mappedCount = 0U;
+            std::size_t anomalyCount = 0U;
             for (std::size_t frame = first; frame < segmentEnd; ++frame) {
                 const SequenceAlignmentEntry& entry = result.entries[frame];
+                anomalyCount += anomaliesPerFrame[frame];
                 confidences.push_back(entry.confidence);
                 confidenceTotal += entry.confidence;
                 if (!entry.sourceFrameId.has_value() ||
@@ -862,15 +845,6 @@ alignFrameSequences(const domain::SourceId targetSourceId,
                 std::floor(static_cast<double>(confidences.size() - 1U) * 0.10));
             const float meanConfidence = confidenceTotal / static_cast<float>(confidences.size());
             const float p10Confidence = confidences[p10Index];
-            const std::size_t anomalyCount = static_cast<std::size_t>(std::count_if(
-                result.anomalies.begin(),
-                result.anomalies.end(),
-                [&](const SequenceAlignmentAnomaly& anomaly) {
-                    return anomaly.canonicalFrameId.has_value() &&
-                           anomaly.canonicalFrameId->value() >= static_cast<std::int64_t>(first) &&
-                           anomaly.canonicalFrameId->value() <
-                               static_cast<std::int64_t>(segmentEnd);
-                }));
             const float anomalyDensity =
                 static_cast<float>(anomalyCount) / static_cast<float>(segmentEnd - first);
             float mappingSlope = 1.0F;
@@ -878,10 +852,8 @@ alignFrameSequences(const domain::SourceId targetSourceId,
                 mappingSlope = static_cast<float>(*lastMapped - *firstMapped) /
                                static_cast<float>((segmentEnd - first) - 1U);
             }
-            const bool sceneCutProximity =
-                std::any_of(sceneCuts.begin() + static_cast<std::ptrdiff_t>(first),
-                            sceneCuts.begin() + static_cast<std::ptrdiff_t>(segmentEnd),
-                            [](const bool value) { return value; });
+            // Every scene cut starts a segment, so there are none in its interior.
+            const bool sceneCutProximity = sceneCuts[first];
 
             AlignmentSegmentState state = AlignmentSegmentState::Accepted;
             if (mappedCount == 0U ||
@@ -973,7 +945,9 @@ std::optional<SourceFrameOffset> mapFrameWithAnchors(const SourceAlignmentAnchor
         if (sourceSpan != 0 && position > (std::numeric_limits<std::int64_t>::max)() / sourceSpan) {
             return std::nullopt;
         }
-        const std::int64_t scaled = ((position * sourceSpan) + (canonicalSpan / 2)) / canonicalSpan;
+        const auto product = position * sourceSpan;
+        const auto remainder = product % canonicalSpan;
+        const auto scaled = product / canonicalSpan + (remainder >= canonicalSpan - remainder);
         mappedFrame = left.sourceFrameId.value() + scaled;
     }
 
@@ -996,30 +970,16 @@ std::optional<SourceFrameOffset> mapFrameWithAnchors(const SourceAlignmentAnchor
 bool canonicalTimeBeyondSourceTimeline(const domain::FrameTimeline& timeline,
                                        const domain::MediaTime canonicalTime) noexcept {
     const std::int64_t frameCount = timeline.frameCount();
-    if (frameCount <= 0) {
-        return true;
+    if (frameCount < 2) {
+        // One frame provides no observed interval. Hold it until an end is known.
+        return frameCount == 0;
     }
-    const auto lastStart = timeline.frameStartTime(domain::FrameId{frameCount - 1});
-    if (!lastStart.hasValue()) {
-        return false;
-    }
-    const std::int64_t lastStartUs = lastStart.value().microseconds();
-    if (canonicalTime.microseconds() < lastStartUs) {
-        return false;
-    }
-    std::optional<std::int64_t> intervalUs;
-    if (frameCount >= 2) {
-        const auto previousStart = timeline.frameStartTime(domain::FrameId{frameCount - 2});
-        if (previousStart.hasValue()) {
-            intervalUs = lastStartUs - previousStart.value().microseconds();
-        }
-    }
-    if (!intervalUs.has_value() || *intervalUs <= 0) {
-        // A single-frame timeline has no observable cadence; keep the held frame instead of
-        // guessing an end.
-        return false;
-    }
-    return canonicalTime.microseconds() >= lastStartUs + *intervalUs;
+    const auto last =
+        timeline.frameStartTime(domain::FrameId{frameCount - 1}).value().microseconds();
+    const auto previous =
+        timeline.frameStartTime(domain::FrameId{frameCount - 2}).value().microseconds();
+    const auto time = canonicalTime.microseconds();
+    return time >= last && time - last >= last - previous;
 }
 
 } // namespace dvs::application

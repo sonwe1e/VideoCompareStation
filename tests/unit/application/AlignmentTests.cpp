@@ -1,9 +1,12 @@
 #include "dvs/application/Alignment.h"
+#include "dvs/application/FrameMapping.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <limits>
 #include <vector>
 
 namespace dvs::application {
@@ -398,6 +401,119 @@ TEST(AlignmentTests, ManualAnchorsRejectCrossingAndMalformedInput) {
     };
     EXPECT_FALSE(crossing.isValid());
     EXPECT_FALSE(mapFrameWithAnchors(crossing, domain::FrameId{3}, 12).has_value());
+}
+
+TEST(AlignmentTests, EverySmallSegmentPartitionMatchesTheLinearResolutionRule) {
+    using domain::FrameId;
+    const std::optional<domain::CanonicalTimeline> empty;
+    const std::array fallback{SourceFrameOffset{1U, -2}, SourceFrameOffset{2U, 3}};
+    SequenceAlignmentResult map{.sourceId = 2U};
+    const FrameMappingContext context{
+        nullptr, empty, fallback, AlignmentMode::FrameIndex, {&map, 1U}, {}, {}};
+    // Each new frame starts one of three segment states or extends its predecessor.
+    // Include the legacy empty segmentation, implicit missing entries and both ends.
+    const std::array states{AlignmentSegmentState::Accepted,
+                            AlignmentSegmentState::Rejected,
+                            AlignmentSegmentState::ReviewRequired};
+    for (std::int64_t i = 0; i < 5; ++i) {
+        map.entries.push_back({FrameId{i},
+                               i == 2 ? std::nullopt : std::optional{FrameId{i + 1}},
+                               FrameMatchKind::AutoAligned,
+                               0.75F});
+    }
+    for (int code = -1; code < 3 * 256; ++code) {
+        SCOPED_TRACE(code);
+        map.segments.clear();
+        int digits = code;
+        for (std::int64_t i = 0; code >= 0 && i < 5; ++i) {
+            const int choices = i == 0 ? 3 : 4;
+            const auto choice = static_cast<std::size_t>(digits % choices);
+            digits /= choices;
+            if (choice == states.size()) {
+                map.segments.back().lastCanonicalFrame = FrameId{i};
+            } else {
+                map.segments.push_back({FrameId{i}, FrameId{i}, states[choice]});
+            }
+        }
+        for (std::int64_t i = -1; i <= 5; ++i) {
+            const FrameId frame{i};
+            auto expected = fallback;
+            const bool blocked = std::ranges::any_of(map.segments, [frame](const auto& segment) {
+                return segment.firstCanonicalFrame <= frame &&
+                       frame <= segment.lastCanonicalFrame &&
+                       segment.state != AlignmentSegmentState::Accepted;
+            });
+            if (!blocked && i >= 0 && i < 5) {
+                expected[1] = {2U,
+                               i == 2 ? 0 : 1,
+                               i == 2 ? FrameMatchKind::Missing : FrameMatchKind::AutoAligned,
+                               0.75F};
+            }
+            EXPECT_TRUE(std::ranges::equal(resolveSourceFrameMappings(context, frame), expected))
+                << i;
+        }
+    }
+}
+
+TEST(AlignmentTests, EveryIncreasingAnchorPairIsHonoredAndAnomaliesStayLocal) {
+    const auto reference = sequence(6);
+    const auto target = sequence(7, 1);
+    SequenceAlignmentOptions options;
+    options.segmentLength = 2U;
+    options.maximumLowConfidenceRun = 2U;
+    for (std::int64_t a = 0; a < 6; ++a) {
+        for (auto b = a + 1; b < 6; ++b) {
+            for (std::int64_t x = 0; x < 7; ++x) {
+                for (auto y = x + 1; y < 7; ++y) {
+                    const std::array anchors{
+                        ManualAlignmentAnchor{domain::FrameId{a}, domain::FrameId{x}},
+                        ManualAlignmentAnchor{domain::FrameId{b}, domain::FrameId{y}}};
+                    const auto result =
+                        alignFrameSequences(1U, reference, target, options, anchors);
+                    ASSERT_TRUE(result) << a << ',' << b << " -> " << x << ',' << y;
+                    for (const auto& anchor : anchors) {
+                        EXPECT_EQ(result->entries
+                                      .at(static_cast<std::size_t>(anchor.canonicalFrameId.value()))
+                                      .sourceFrameId,
+                                  anchor.sourceFrameId);
+                    }
+                    for (const auto& segment : result->segments) {
+                        const auto count =
+                            std::ranges::count_if(result->anomalies, [&](const auto& anomaly) {
+                                return segment.firstCanonicalFrame <= anomaly.canonicalFrameId &&
+                                       anomaly.canonicalFrameId <= segment.lastCanonicalFrame;
+                            });
+                        const auto length = segment.lastCanonicalFrame.value() -
+                                            segment.firstCanonicalFrame.value() + 1;
+                        EXPECT_FLOAT_EQ(segment.anomalyDensity,
+                                        static_cast<float>(count) / static_cast<float>(length));
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST(AlignmentTests, EstimatedEndAndAnchorRoundingStayDefinedNearInt64Max) {
+    using domain::FrameId;
+    using domain::MediaTime;
+    constexpr auto max = std::numeric_limits<std::int64_t>::max();
+    for (const auto last : {max / 2, max / 2 + 1, max - 1, max}) {
+        const auto timeline = domain::FrameTimeline::create({MediaTime{0}, MediaTime{last}});
+        ASSERT_TRUE(timeline);
+        for (const auto time : {std::numeric_limits<std::int64_t>::min(), last - 1, last, max}) {
+            EXPECT_EQ(canonicalTimeBeyondSourceTimeline(timeline.value(), MediaTime{time}),
+                      time >= 0 && time / 2 >= last);
+        }
+    }
+    const SourceAlignmentAnchors anchors{
+        1U, {{FrameId{0}, FrameId{0}}, {FrameId{max - 1}, FrameId{1}}}};
+    for (const auto frame : {max / 2 - 1, max / 2, max - 2}) {
+        const auto mapped = mapFrameWithAnchors(anchors, FrameId{frame}, 2);
+        ASSERT_TRUE(mapped);
+        EXPECT_EQ(mapped->matchKind, FrameMatchKind::ManualAnchor);
+        EXPECT_EQ(frame + mapped->frames, frame >= max / 2 ? 1 : 0);
+    }
 }
 
 } // namespace dvs::application

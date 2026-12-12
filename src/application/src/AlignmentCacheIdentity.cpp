@@ -1,13 +1,9 @@
 #include "dvs/application/AlignmentCacheIdentity.h"
 
+#include "AlignmentWorkflow.h"
+
 #include <algorithm>
-#include <array>
-#include <bit>
 #include <cmath>
-#include <cstddef>
-#include <cstdint>
-#include <string>
-#include <type_traits>
 
 namespace dvs::application {
 namespace {
@@ -36,11 +32,11 @@ namespace {
 
 } // namespace
 
-bool validateDerivedSequenceAlignments(
-    const domain::ValidatedComparisonSet& sources,
-    const std::span<const SequenceAlignmentResult> results) noexcept {
+const char* detail::sequenceAlignmentError(const domain::ValidatedComparisonSet& sources,
+                                           const std::span<const SequenceAlignmentResult> results,
+                                           const AlignmentOrigin origin) noexcept {
     if (results.empty() || results.size() >= sources.sourceCount()) {
-        return false;
+        return "Sequence analysis published an invalid result set.";
     }
     const std::size_t canonicalFrameCount = static_cast<std::size_t>(sources.canonicalFrameCount());
     for (std::size_t resultIndex = 0U; resultIndex < results.size(); ++resultIndex) {
@@ -56,7 +52,7 @@ bool validateDerivedSequenceAlignments(
             result.entries.size() != canonicalFrameCount || !std::isfinite(result.totalCost) ||
             result.totalCost < 0.0F || !unitFloat(result.meanMatchCost) ||
             !unitFloat(result.confidence)) {
-            return false;
+            return "Sequence analysis published an invalid source result.";
         }
         for (std::size_t frame = 0U; frame < result.entries.size(); ++frame) {
             const SequenceAlignmentEntry& entry = result.entries[frame];
@@ -67,13 +63,14 @@ bool validateDerivedSequenceAlignments(
                 (entry.sourceFrameId.has_value() &&
                  (!entry.sourceFrameId->isValid() ||
                   entry.sourceFrameId->value() >= source->descriptor.frameCount.value))) {
-                return false;
+                return "Sequence analysis published an invalid frame mapping.";
             }
         }
         std::size_t nextSegmentFrame = 0U;
         for (const SequenceAlignmentSegment& segment : result.segments) {
             if (!validSegmentState(segment.state) ||
-                segment.state == AlignmentSegmentState::ReviewRequired ||
+                (origin == AlignmentOrigin::Cache &&
+                 segment.state == AlignmentSegmentState::ReviewRequired) ||
                 !unitFloat(segment.meanConfidence) || !unitFloat(segment.p10Confidence) ||
                 !unitFloat(segment.anomalyDensity) || !std::isfinite(segment.mappingSlope) ||
                 segment.mappingSlope < 0.0F || segment.mappingSlope > 4.0F ||
@@ -83,12 +80,12 @@ bool validateDerivedSequenceAlignments(
                 segment.lastCanonicalFrame < segment.firstCanonicalFrame ||
                 static_cast<std::size_t>(segment.lastCanonicalFrame.value()) >=
                     result.entries.size()) {
-                return false;
+                return "Sequence analysis published an invalid confidence segment.";
             }
             nextSegmentFrame = static_cast<std::size_t>(segment.lastCanonicalFrame.value()) + 1U;
         }
         if (!result.segments.empty() && nextSegmentFrame != result.entries.size()) {
-            return false;
+            return "Sequence confidence segments do not cover the timeline.";
         }
         for (const SequenceAlignmentAnomaly& anomaly : result.anomalies) {
             if (!validAnomalyKind(anomaly.kind) ||
@@ -99,11 +96,18 @@ bool validateDerivedSequenceAlignments(
                 (anomaly.sourceFrameId.has_value() &&
                  (!anomaly.sourceFrameId->isValid() ||
                   anomaly.sourceFrameId->value() >= source->descriptor.frameCount.value))) {
-                return false;
+                return "Sequence analysis published an invalid anomaly.";
             }
         }
     }
-    return true;
+    return nullptr;
+}
+
+bool validateDerivedSequenceAlignments(
+    const domain::ValidatedComparisonSet& sources,
+    const std::span<const SequenceAlignmentResult> results) noexcept {
+    return detail::sequenceAlignmentError(sources, results, detail::AlignmentOrigin::Cache) ==
+           nullptr;
 }
 
 } // namespace dvs::application

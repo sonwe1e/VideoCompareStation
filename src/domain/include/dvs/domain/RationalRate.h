@@ -22,7 +22,8 @@ public:
 
     [[nodiscard]] double displayFps() const noexcept;
     // Returns the first integer microsecond at or after the exact rational frame boundary.
-    // Paired with frameAtOrBefore(), this makes each returned start time map back to its FrameId.
+    // A start round-trips when frames are at least one microsecond apart and the
+    // intermediate scaled time in frameAtOrBefore() is representable.
     [[nodiscard]] Result<MediaTime> frameStartTime(FrameId frameId) const;
     // Nearest whole microsecond, with exact halves rounded up, for matching packet presentation
     // times. This is not a canonical lower bound; frameStartTime() keeps its ceiling contract.

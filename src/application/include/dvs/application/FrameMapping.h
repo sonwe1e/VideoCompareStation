@@ -13,6 +13,7 @@ struct FrameMappingContext final {
     const std::optional<domain::CanonicalTimeline>& canonicalTimeline;
     std::span<const SourceFrameOffset> offsets;
     AlignmentMode mode;
+    // Nonempty segment lists must be ordered, disjoint and cover every entry.
     std::span<const SequenceAlignmentResult> sequenceMaps;
     std::span<const SourceAlignmentAnchors> anchors;
     std::span<const SourceTimelineView> timelines;

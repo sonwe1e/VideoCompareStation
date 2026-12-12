@@ -156,6 +156,90 @@ TEST(ClipExportPlannerTests, MovesForwardToTheFirstKeyframeWhenTheRequestPrecede
     EXPECT_EQ(aligned.value().firstExportedFrame->value(), 1);
 }
 
+// 69576d8. Compute packet and canonical boundaries independently of RationalRate.
+TEST(ClipExportPlannerTests, RoundedKeysPreserveFrameIdentityAcrossRateResidues) {
+    for (const auto fps : {24, 25, 30, 60, 128, 24000, 30000, 60000, 120000}) {
+        for (const auto scale : {1, 1001}) {
+            const domain::CanonicalTimeline timeline{
+                domain::RationalRate::create(fps, scale).value()};
+            for (std::int64_t i = 0; i < 128; ++i) {
+                const auto ticks = i * scale * 1'000'000;
+                const auto packet = (ticks + fps / 2) / fps;
+                const auto planned =
+                    planClipExport(timeline, 128, {domain::FrameId{i}, domain::FrameId{i}});
+                ASSERT_TRUE(planned);
+                EXPECT_EQ(planned.value().startMicroseconds, (ticks + fps - 1) / fps);
+                const std::array keys{packet};
+                const auto aligned = alignClipExportStart(timeline, planned.value(), keys);
+                ASSERT_TRUE(aligned);
+                EXPECT_EQ(aligned.value().firstExportedFrame, domain::FrameId{i})
+                    << fps << '/' << scale << " frame " << i;
+                EXPECT_EQ(aligned.value().startShiftMicroseconds,
+                          packet - planned.value().startMicroseconds);
+            }
+        }
+    }
+}
+
+TEST(ClipExportPlannerTests, EverySmallIndexedRangeUsesTheLastEligibleKeyOrFirstLaterKey) {
+    const std::array<std::int64_t, 5> times{0, 10, 27, 32, 110};
+    std::vector<domain::MediaTime> points;
+    for (const auto time : times) {
+        points.emplace_back(time);
+    }
+    const domain::CanonicalTimeline timeline{std::make_shared<const domain::FrameTimeline>(
+        domain::FrameTimeline::create(std::move(points)).value())};
+    for (std::size_t first = 0; first < times.size(); ++first) {
+        for (auto last = first; last < times.size(); ++last) {
+            const auto plan = planClipExport(timeline,
+                                             5,
+                                             {domain::FrameId{static_cast<std::int64_t>(first)},
+                                              domain::FrameId{static_cast<std::int64_t>(last)}});
+            ASSERT_TRUE(plan);
+            EXPECT_EQ(plan.value().endMicroseconds,
+                      last + 1 == times.size() ? std::nullopt : std::optional{times[last + 1]});
+            for (unsigned mask = 0; mask < (1U << times.size()); ++mask) {
+                std::vector<std::int64_t> keys;
+                std::optional<std::size_t> expected;
+                for (std::size_t i = 0; i < times.size(); ++i) {
+                    if ((mask & (1U << i)) != 0) {
+                        keys.push_back(times[i]);
+                        if (i <= last && (!expected || i <= first)) {
+                            expected = i;
+                        }
+                    }
+                }
+                const auto aligned = alignClipExportStart(timeline, plan.value(), keys);
+                ASSERT_EQ(aligned.hasValue(), expected.has_value())
+                    << first << ',' << last << ',' << mask;
+                if (expected) {
+                    EXPECT_EQ(aligned.value().firstExportedFrame,
+                              domain::FrameId{static_cast<std::int64_t>(*expected)});
+                    EXPECT_EQ(aligned.value().startShiftMicroseconds,
+                              times[*expected] - times[first]);
+                    EXPECT_EQ(aligned.value().endMicroseconds, plan.value().endMicroseconds);
+                }
+            }
+        }
+    }
+}
+
+TEST(ClipExportPlannerTests, RejectsOnlyUnrepresentableShiftsAtTheSignedBoundary) {
+    constexpr auto min = std::numeric_limits<std::int64_t>::min();
+    const auto plan = planClipExport(cfrExact(), 12, {domain::FrameId{1}, domain::FrameId{2}});
+    ASSERT_TRUE(plan);
+    const auto boundary = min + plan.value().startMicroseconds;
+    for (const auto key : {boundary - 1, boundary, boundary + 1}) {
+        const auto result = alignClipExportStart(cfrExact(), plan.value(), std::array{key});
+        ASSERT_EQ(result.hasValue(), key >= boundary);
+        if (!result) {
+            EXPECT_EQ(result.error().code, domain::MediaErrorCode::kArithmeticOverflow);
+        } else {
+            EXPECT_EQ(result.value().startShiftMicroseconds, min + (key - boundary));
+        }
+    }
+}
+
 TEST(ClipExportPlannerTests, NamesNearestMicrosecondRoundedKeyframeBoundaries) {
     struct Example final {
         std::int64_t numerator;

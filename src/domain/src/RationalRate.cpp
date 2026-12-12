@@ -1,6 +1,5 @@
 #include "dvs/domain/RationalRate.h"
 
-#include <array>
 #include <limits>
 #include <numeric>
 #include <string>
@@ -28,11 +27,7 @@ addChecked(const std::int64_t left, const std::int64_t right, std::int64_t* cons
 [[nodiscard]] bool multiplyChecked(const std::int64_t left,
                                    const std::int64_t right,
                                    std::int64_t* const result) noexcept {
-    if (left == 0 || right == 0) {
-        *result = 0;
-        return true;
-    }
-    if (left > std::numeric_limits<std::int64_t>::max() / right) {
+    if (right != 0 && left > std::numeric_limits<std::int64_t>::max() / right) {
         return false;
     }
     *result = left * right;
@@ -49,90 +44,85 @@ addChecked(const std::int64_t left, const std::int64_t right, std::int64_t* cons
         return false;
     }
 
-    const std::int64_t whole = multiplicand / divisor;
-    const std::int64_t fractional = multiplicand % divisor;
-    std::int64_t quotient = 0;
-    std::int64_t remainder = 0;
-    const auto unsignedMultiplier = static_cast<std::uint64_t>(multiplier);
-
-    for (int bit = 62; bit >= 0; --bit) {
-        if (quotient > std::numeric_limits<std::int64_t>::max() / 2) {
-            return false;
-        }
-        quotient *= 2;
-
-        std::int64_t carry = 0;
-        if (remainder >= divisor - remainder) {
-            remainder -= divisor - remainder;
-            carry = 1;
-        } else {
-            remainder += remainder;
-        }
-        if (!addChecked(quotient, carry, &quotient)) {
-            return false;
-        }
-
-        const auto bitMask = std::uint64_t{1} << bit;
-        if ((unsignedMultiplier & bitMask) == 0U) {
-            continue;
-        }
-
-        if (!addChecked(quotient, whole, &quotient)) {
-            return false;
-        }
-
-        carry = 0;
-        if (remainder >= divisor - fractional) {
-            remainder -= divisor - fractional;
-            carry = 1;
-        } else {
-            remainder += fractional;
-        }
-        if (!addChecked(quotient, carry, &quotient)) {
-            return false;
-        }
+    std::int64_t product = 0;
+    if (multiplyChecked(multiplicand, multiplier, &product)) {
+        *result = {product / divisor, product % divisor};
+        return true;
     }
 
-    *result = DivisionResult{.quotient = quotient, .remainder = remainder};
-    return true;
-}
-
-[[nodiscard]] bool multiplyFactorsAndDivide(const std::array<std::int64_t, 3>& factors,
-                                            const std::int64_t divisor,
-                                            std::int64_t* const result,
-                                            std::int64_t* const remainderResult) noexcept {
-    if (divisor <= 0) {
+    // Split off whole multiples of the divisor. For the remaining fraction,
+    // the quotient never exceeds the processed multiplier prefix. Adding two
+    // residues fits uint64_t even at the largest positive int64_t divisor.
+    std::int64_t whole = 0;
+    if (!multiplyChecked(multiplicand / divisor, multiplier, &whole)) {
         return false;
     }
-
-    std::int64_t quotient = 1 / divisor;
-    std::int64_t remainder = 1 % divisor;
-    for (const std::int64_t factor : factors) {
-        if (factor < 0) {
-            return false;
+    const auto modulus = static_cast<std::uint64_t>(divisor);
+    const auto fraction = static_cast<std::uint64_t>(multiplicand % divisor);
+    std::uint64_t remainder = 0;
+    std::int64_t quotient = 0;
+    const auto accumulate = [&](std::uint64_t term) {
+        remainder += term;
+        if (remainder >= modulus) {
+            remainder -= modulus;
+            ++quotient;
         }
-
-        DivisionResult partial;
-        if (!multiplyAndDivide(remainder, factor, divisor, &partial)) {
-            return false;
+    };
+    for (int bit = 62; bit >= 0; --bit) {
+        quotient *= 2;
+        accumulate(remainder);
+        if ((static_cast<std::uint64_t>(multiplier) & (std::uint64_t{1} << bit)) != 0U) {
+            accumulate(fraction);
         }
-
-        std::int64_t scaledQuotient = 0;
-        if (!multiplyChecked(quotient, factor, &scaledQuotient) ||
-            !addChecked(scaledQuotient, partial.quotient, &quotient)) {
-            return false;
-        }
-        remainder = partial.remainder;
     }
-
-    *result = quotient;
-    *remainderResult = remainder;
-    return true;
+    result->remainder = static_cast<std::int64_t>(remainder);
+    return addChecked(whole, quotient, &result->quotient);
 }
 
 [[nodiscard]] MediaError rationalError(const MediaErrorCode code, std::string technicalDetail) {
     return makeMediaError(
         code, MediaOperation::kRationalConversion, std::nullopt, false, std::move(technicalDetail));
+}
+
+enum class Rounding { Ceiling, Nearest };
+
+[[nodiscard]] Result<MediaTime>
+frameTime(const RationalRate& rate, FrameId frameId, Rounding rounding) {
+    if (!frameId.isValid()) {
+        return Result<MediaTime>::failure(rationalError(MediaErrorCode::kInvalidFrameId,
+                                                        "Frame ID must be zero-based and finite."));
+    }
+
+    // Convert directly for ordinary media. For large products, separate
+    // integral seconds before scaling the remaining fraction to microseconds.
+    DivisionResult scaled;
+    std::int64_t ticks = 0;
+    std::int64_t micros = 0;
+    const auto divisor = rate.numerator();
+    if (multiplyChecked(frameId.value(), rate.denominator(), &ticks) &&
+        multiplyChecked(ticks, kMicrosecondsPerSecond, &micros)) {
+        scaled = {micros / divisor, micros % divisor};
+    } else {
+        DivisionResult seconds;
+        if (!multiplyAndDivide(frameId.value(), rate.denominator(), divisor, &seconds) ||
+            !multiplyChecked(seconds.quotient, kMicrosecondsPerSecond, &micros) ||
+            !multiplyAndDivide(seconds.remainder, kMicrosecondsPerSecond, divisor, &scaled) ||
+            !addChecked(micros, scaled.quotient, &scaled.quotient)) {
+            return Result<MediaTime>::failure(
+                rationalError(MediaErrorCode::kArithmeticOverflow,
+                              "Frame-to-microsecond conversion overflowed."));
+        }
+    }
+    const bool carry = rounding == Rounding::Ceiling
+                           ? scaled.remainder != 0
+                           : scaled.remainder >= divisor - scaled.remainder;
+    if (carry && !addChecked(scaled.quotient, 1, &scaled.quotient)) {
+        return Result<MediaTime>::failure(rationalError(
+            MediaErrorCode::kArithmeticOverflow,
+            rounding == Rounding::Ceiling ? "Frame-to-microsecond ceiling overflowed."
+                                          : "Frame-to-microsecond rounding overflowed."));
+    }
+    return Result<MediaTime>::success(MediaTime{scaled.quotient});
 }
 
 } // namespace
@@ -154,48 +144,11 @@ double RationalRate::displayFps() const noexcept {
 }
 
 Result<MediaTime> RationalRate::frameStartTime(const FrameId frameId) const {
-    if (!frameId.isValid()) {
-        return Result<MediaTime>::failure(rationalError(MediaErrorCode::kInvalidFrameId,
-                                                        "Frame ID must be zero-based and finite."));
-    }
-
-    std::int64_t microseconds = 0;
-    std::int64_t remainder = 0;
-    if (!multiplyFactorsAndDivide({frameId.value(), denominator_, kMicrosecondsPerSecond},
-                                  numerator_,
-                                  &microseconds,
-                                  &remainder)) {
-        return Result<MediaTime>::failure(rationalError(
-            MediaErrorCode::kArithmeticOverflow, "Frame-to-microsecond conversion overflowed."));
-    }
-    if (remainder != 0 && !addChecked(microseconds, 1, &microseconds)) {
-        return Result<MediaTime>::failure(rationalError(
-            MediaErrorCode::kArithmeticOverflow, "Frame-to-microsecond ceiling overflowed."));
-    }
-    return Result<MediaTime>::success(MediaTime{microseconds});
+    return frameTime(*this, frameId, Rounding::Ceiling);
 }
 
 Result<MediaTime> RationalRate::frameStartTimeRounded(const FrameId frameId) const {
-    if (!frameId.isValid()) {
-        return Result<MediaTime>::failure(rationalError(MediaErrorCode::kInvalidFrameId,
-                                                        "Frame ID must be zero-based and finite."));
-    }
-
-    std::int64_t microseconds = 0;
-    std::int64_t remainder = 0;
-    if (!multiplyFactorsAndDivide({frameId.value(), denominator_, kMicrosecondsPerSecond},
-                                  numerator_,
-                                  &microseconds,
-                                  &remainder)) {
-        return Result<MediaTime>::failure(rationalError(
-            MediaErrorCode::kArithmeticOverflow, "Frame-to-microsecond conversion overflowed."));
-    }
-    // Compare without doubling the remainder or adding one to a possibly maximal numerator.
-    if (remainder >= numerator_ - remainder && !addChecked(microseconds, 1, &microseconds)) {
-        return Result<MediaTime>::failure(rationalError(
-            MediaErrorCode::kArithmeticOverflow, "Frame-to-microsecond rounding overflowed."));
-    }
-    return Result<MediaTime>::success(MediaTime{microseconds});
+    return frameTime(*this, frameId, Rounding::Nearest);
 }
 
 Result<FrameId> RationalRate::frameAtOrBefore(const MediaTime time) const {

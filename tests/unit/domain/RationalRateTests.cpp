@@ -32,6 +32,22 @@ TEST(RationalRateTests, NormalizesAndConvertsCanonicalTimelineValues) {
     EXPECT_EQ(interval.value().microseconds(), 33'367);
 }
 
+TEST(RationalRateTests, WideProductsPreserveExactCeilingAndNearestMicroseconds) {
+    constexpr auto max = std::numeric_limits<std::int64_t>::max();
+    // (n - 1) / n seconds per frame puts the exact result just below
+    // an integer second even when both intermediate products overflow.
+    for (const auto n : {max, max - 1, max / 2, max / 3}) {
+        const auto rate = RationalRate::create(n, n - 1).value();
+        for (const auto frame : {1LL, 2LL, 3LL, 127LL, 1'000'000'000LL}) {
+            const FrameId id{static_cast<std::int64_t>(frame)};
+            const MediaTime expected{static_cast<std::int64_t>(frame * 1'000'000)};
+            ASSERT_EQ(rate.frameStartTime(id).value(), expected);
+            ASSERT_EQ(rate.frameStartTimeRounded(id).value(), expected);
+            ASSERT_EQ(rate.frameAtOrBefore(expected).value(), id);
+        }
+    }
+}
+
 TEST(RationalRateTests, UsesFloorForFrameBoundaryConversions) {
     const auto rateResult = RationalRate::create(25, 1);
     ASSERT_TRUE(rateResult.hasValue());

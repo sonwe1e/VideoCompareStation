@@ -1,3 +1,5 @@
+#include "dvs/application/AlignmentCacheIdentity.h"
+#include "dvs/application/FrameMapping.h"
 #include "dvs/application/PlaybackCoordinator.h"
 
 #include <algorithm>
@@ -8,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -90,8 +93,10 @@ public:
         return captured.has_value() ? captured->events.lock() : nullptr;
     }
 
-    [[nodiscard]] bool postCompleted(const std::size_t index,
-                                     domain::MediaDescriptor descriptor) const {
+    [[nodiscard]] bool postCompleted(
+        const std::size_t index,
+        domain::MediaDescriptor descriptor,
+        std::optional<std::shared_ptr<const domain::FrameTimeline>> timeline = std::nullopt) const {
         const std::optional<CapturedRequest> captured = capturedRequest(index);
         const std::shared_ptr<IApplicationEventSink> events =
             captured.has_value() ? captured->events.lock() : nullptr;
@@ -99,6 +104,7 @@ public:
                              .context = captured->request.context,
                              .sourceId = captured->request.sourceId,
                              .descriptor = std::move(descriptor),
+                             .timeline = std::move(timeline),
                          }}) == EventPostResult::Accepted;
     }
 
@@ -1564,6 +1570,84 @@ TEST(PlaybackCoordinatorAlignmentTests,
     EXPECT_TRUE(snapshot->sequenceAlignments.front().autoApplicable);
 }
 
+TEST(PlaybackCoordinatorAlignmentTests, OnlyExactOrderedPartitionsCanBeRestored) {
+    auto provider = std::make_shared<FakeFrameProvider>();
+    auto render = std::make_shared<FakeRenderChannel>();
+    const auto coordinator = makeCoordinator(provider,
+                                             render,
+                                             std::make_shared<FakeMediaProbe>(),
+                                             std::make_shared<FakeDeadlineScheduler>(),
+                                             std::make_shared<FakeSteadyClock>());
+    markGraphicsReady(coordinator, domain::DeviceGeneration{2});
+    openReady(coordinator, provider, render);
+    const auto snapshot = coordinator->snapshot();
+    ASSERT_TRUE(snapshot->validatedComparison);
+    auto map = makeMissingFrameSequenceResult();
+    const auto valid = [&] {
+        return validateDerivedSequenceAlignments(*snapshot->validatedComparison, {&map, 1U});
+    };
+    EXPECT_FALSE(valid()); // ReviewRequired cannot cross the cache boundary.
+    map.segments.clear();
+    EXPECT_TRUE(valid());
+    for (int left = 0; left < 12; ++left) {
+        for (int right = 0; right < 12; ++right) {
+            map.segments = {
+                {domain::FrameId{0}, domain::FrameId{left}, AlignmentSegmentState::Accepted},
+                {domain::FrameId{right}, domain::FrameId{11}, AlignmentSegmentState::Rejected}};
+            EXPECT_EQ(valid(), right == left + 1) << left << ',' << right;
+        }
+    }
+    map.segments.clear();
+    for (auto& entry : map.entries) {
+        const auto original = entry;
+        entry.matchKind =
+            entry.sourceFrameId ? FrameMatchKind::Missing : FrameMatchKind::AutoAligned;
+        EXPECT_FALSE(valid());
+        entry = original;
+    }
+    map.anomalies.front().canonicalFrameId = domain::FrameId{12};
+    EXPECT_FALSE(valid());
+}
+
+TEST(PlaybackCoordinatorAlignmentTests, TimestampOffsetsNeverWrapIntoTheSource) {
+    auto provider = std::make_shared<FakeFrameProvider>();
+    auto render = std::make_shared<FakeRenderChannel>();
+    const auto coordinator = makeCoordinator(provider,
+                                             render,
+                                             std::make_shared<FakeMediaProbe>(),
+                                             std::make_shared<FakeDeadlineScheduler>(),
+                                             std::make_shared<FakeSteadyClock>());
+    markGraphicsReady(coordinator, domain::DeviceGeneration{2});
+    openReady(coordinator, provider, render);
+    const auto snapshot = coordinator->snapshot();
+    ASSERT_TRUE(snapshot->validatedComparison);
+    ASSERT_TRUE(snapshot->canonicalTimeline);
+    SourceFrameOffset manual{1U};
+    const FrameMappingContext context{snapshot->validatedComparison.get(),
+                                      snapshot->canonicalTimeline,
+                                      {&manual, 1U},
+                                      AlignmentMode::Timestamp,
+                                      {},
+                                      {},
+                                      {}};
+    for (std::int64_t i = 0; i < 12; ++i) {
+        for (const auto offset : {std::numeric_limits<std::int64_t>::min(),
+                                  -i - 1,
+                                  -i,
+                                  11 - i,
+                                  12 - i,
+                                  std::numeric_limits<std::int64_t>::max()}) {
+            manual.frames = offset;
+            const auto result = resolveSourceFrameMappings(context, domain::FrameId{i});
+            ASSERT_EQ(result.size(), 1U);
+            const bool inRange = offset == -i || offset == 11 - i;
+            EXPECT_EQ(result.front().matchKind,
+                      inRange ? FrameMatchKind::TimeAligned : FrameMatchKind::Missing);
+            EXPECT_EQ(result.front().frames, inRange ? offset : 0);
+        }
+    }
+}
+
 TEST(PlaybackCoordinatorAlignmentTests,
      RestoresValidatedDerivedSequenceMapWithoutCreatingAProposal) {
     auto provider = std::make_shared<FakeFrameProvider>();
@@ -1744,15 +1828,7 @@ void openVfrReady(const std::shared_ptr<PlaybackCoordinator>& coordinator,
 
     // Source 0 is VFR: its probe must publish the shared runtime timeline alongside the
     // descriptor. The coordinator captures that timeline and shares it with the provider.
-    const std::shared_ptr<IApplicationEventSink> sinkA = probe->lockEventSink(0U);
-    ASSERT_NE(sinkA, nullptr);
-    ASSERT_EQ(sinkA->postCritical(ApplicationEvent{ProbeCompleted{
-                  .context = requestA->context,
-                  .sourceId = domain::SourceId{0},
-                  .descriptor = descriptorA,
-                  .timeline = timeline,
-              }}),
-              EventPostResult::Accepted);
+    ASSERT_TRUE(probe->postCompleted(0U, descriptorA, timeline));
     ASSERT_TRUE(probe->postSucceeded(0U));
     // Source 1 is the equal-count CFR pair; it must not publish a runtime timeline.
     ASSERT_TRUE(probe->postCompleted(1U, descriptorB));
@@ -3270,91 +3346,105 @@ TEST(PlaybackCoordinatorTests, ProbeAdmissionFailureCancelsAcceptedSiblingExactl
 }
 
 TEST(PlaybackCoordinatorTests, PostValidationOpenFailureRestoresPriorReadySession) {
-    const auto probe = std::make_shared<FakeMediaProbe>();
-    const auto provider = std::make_shared<FakeFrameProvider>();
-    const auto render = std::make_shared<FakeRenderChannel>();
-    const auto coordinator = makeCoordinator(provider, render, probe);
-    openReady(coordinator, provider, render);
-    const auto ready = coordinator->snapshot();
-    ASSERT_EQ(render->publishedCount(), 1U);
+    for (bool replaceWithVfr : {false, true}) {
+        SCOPED_TRACE(replaceWithVfr);
+        const auto probe = std::make_shared<FakeMediaProbe>();
+        const auto provider = std::make_shared<FakeFrameProvider>();
+        const auto render = std::make_shared<FakeRenderChannel>();
+        const auto coordinator = makeCoordinator(provider, render, probe);
+        openReady(coordinator, provider, render);
+        const auto ready = coordinator->snapshot();
+        ASSERT_EQ(render->publishedCount(), 1U);
 
-    ASSERT_EQ(coordinator->submit(OpenComparisonCommand{
-                  .context =
-                      CommandContext{
-                          .sessionId = ready->sessionId,
-                          .sessionEpoch = ready->sessionEpoch,
-                          .commandId = domain::CommandId{2},
-                      },
-                  .sources =
-                      {
-                          OpenComparisonSource{
-                              .path = "C:/media/new-a.mp4",
-                              .role = domain::ComparisonRole::kPrediction,
-                              .displayName = "a",
+        ASSERT_EQ(coordinator->submit(OpenComparisonCommand{
+                      .context =
+                          CommandContext{
+                              .sessionId = ready->sessionId,
+                              .sessionEpoch = ready->sessionEpoch,
+                              .commandId = domain::CommandId{2},
                           },
-                          OpenComparisonSource{
-                              .path = "C:/media/new-b.mp4",
-                              .role = domain::ComparisonRole::kPrediction,
-                              .displayName = "b",
+                      .sources =
+                          {
+                              OpenComparisonSource{
+                                  .path = "C:/media/new-a.mp4",
+                                  .role = domain::ComparisonRole::kPrediction,
+                                  .displayName = "a",
+                              },
+                              OpenComparisonSource{
+                                  .path = "C:/media/new-b.mp4",
+                                  .role = domain::ComparisonRole::kPrediction,
+                                  .displayName = "b",
+                              },
                           },
-                      },
-              }),
-              PortSubmitResult::Accepted);
-    ASSERT_TRUE(probe->waitForRequestCount(2U));
-    ASSERT_TRUE(probe->postCompleted(
-        0U,
-        makeDescriptor("C:/media/new-a.mp4", domain::MediaExtent{.width = 320, .height = 180})));
-    ASSERT_TRUE(probe->postSucceeded(0U));
-    ASSERT_TRUE(probe->postCompleted(
-        1U, makeDescriptor("C:/media/new-b.mp4", domain::MediaExtent{.width = 160, .height = 90})));
-    ASSERT_TRUE(probe->postSucceeded(1U));
-    ASSERT_TRUE(provider->waitForOpenRequestCount(2U));
-    EXPECT_TRUE(render->clearContexts().empty());
-    EXPECT_EQ(coordinator->snapshot()->sessionState, domain::SessionState::kLoading);
-    const auto replacementOpen = provider->openRequest(1U);
-    ASSERT_TRUE(replacementOpen.has_value());
-    const domain::MediaError openFailure =
-        domain::makeMediaError(domain::MediaErrorCode::kMediaDecodeFailed,
-                               domain::MediaOperation::kMediaDecode,
-                               std::nullopt,
-                               true,
-                               "The replacement decoder could not be opened.");
-    ASSERT_TRUE(provider->postOpenFailed(*replacementOpen, openFailure));
+                  }),
+                  PortSubmitResult::Accepted);
+        ASSERT_TRUE(probe->waitForRequestCount(2U));
+        if (replaceWithVfr) {
+            ASSERT_TRUE(probe->postCompleted(
+                0U,
+                makeVfrDescriptor("C:/media/new-a.mp4", {320, 180}, 4, domain::MediaTime{69800}),
+                makeVfrTimeline()));
+        } else {
+            ASSERT_TRUE(probe->postCompleted(
+                0U,
+                makeDescriptor("C:/media/new-a.mp4",
+                               domain::MediaExtent{.width = 320, .height = 180})));
+        }
+        ASSERT_TRUE(probe->postSucceeded(0U));
+        ASSERT_TRUE(probe->postCompleted(
+            1U,
+            makeDescriptor("C:/media/new-b.mp4", domain::MediaExtent{.width = 160, .height = 90})));
+        ASSERT_TRUE(probe->postSucceeded(1U));
+        ASSERT_TRUE(provider->waitForOpenRequestCount(2U));
+        EXPECT_TRUE(render->clearContexts().empty());
+        EXPECT_EQ(coordinator->snapshot()->sessionState, domain::SessionState::kLoading);
+        EXPECT_EQ(coordinator->snapshot()->sourceTimelines.size(), replaceWithVfr ? 1U : 0U);
+        const auto replacementOpen = provider->openRequest(1U);
+        ASSERT_TRUE(replacementOpen.has_value());
+        const domain::MediaError openFailure =
+            domain::makeMediaError(domain::MediaErrorCode::kMediaDecodeFailed,
+                                   domain::MediaOperation::kMediaDecode,
+                                   std::nullopt,
+                                   true,
+                                   "The replacement decoder could not be opened.");
+        ASSERT_TRUE(provider->postOpenFailed(*replacementOpen, openFailure));
 
-    ASSERT_TRUE(provider->waitForOpenRequestCount(3U));
-    const auto rollbackOpen = provider->openRequest(2U);
-    ASSERT_TRUE(rollbackOpen.has_value());
-    ASSERT_EQ(rollbackOpen->sources.size(), 2U);
-    EXPECT_EQ(rollbackOpen->sources[0].descriptor.normalizedPath, "a.mp4");
-    EXPECT_EQ(rollbackOpen->sources[1].descriptor.normalizedPath, "b.mp4");
-    ASSERT_TRUE(provider->postOpenSucceeded(*rollbackOpen));
+        ASSERT_TRUE(provider->waitForOpenRequestCount(3U));
+        const auto rollbackOpen = provider->openRequest(2U);
+        ASSERT_TRUE(rollbackOpen.has_value());
+        ASSERT_EQ(rollbackOpen->sources.size(), 2U);
+        EXPECT_EQ(rollbackOpen->sources[0].descriptor.normalizedPath, "a.mp4");
+        EXPECT_EQ(rollbackOpen->sources[1].descriptor.normalizedPath, "b.mp4");
+        ASSERT_TRUE(provider->postOpenSucceeded(*rollbackOpen));
 
-    ASSERT_TRUE(provider->waitForFrameRequestCount(2U));
-    const auto rollbackFrame = provider->frameRequest(1U);
-    ASSERT_TRUE(rollbackFrame.has_value());
-    EXPECT_EQ(rollbackFrame->frameId, domain::FrameId{0});
-    ASSERT_TRUE(provider->postFrameReady(*rollbackFrame, makeFrameSet(rollbackFrame->frameId)));
-    ASSERT_TRUE(render->waitForPublishedCount(2U));
-    ASSERT_TRUE(provider->postFrameSucceeded(*rollbackFrame));
-    presentPublished(coordinator, render, 1U);
+        ASSERT_TRUE(provider->waitForFrameRequestCount(2U));
+        const auto rollbackFrame = provider->frameRequest(1U);
+        ASSERT_TRUE(rollbackFrame.has_value());
+        EXPECT_EQ(rollbackFrame->frameId, domain::FrameId{0});
+        ASSERT_TRUE(provider->postFrameReady(*rollbackFrame, makeFrameSet(rollbackFrame->frameId)));
+        ASSERT_TRUE(render->waitForPublishedCount(2U));
+        ASSERT_TRUE(provider->postFrameSucceeded(*rollbackFrame));
+        presentPublished(coordinator, render, 1U);
 
-    const auto terminals = waitForTerminals(coordinator, 1U);
-    ASSERT_EQ(terminals.size(), 1U);
-    EXPECT_EQ(terminals.front().outcome, CommandOutcome::Failed);
-    ASSERT_TRUE(terminals.front().error.has_value());
-    EXPECT_EQ(terminals.front().error->technicalDetail, openFailure.technicalDetail);
+        const auto terminals = waitForTerminals(coordinator, 1U);
+        ASSERT_EQ(terminals.size(), 1U);
+        EXPECT_EQ(terminals.front().outcome, CommandOutcome::Failed);
+        ASSERT_TRUE(terminals.front().error.has_value());
+        EXPECT_EQ(terminals.front().error->technicalDetail, openFailure.technicalDetail);
 
-    const auto restored = coordinator->snapshot();
-    ASSERT_EQ(restored->sessionState, domain::SessionState::kReady);
-    ASSERT_TRUE(restored->displayedFrame.has_value());
-    EXPECT_EQ(*restored->displayedFrame, domain::FrameId{0});
-    ASSERT_TRUE(restored->validatedComparison);
-    ASSERT_EQ(restored->validatedComparison->sourceCount(), 2U);
-    EXPECT_EQ(restored->validatedComparison->sources()[0].descriptor.normalizedPath, "a.mp4");
-    EXPECT_EQ(restored->validatedComparison->sources()[1].descriptor.normalizedPath, "b.mp4");
-    ASSERT_TRUE(restored->lastError.has_value());
-    EXPECT_EQ(restored->lastError->technicalDetail, openFailure.technicalDetail);
-    EXPECT_EQ(render->publishedCount(), 2U);
+        const auto restored = coordinator->snapshot();
+        ASSERT_EQ(restored->sessionState, domain::SessionState::kReady);
+        ASSERT_TRUE(restored->displayedFrame.has_value());
+        EXPECT_EQ(*restored->displayedFrame, domain::FrameId{0});
+        ASSERT_TRUE(restored->validatedComparison);
+        ASSERT_EQ(restored->validatedComparison->sourceCount(), 2U);
+        EXPECT_EQ(restored->validatedComparison->sources()[0].descriptor.normalizedPath, "a.mp4");
+        EXPECT_EQ(restored->validatedComparison->sources()[1].descriptor.normalizedPath, "b.mp4");
+        ASSERT_TRUE(restored->lastError.has_value());
+        EXPECT_EQ(restored->lastError->technicalDetail, openFailure.technicalDetail);
+        EXPECT_EQ(render->publishedCount(), 2U);
+        EXPECT_EQ(restored->sourceTimelines, ready->sourceTimelines);
+    }
 }
 
 TEST(PlaybackCoordinatorTests, RequiresProviderTerminalAndPresentationInEitherOrder) {

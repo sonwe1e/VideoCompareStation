@@ -1,12 +1,21 @@
 #include "dvs/application/FrameMapping.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace dvs::application {
 
 std::vector<SourceFrameOffset> resolveSourceFrameMappings(const FrameMappingContext& context,
                                                           const domain::FrameId canonicalFrame) {
     std::vector<SourceFrameOffset> mappings{context.offsets.begin(), context.offsets.end()};
+    const auto assign = [&mappings](const SourceFrameOffset& mapping) {
+        const auto it = std::ranges::find(mappings, mapping.sourceId, &SourceFrameOffset::sourceId);
+        if (it == mappings.end()) {
+            mappings.push_back(mapping);
+        } else {
+            *it = mapping;
+        }
+    };
     if (context.mode == AlignmentMode::Timestamp && context.canonicalTimeline.has_value() &&
         context.sources != nullptr) {
         const auto canonicalTimeRes =
@@ -25,11 +34,7 @@ std::vector<SourceFrameOffset> resolveSourceFrameMappings(const FrameMappingCont
                 };
                 std::optional<domain::FrameId> timeMapped;
                 const auto sourceTimelineIt =
-                    std::find_if(context.timelines.begin(),
-                                 context.timelines.end(),
-                                 [&source](const SourceTimelineView& view) {
-                                     return view.sourceId == source.id;
-                                 });
+                    std::ranges::find(context.timelines, source.id, &SourceTimelineView::sourceId);
                 if (sourceTimelineIt != context.timelines.end() && sourceTimelineIt->timeline) {
                     // Parity with the CFR path below: a canonical time past the timeline's
                     // estimated end is Missing instead of a held last frame presented as
@@ -48,32 +53,20 @@ std::vector<SourceFrameOffset> resolveSourceFrameMappings(const FrameMappingCont
                     }
                 }
                 if (timeMapped.has_value()) {
-                    const auto manualIt = std::find_if(
-                        context.offsets.begin(),
-                        context.offsets.end(),
-                        [&](const SourceFrameOffset& o) { return o.sourceId == source.id; });
-                    const std::int64_t userOffset =
-                        (manualIt != context.offsets.end()) ? manualIt->frames : 0;
-                    const std::int64_t targetFrame = timeMapped->value() + userOffset;
-                    if (targetFrame < 0 || (source.descriptor.frameCount.value > 0 &&
-                                            targetFrame >= source.descriptor.frameCount.value)) {
-                        mapping.matchKind = FrameMatchKind::Missing;
-                        mapping.frames = 0;
-                    } else {
+                    const auto manual =
+                        std::ranges::find(context.offsets, source.id, &SourceFrameOffset::sourceId);
+                    const auto offset = manual == context.offsets.end() ? 0 : manual->frames;
+                    const auto base = timeMapped->value();
+                    const auto count = source.descriptor.frameCount.value;
+                    const auto end = count > 0 ? count : std::numeric_limits<std::int64_t>::max();
+                    if (offset >= -base && offset < end - base) {
+                        const auto targetFrame = base + offset;
                         mapping.matchKind = FrameMatchKind::TimeAligned;
                         mapping.confidence = 1.0F;
                         mapping.frames = targetFrame - canonicalFrame.value();
                     }
                 }
-                const auto existing = std::find_if(
-                    mappings.begin(), mappings.end(), [&source](const SourceFrameOffset& offset) {
-                        return offset.sourceId == source.id;
-                    });
-                if (existing == mappings.end()) {
-                    mappings.push_back(mapping);
-                } else {
-                    *existing = mapping;
-                }
+                assign(mapping);
             }
         }
     } else {
@@ -82,14 +75,10 @@ std::vector<SourceFrameOffset> resolveSourceFrameMappings(const FrameMappingCont
                 static_cast<std::size_t>(canonicalFrame.value()) >= map.entries.size()) {
                 continue;
             }
-            const auto segment =
-                std::find_if(map.segments.begin(),
-                             map.segments.end(),
-                             [canonicalFrame](const SequenceAlignmentSegment& value) {
-                                 return value.firstCanonicalFrame <= canonicalFrame &&
-                                        canonicalFrame <= value.lastCanonicalFrame;
-                             });
-            if (segment != map.segments.end() &&
+            // Nonempty validated segments partition the timeline by inclusive end.
+            const auto segment = std::ranges::lower_bound(
+                map.segments, canonicalFrame, {}, &SequenceAlignmentSegment::lastCanonicalFrame);
+            if (segment != map.segments.end() && segment->firstCanonicalFrame <= canonicalFrame &&
                 segment->state != AlignmentSegmentState::Accepted) {
                 continue;
             }
@@ -109,15 +98,7 @@ std::vector<SourceFrameOffset> resolveSourceFrameMappings(const FrameMappingCont
             } else {
                 mapping.matchKind = FrameMatchKind::Missing;
             }
-            const auto existing = std::find_if(
-                mappings.begin(), mappings.end(), [&map](const SourceFrameOffset& offset) {
-                    return offset.sourceId == map.sourceId;
-                });
-            if (existing == mappings.end()) {
-                mappings.push_back(mapping);
-            } else {
-                *existing = mapping;
-            }
+            assign(mapping);
         }
     }
     if (context.sources != nullptr && context.mode == AlignmentMode::ManualAnchor) {
@@ -128,17 +109,8 @@ std::vector<SourceFrameOffset> resolveSourceFrameMappings(const FrameMappingCont
             }
             const auto mapping =
                 mapFrameWithAnchors(anchors, canonicalFrame, source->descriptor.frameCount.value);
-            if (!mapping.has_value()) {
-                continue;
-            }
-            const auto existing = std::find_if(
-                mappings.begin(), mappings.end(), [&anchors](const SourceFrameOffset& offset) {
-                    return offset.sourceId == anchors.sourceId;
-                });
-            if (existing == mappings.end()) {
-                mappings.push_back(*mapping);
-            } else {
-                *existing = *mapping;
+            if (mapping) {
+                assign(*mapping);
             }
         }
     }
