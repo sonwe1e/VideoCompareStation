@@ -47,6 +47,8 @@ public:
     // The gate fails closed once shutdown begins, so a worker can never become the thread that
     // releases the coordinator's final strong reference.
     [[nodiscard]] std::shared_ptr<IApplicationEventSink> eventSink() const noexcept;
+    // Owners outside the coordinator worker may call concurrently. On return the final
+    // snapshot and outcomes are available, including Closed for interrupted commands.
     void shutdown() noexcept;
 
     [[nodiscard]] EventPostResult postCritical(ApplicationEvent event) noexcept override;

@@ -325,7 +325,8 @@ public:
     }
 
     void shutdown() noexcept {
-        shutdownImpl();
+        // Other owners must also wait for the worker and all terminal publications.
+        std::call_once(shutdownOnce_, [this] { shutdownImpl(); });
     }
 
     [[nodiscard]] PortSubmitResult submit(PlaybackCommand command) {
@@ -1000,23 +1001,27 @@ private:
         };
     }
 
+    void cancelProviderWork(const PendingCommand& pending) {
+        if (pending.presentationTimerId.has_value()) {
+            static_cast<void>(
+                dependencies_.deadlineScheduler->cancel(*pending.presentationTimerId));
+        }
+        dependencies_.directFrameProvider->cancel(pending.providerContext);
+        const bool exactFrame = pending.phase == PendingPhase::kOpeningFirstFrame ||
+                                pending.phase == PendingPhase::kSeekingFrame;
+        if (exactFrame && pending.frameContext.has_value()) {
+            static_cast<void>(dependencies_.renderChannel->clear(pending.providerContext));
+            state_.playbackGeneration = increment(state_.playbackGeneration);
+        }
+    }
+
     void failPending(domain::MediaError error, const CommandOutcome outcome) {
         if (!pending_.has_value()) {
             return;
         }
         const PendingCommand failed = std::move(*pending_);
         pending_.reset();
-
-        if (failed.presentationTimerId.has_value()) {
-            static_cast<void>(dependencies_.deadlineScheduler->cancel(*failed.presentationTimerId));
-        }
-        dependencies_.directFrameProvider->cancel(failed.providerContext);
-        const bool failedExactFrame = failed.phase == PendingPhase::kOpeningFirstFrame ||
-                                      failed.phase == PendingPhase::kSeekingFrame;
-        if (failedExactFrame && failed.frameContext.has_value()) {
-            static_cast<void>(dependencies_.renderChannel->clear(failed.providerContext));
-            state_.playbackGeneration = increment(state_.playbackGeneration);
-        }
+        cancelProviderWork(failed);
 
         const bool failedOpen = failed.phase == PendingPhase::kOpeningProvider ||
                                 failed.phase == PendingPhase::kOpeningFirstFrame;
@@ -2830,10 +2835,8 @@ private:
         completeCommand(superseded.command, CommandOutcome::Canceled);
     }
 
-    // Cancels every in-flight probe of the pending open and completes that command as canceled,
-    // so a freshly submitted open can start its own probe set. Late completions from the canceled
-    // probes no longer match any pending slot and are ignored.
-    void supersedePendingProbes() {
+    // Remove the slots before cancellation so late completions cannot match the old open.
+    void cancelPendingProbes(const CommandOutcome outcome) {
         if (!pendingProbe_.has_value()) {
             return;
         }
@@ -2842,7 +2845,7 @@ private:
         for (const auto& slot : pending.slots) {
             dependencies_.mediaProbe->cancel(slot.context);
         }
-        completeCommand(pending.command, CommandOutcome::Canceled);
+        completeCommand(pending.command, outcome);
     }
 
     void failProbe(domain::MediaError error,
@@ -3344,10 +3347,11 @@ private:
         analysisJob_.reset();
         clearAnalysisProgress();
         dependencies_.alignmentAnalysisService->cancel(jobId);
-        completeCommand(command, CommandOutcome::Canceled);
         if (reason == CancellationReason::Shutdown) {
+            completeCommand(command, CommandOutcome::Closed);
             return;
         }
+        completeCommand(command, CommandOutcome::Canceled);
         publishSnapshot();
     }
 
@@ -3609,7 +3613,7 @@ private:
         if (isOpenCommand && !pending_.has_value() && !playbackRun_.has_value() &&
             pendingProbe_.has_value()) {
             // A new open supersedes in-flight probes instead of bouncing off a Busy gate.
-            supersedePendingProbes();
+            cancelPendingProbes(CommandOutcome::Canceled);
         }
         if (isOpenCommand && playbackRun_.has_value()) {
             // Source-count transitions are controlled session rebuilds. Pause and discard the
@@ -4961,9 +4965,6 @@ private:
     void shutdownImpl() noexcept { // NOLINT(bugprone-exception-escape): teardown thread entry
         {
             std::scoped_lock lock(ingressMutex_);
-            if (shuttingDown_) {
-                return;
-            }
             shuttingDown_ = true;
             criticalIngressClosed_ = true;
             realtimeIngressClosed_ = true;
@@ -4974,35 +4975,32 @@ private:
         if (worker_.joinable()) {
             worker_.join();
         }
-        if (pendingProbe_.has_value()) {
-            for (const auto& slot : pendingProbe_->slots) {
-                dependencies_.mediaProbe->cancel(slot.context);
-            }
-        }
+        // The worker drained the queues and the sink is detached. No adapter completion
+        // can now finish an outstanding command, including a concurrent analysis job.
+        const bool interrupted = pendingProbe_ || pending_ || analysisJob_ || playbackRun_;
+        cancelPendingProbes(CommandOutcome::Closed);
         if (pending_.has_value()) {
-            if (pending_->presentationTimerId.has_value()) {
-                static_cast<void>(
-                    dependencies_.deadlineScheduler->cancel(*pending_->presentationTimerId));
-            }
-            dependencies_.directFrameProvider->cancel(pending_->providerContext);
-            if ((pending_->phase == PendingPhase::kOpeningFirstFrame ||
-                 pending_->phase == PendingPhase::kSeekingFrame) &&
-                pending_->frameContext.has_value()) {
-                static_cast<void>(dependencies_.renderChannel->clear(pending_->providerContext));
-            }
+            cancelProviderWork(*pending_);
+            const auto command = pending_->command;
+            pending_.reset();
+            openRollback_.reset();
+            completeCommand(command, CommandOutcome::Closed);
         }
-        if (analysisJob_.has_value() && dependencies_.alignmentAnalysisService) {
-            dependencies_.alignmentAnalysisService->cancel(analysisJob_->jobId);
-        }
+        abandonAlignmentAnalysis(CancellationReason::Shutdown);
         if (playbackRun_.has_value()) {
             stopPlayback(std::nullopt, false);
         }
-        // Shutdown supersedes any active interactive stream. The cancel path drains every
-        // not-yet-presented step command as Closed (Shutdown reason) so shutdown stays bounded and
-        // the UI does not retain a dangling frame-pending indicator. This replaces the hand-rolled
-        // teardown that previously duplicated stopInteractiveStepRun's logic.
         if (interactiveStepRun_.has_value()) {
             cancelInteractiveStepRun(InteractiveStepStopReason::Shutdown);
+        } else if (interrupted) {
+            // A pending open/close cannot finish. For a seek, retain the last presented frame.
+            if (state_.sessionState == domain::SessionState::kLoading) {
+                resetToEmpty();
+                activeComparisonPair_.reset();
+            }
+            state_.requestedFrame.reset();
+            state_.playbackState = domain::PlaybackState::kPaused;
+            publishSnapshot();
         }
     }
 
@@ -5088,6 +5086,7 @@ private:
     bool criticalIngressClosed_ = false;
     bool realtimeIngressClosed_ = false;
     bool shuttingDown_ = false;
+    std::once_flag shutdownOnce_;
     std::thread worker_;
 };
 

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <latch>
 #include <limits>
 #include <map>
 #include <memory>
@@ -3701,6 +3702,133 @@ TEST(PlaybackCoordinatorTests, PresentationTimeoutKeepsPreviousFrameAndRejectsLa
     EXPECT_EQ(coordinator->snapshot()->displayedFrame, domain::FrameId{0});
 }
 
+// Shutdown must finish every admitted command, even when no adapter will post a terminal.
+TEST(PlaybackCoordinatorTests, ShutdownClosesEachPendingCommandExactlyOnce) {
+    enum class Scenario { Probe, Close, SeekAndAnalysis };
+    for (const auto scenario : {Scenario::Probe, Scenario::Close, Scenario::SeekAndAnalysis}) {
+        SCOPED_TRACE(static_cast<int>(scenario));
+        const auto probe = std::make_shared<FakeMediaProbe>();
+        const auto provider = std::make_shared<FakeFrameProvider>();
+        const auto render = std::make_shared<FakeRenderChannel>();
+        const auto analysis = std::make_shared<FakeAlignmentAnalysisService>();
+        const auto coordinator = makeCoordinator(provider,
+                                                 render,
+                                                 probe,
+                                                 std::make_shared<FakeDeadlineScheduler>(),
+                                                 std::make_shared<FakeSteadyClock>(),
+                                                 analysis);
+        const auto sink = coordinator->eventSink();
+        if (scenario != Scenario::Probe) {
+            markGraphicsReady(coordinator);
+            openReady(coordinator, provider, render);
+        }
+        const auto first = commandContext(coordinator, domain::CommandId{2});
+        const auto displayed = coordinator->snapshot()->displayedFrame;
+        std::vector<CommandContext> pending{first};
+        if (scenario == Scenario::Probe) {
+            ASSERT_EQ(coordinator->submit(OpenComparisonCommand{
+                          .context = first,
+                          .sources = {OpenComparisonSource{.path = "a.mp4"},
+                                      OpenComparisonSource{.path = "b.mp4"}},
+                      }),
+                      PortSubmitResult::Accepted);
+            ASSERT_TRUE(probe->waitForRequestCount(2U));
+        } else if (scenario == Scenario::Close) {
+            ASSERT_EQ(coordinator->submit(CloseSessionCommand{.context = first}),
+                      PortSubmitResult::Accepted);
+            ASSERT_TRUE(provider->waitForCloseRequestCount(1U));
+        } else {
+            ASSERT_EQ(coordinator->submit(AnalyzeSequenceAlignmentCommand{.context = first}),
+                      PortSubmitResult::Accepted);
+            ASSERT_TRUE(analysis->waitForSequenceRequestCount(1U));
+            pending.push_back(commandContext(coordinator, domain::CommandId{3}));
+            ASSERT_EQ(coordinator->submit(SeekFrameCommand{
+                          .context = pending.back(),
+                          .frameId = domain::FrameId{7},
+                      }),
+                      PortSubmitResult::Accepted);
+            ASSERT_TRUE(provider->waitForFrameRequestCount(2U));
+        }
+
+        std::latch start{2};
+        const auto shutdown = [&] {
+            start.arrive_and_wait();
+            coordinator->shutdown();
+            const auto snapshot = coordinator->snapshot();
+            EXPECT_TRUE(snapshot->isConsistent());
+            if (scenario == Scenario::SeekAndAnalysis) {
+                EXPECT_EQ(snapshot->sessionState, domain::SessionState::kReady);
+                EXPECT_EQ(snapshot->displayedFrame, displayed);
+            } else {
+                EXPECT_EQ(snapshot->sessionState, domain::SessionState::kEmpty);
+            }
+            EXPECT_EQ(snapshot->playbackState, domain::PlaybackState::kPaused);
+            EXPECT_FALSE(snapshot->requestedFrame.has_value());
+            EXPECT_FALSE(snapshot->alignmentAnalysisJobId.has_value());
+        };
+        std::thread other(shutdown);
+        shutdown();
+        other.join();
+        const auto terminals = coordinator->takeCompletedCommands();
+        EXPECT_EQ(terminals.size(), pending.size());
+        for (const auto& context : pending) {
+            EXPECT_EQ(std::count_if(terminals.begin(),
+                                    terminals.end(),
+                                    [&](const CommandTerminal& terminal) {
+                                        return terminal.context == context &&
+                                               terminal.outcome == CommandOutcome::Closed;
+                                    }),
+                      1);
+        }
+        EXPECT_EQ(sink->postCritical(ignoredCriticalEvent()), EventPostResult::Closed);
+        EXPECT_EQ(sink->postRealtime(ignoredCriticalEvent()), EventPostResult::Closed);
+        coordinator->shutdown();
+        EXPECT_TRUE(coordinator->takeCompletedCommands().empty());
+    }
+}
+
+TEST(PlaybackCoordinatorTests, ShutdownHonorsAnAdmittedCloseAcknowledgement) {
+    enum class Delivery { Before, Concurrent, After };
+    for (const auto timing : {Delivery::Before, Delivery::Concurrent, Delivery::After}) {
+        SCOPED_TRACE(static_cast<int>(timing));
+        const auto provider = std::make_shared<FakeFrameProvider>();
+        const auto render = std::make_shared<FakeRenderChannel>();
+        const auto coordinator = makeCoordinator(provider, render);
+        openReady(coordinator, provider, render);
+        const auto context = commandContext(coordinator, domain::CommandId{2});
+        ASSERT_EQ(coordinator->submit(CloseSessionCommand{.context = context}),
+                  PortSubmitResult::Accepted);
+        ASSERT_TRUE(provider->waitForCloseRequestCount(1U));
+        const auto request = provider->closeRequest();
+        ASSERT_TRUE(request.has_value());
+
+        bool admitted = false;
+        if (timing == Delivery::Concurrent) {
+            std::latch start{2};
+            std::thread producer([&] {
+                start.arrive_and_wait();
+                admitted = provider->postCloseSucceeded(*request);
+            });
+            start.arrive_and_wait();
+            coordinator->shutdown();
+            producer.join();
+        } else if (timing == Delivery::Before) {
+            admitted = provider->postCloseSucceeded(*request);
+            EXPECT_TRUE(admitted);
+            coordinator->shutdown();
+        } else {
+            coordinator->shutdown();
+            admitted = provider->postCloseSucceeded(*request);
+            EXPECT_FALSE(admitted);
+        }
+        const auto terminals = coordinator->takeCompletedCommands();
+        ASSERT_EQ(terminals.size(), 1U);
+        EXPECT_EQ(terminals.front().context, context);
+        EXPECT_EQ(terminals.front().outcome,
+                  admitted ? CommandOutcome::Succeeded : CommandOutcome::Closed);
+    }
+}
+
 TEST(PlaybackCoordinatorTests, ShutdownInvalidatesAPublishedPendingExactFrameSet) {
     const auto provider = std::make_shared<FakeFrameProvider>();
     const auto render = std::make_shared<FakeRenderChannel>();
@@ -6932,12 +7060,8 @@ TEST(PlaybackCoordinatorTests, ShutdownCancelsForwardStepStreamBoundedly) {
     ASSERT_TRUE(provider->waitForFrameRequestCount(3U));
 
     coordinator->shutdown();
-    // Both pending step commands must be completed as Closed after shutdown drains.
-    std::vector<CommandTerminal> terminals;
-    ASSERT_TRUE(waitUntil([&coordinator, &terminals] {
-        terminals = coordinator->takeCompletedCommands();
-        return !terminals.empty();
-    }));
+    const auto terminals = coordinator->takeCompletedCommands();
+    ASSERT_EQ(terminals.size(), 2U);
     for (const auto& terminal : terminals) {
         EXPECT_EQ(terminal.outcome, CommandOutcome::Closed);
     }
