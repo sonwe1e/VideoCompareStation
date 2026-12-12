@@ -632,11 +632,15 @@ TEST(ImageEditControllerTests, SaveCopyRefusesToOverwriteTheComparisonPartner) {
     controller.setProtectedSourcePaths({partnerPath});
     ASSERT_TRUE(controller.cropToImageRect(0, 0, 5, 5));
 
-    // The partner side is review material too: overwriting it would destroy the file the
-    // comparison is judged against, exactly like overwriting the edited side's own source.
-    EXPECT_FALSE(controller.saveCopy(QUrl::fromLocalFile(partnerPath), false, QColor(Qt::white)));
-    EXPECT_FALSE(QFileInfo::exists(partnerPath));
-    EXPECT_TRUE(controller.lastStatus().contains(QStringLiteral("副本")));
+    for (const auto& path : {sourcePath, partnerPath}) {
+        for (const auto& spelling : {path, path.toUpper(), QDir::toNativeSeparators(path)}) {
+            SCOPED_TRACE(spelling.toStdString());
+            EXPECT_FALSE(
+                controller.saveCopy(QUrl::fromLocalFile(spelling), false, QColor(Qt::white)));
+            EXPECT_FALSE(QFileInfo::exists(path));
+            EXPECT_TRUE(controller.lastStatus().contains(QStringLiteral("副本")));
+        }
+    }
 
     // The protection does not block a real copy elsewhere.
     EXPECT_TRUE(controller.saveCopy(QUrl::fromLocalFile(copyPath), false, QColor(Qt::white)));

@@ -1,3 +1,4 @@
+#include "dvs/application/MediaPaths.h"
 #include "dvs/domain/ComparisonValidator.h"
 #include "dvs/domain/FrameTimeline.h"
 #include "dvs/persistence/IssueRecordRepository.h"
@@ -10,12 +11,14 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QUrl>
 
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace dvs::ui {
@@ -166,17 +169,23 @@ TEST_F(IssueLogControllerTests, RefusesToSaveTheLogOverAMediaFile) {
     controller_->setWorkspaceMode(QStringLiteral("image"));
     ASSERT_TRUE(controller_->captureCurrentIssue(QStringLiteral("note-media")));
 
-    const QString videoPath = tempDir_.path() + QStringLiteral("/reviewed.mp4");
-    ASSERT_TRUE(writeFile(videoPath));
-    const qint64 videoBytes = QFileInfo{videoPath}.size();
-    EXPECT_FALSE(controller_->saveIssues(QUrl::fromLocalFile(videoPath)));
-    EXPECT_TRUE(controller_->statusText().contains(QStringLiteral("媒体文件")));
-    EXPECT_EQ(QFileInfo{videoPath}.size(), videoBytes) << "the source must be left untouched";
-
-    const QString imagePath = tempDir_.path() + QStringLiteral("/reviewed.png");
-    ASSERT_TRUE(writeFile(imagePath));
-    EXPECT_FALSE(controller_->saveIssues(QUrl::fromLocalFile(imagePath)));
-    EXPECT_EQ(QFileInfo{imagePath}.size(), 7) << "the picture must be left untouched";
+    QStringList extensions{".mp4", ".mkv", ".mov", ".avi", ".m4v"};
+    for (const auto extension : application::stillImageExtensions()) {
+        extensions.push_back(
+            QString::fromWCharArray(extension.data(), static_cast<qsizetype>(extension.size())));
+    }
+    for (const auto& suffix : std::as_const(extensions)) {
+        for (const auto& spelling : {suffix, suffix.toUpper()}) {
+            const auto path = tempDir_.filePath(QStringLiteral("reviewed") + spelling);
+            SCOPED_TRACE(path.toStdString());
+            ASSERT_TRUE(writeFile(path));
+            EXPECT_FALSE(controller_->saveIssues(QUrl::fromLocalFile(path)));
+            EXPECT_TRUE(controller_->statusText().contains(QStringLiteral("媒体文件")));
+            QFile file{path};
+            ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+            EXPECT_EQ(file.readAll(), QByteArrayLiteral("fixture"));
+        }
+    }
 
     // A JSON target still saves, so the guard is not refusing every destination.
     ASSERT_TRUE(controller_->saveIssues(

@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFileInfo>
 
 #include <atomic>
 #include <chrono>
@@ -250,18 +251,21 @@ TEST_F(ClipExportControllerTests, RefusesToExportOverAComparedSource) {
     ClipExportController controller{dependencies()};
     ASSERT_TRUE(controller.canExport());
 
-    const QUrl master = QUrl::fromLocalFile(QDir::temp().filePath(QStringLiteral("canonical.mp4")));
-    EXPECT_FALSE(controller.exportRange(master));
-    EXPECT_FALSE(controller.busy());
-    EXPECT_TRUE(controller.lastStatus().contains(QStringLiteral("源视频")));
-    EXPECT_EQ(exporter->keyframeCalls.load(), 0);
-
-    const QUrl reference =
-        QUrl::fromLocalFile(QDir::temp().filePath(QStringLiteral("reference.mp4")));
-    EXPECT_FALSE(controller.exportRange(reference));
-    EXPECT_FALSE(controller.busy());
-    EXPECT_EQ(exporter->keyframeCalls.load(), 0);
-    EXPECT_EQ(exporter->performCalls.load(), 0);
+    for (const auto& source : snapshot->validatedComparison->sources()) {
+        const auto path = QString::fromStdWString(source.descriptor.normalizedPath.wstring());
+        for (const auto& spelling :
+             {path,
+              path.toUpper(),
+              QDir::toNativeSeparators(path),
+              QDir::temp().filePath(QStringLiteral("./") + QFileInfo{path}.fileName())}) {
+            SCOPED_TRACE(spelling.toStdString());
+            EXPECT_FALSE(controller.exportRange(QUrl::fromLocalFile(spelling)));
+            EXPECT_FALSE(controller.busy());
+            EXPECT_TRUE(controller.lastStatus().contains(QStringLiteral("源视频")));
+            EXPECT_EQ(exporter->keyframeCalls.load(), 0);
+            EXPECT_EQ(exporter->performCalls.load(), 0);
+        }
+    }
 
     // A normal destination still exports.
     ASSERT_TRUE(controller.exportRange(target));

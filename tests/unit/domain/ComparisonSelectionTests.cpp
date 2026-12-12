@@ -1,6 +1,8 @@
 #include "dvs/domain/ComparisonSelection.h"
 #include "dvs/domain/PlaybackContinuityPolicy.h"
 
+#include <algorithm>
+#include <array>
 #include <gtest/gtest.h>
 #include <optional>
 #include <string>
@@ -114,6 +116,32 @@ TEST(ComparisonSelectionTests, EdgeOrdinalProjectsSessionOrderPair) {
     ASSERT_TRUE(edge12.has_value());
     EXPECT_EQ(*edge12, 2U);
     EXPECT_FALSE(comparisonPairEdgeOrdinal(sources, ComparisonPair{0, 9}).has_value());
+}
+
+// c57547d. Slot IDs are reused after every reorder. Follow the files in pair order.
+TEST(ComparisonSelectionTests, RemappingCommutesWithEveryThreeSourcePermutation) {
+    const std::array previous{makeSource(0), makeSource(1), makeSource(2)};
+    std::array<SourceId, 3> order{0, 1, 2};
+    do {
+        auto next = previous;
+        for (SourceId slot = 0; slot < order.size(); ++slot) {
+            next[slot] = previous[order[slot]];
+            next[slot].id = slot;
+        }
+        for (const auto first : order) {
+            for (const auto second : order) {
+                const auto result = remapComparisonPairByMediaIdentity(
+                    previous, ComparisonPair{first, second}, next);
+                ASSERT_EQ(result.has_value(), first != second);
+                if (result) {
+                    EXPECT_EQ(order.at(result->first), first);
+                    EXPECT_EQ(order.at(result->second), second);
+                    EXPECT_EQ(comparisonPairEdgeOrdinal(next, *result),
+                              comparisonPairEdgeOrdinal(next, {result->second, result->first}));
+                }
+            }
+        }
+    } while (std::next_permutation(order.begin(), order.end()));
 }
 
 TEST(ComparisonSelectionTests, RemapKeepsPairByMediaPathAcrossSlotReuse) {

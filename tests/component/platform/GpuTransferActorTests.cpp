@@ -2288,13 +2288,16 @@ TEST(GpuTransferActorTests, BenchmarksTheCpuUploadPathWhenRequested) {
         // mailbox is deliberately not cleared between frames - clear() tombstones the playback
         // scope, which is the stop-playback path, not the steady-state one.
         publication.reset();
+        // Publication precedes scratch recycling and clearing the worker's active flag.
+        // Keep that cleanup outside the sample so the next submit cannot replace it.
+        ASSERT_TRUE(actor.waitUntilIdle(5s)) << "frame " << frame;
     }
 
-    ASSERT_TRUE(actor.waitUntilIdle(5s));
     const GpuTransferStatistics statistics = actor.statistics();
-    const std::uint64_t transfers = (std::max)(statistics.completedTransfers, std::uint64_t{1U});
+    ASSERT_EQ(statistics.completedTransfers, static_cast<std::uint64_t>(kFrames));
+    EXPECT_EQ(statistics.replacedSets, 0U);
     const double transferAverage =
-        static_cast<double>(statistics.totalTransferMicroseconds) / static_cast<double>(transfers);
+        static_cast<double>(statistics.totalTransferMicroseconds) / kFrames;
 
     const auto percentile = [](std::vector<double> samples, const double fraction) {
         std::sort(samples.begin(), samples.end());

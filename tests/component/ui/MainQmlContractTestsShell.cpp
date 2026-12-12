@@ -2089,22 +2089,19 @@ TEST(MainQmlContractTests, ComparisonSaveRefusesToOverwriteAReviewedSource) {
     ASSERT_FALSE(harness.controller->sourceUrls().isEmpty())
         << "precondition: the committed session names its reviewed sources";
 
-    QVariant protectedResult;
-    ASSERT_TRUE(QMetaObject::invokeMethod(
-        harness.root.get(),
-        "comparisonSaveTargetIsReviewedSource",
-        Q_RETURN_ARG(QVariant, protectedResult),
-        Q_ARG(QVariant, QVariant::fromValue(QUrl::fromLocalFile(sourcePath)))));
-    EXPECT_TRUE(protectedResult.toBool())
-        << "the reviewed source must be refused as a comparison-save target";
-
-    const QString copyPath = directory.filePath(QStringLiteral("comparison.png"));
-    ASSERT_TRUE(QMetaObject::invokeMethod(
-        harness.root.get(),
-        "comparisonSaveTargetIsReviewedSource",
-        Q_RETURN_ARG(QVariant, protectedResult),
-        Q_ARG(QVariant, QVariant::fromValue(QUrl::fromLocalFile(copyPath)))));
-    EXPECT_FALSE(protectedResult.toBool()) << "a normal export target must not be refused";
+    for (const auto& path : {sourcePath,
+                             sourcePath.toUpper(),
+                             directory.filePath(QStringLiteral("comparison.png")),
+                             sourcePath + QStringLiteral(".png")}) {
+        QVariant protectedResult;
+        ASSERT_TRUE(QMetaObject::invokeMethod(
+            harness.root.get(),
+            "comparisonSaveTargetIsReviewedSource",
+            Q_RETURN_ARG(QVariant, protectedResult),
+            Q_ARG(QVariant, QVariant::fromValue(QUrl::fromLocalFile(path)))));
+        EXPECT_EQ(protectedResult.toBool(), path == sourcePath || path == sourcePath.toUpper())
+            << path.toStdString();
+    }
     harness.window->close();
 }
 
